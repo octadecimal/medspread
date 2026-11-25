@@ -1,9 +1,9 @@
 import type { Immutable } from '@hookstate/core';
-import type { DayPlan, ScheduleProposal, ScheduleResult } from '@medspread/contracts';
+import type { DayPlan, ScheduleResult } from '@medspread/contracts';
 import { useState, type FormEvent } from 'react';
 import { clinicOccurrences, clinicTimestamp, ClinicTimeField, plannedTime } from './clinic-time';
 import { DayDialog } from './day-dialog';
-import { useRecordWrite } from './day-store';
+import { saveSchedule, useRecordWrite } from './day-store';
 import type { DoseDialogSelection } from './dose-checklist';
 
 const resultLabels: Record<ScheduleResult['status'], string> = {
@@ -32,7 +32,7 @@ function ScheduleIssues({ day, result }: { day: Immutable<DayPlan>; result: Sche
   </>;
 }
 
-function ScheduleProblems({ day, result }: { day: Immutable<DayPlan>; result: ScheduleResult }) {
+export function ScheduleProblems({ day, result }: { day: Immutable<DayPlan>; result: ScheduleResult }) {
   return <>
     <h2>{result.unresolved.length && (result.status === 'optimal' || result.status === 'feasible')
       ? 'Schedule is incomplete' : resultLabels[result.status]}</h2>
@@ -61,7 +61,6 @@ export function ScheduleReview({ day, archived, busy, refresh, update }: {
   const [invalid, setInvalid] = useState(false);
   const write = useRecordWrite(refresh);
   const changing = busy || generating;
-  const path = '/days/' + day.id;
   const result = completed?.version === day.version ? completed.result : null;
   const saved = result && day.scheduleStatus === 'approved'
     && (result.status === 'optimal' || result.status === 'feasible') && result.unresolved.length === 0;
@@ -72,18 +71,14 @@ export function ScheduleReview({ day, archived, busy, refresh, update }: {
     setCompleted(null);
     setGenerating(true);
     try {
-      const proposal = await write.submit<ScheduleProposal>(path + '/schedule-preview', 'POST', { expectedVersion: day.version, scheduleFrom });
+      const proposal = await saveSchedule(write.submit, day.id, day.version, scheduleFrom);
       if (!proposal) return;
-      const { result } = proposal;
-      if ((result.status === 'optimal' || result.status === 'feasible') && result.unresolved.length === 0) {
-        const updated = await write.submit<DayPlan>(path + '/schedule-apply', 'POST', {
-          proposalId: proposal.id, expectedVersion: result.inputVersion,
-        });
-        if (!updated) return;
+      const { result, updated, attemptedApply } = proposal;
+      if (updated) {
         update(updated);
         setCompleted({ result, version: updated.version });
         if (scheduleFrom !== undefined) setAdjusting(null);
-      } else {
+      } else if (!attemptedApply) {
         setCompleted({ result, version: result.inputVersion });
       }
     } finally {
@@ -131,7 +126,7 @@ export function ScheduleReview({ day, archived, busy, refresh, update }: {
     </>}
     {adjusting && <DayDialog title="Adjust remaining day" trigger={adjusting.trigger} close={() => setAdjusting(null)} busy={generating}>
       <p>End of day remains {day.medicationWindow.end}.</p>
-      <p className="muted">If a dose was taken late, record it as Given with the actual time before adjusting.</p>
+      <p className="muted">Use this to set a later start for the day. Saving a same-day dose as Given updates the remaining schedule automatically.</p>
       <form className="dialog-form" onSubmit={adjust}>
         <fieldset disabled={generating}>
           <ClinicTimeField label="Resume medications at" timezone={day.timezone} date={day.date} initial={adjusting.initial} step={60} />

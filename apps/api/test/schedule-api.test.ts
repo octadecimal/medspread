@@ -1,10 +1,10 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { Worker } from 'node:worker_threads';
 import type { DayPlan, MedicationInput, ScheduleProposal, SchedulePreviewInput } from '@medspread/contracts';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { DaysService } from '../src/days/days.service';
+import { DaysService, findDay, readScheduleDay } from '../src/days/days.service';
 import { createApp } from '../src/main';
 import { ScheduleActuals } from '../src/scheduling/schedule-actuals';
 import { SchedulingService } from '../src/scheduling/scheduling.service';
@@ -105,6 +105,57 @@ it('rejects malformed, offsetless and off-date resume times', async () => {
   for (const scheduleFrom of ['09:01', date + 'T09:01:00', date + 'T23:30:00-02:00']) {
     await api.post(url(day) + '/schedule-preview').send({ ...write(day.version), scheduleFrom }).expect(400);
   }
+});
+
+it.each([['11:30', '13:30'], ['12:00', '14:00'], ['12:30', null]])(
+  'replans after an 11:00 dose is given at %s and retains the schedule if the remaining dose cannot fit', async (actual, next) => {
+    const { day } = await setup([{ ...drug, fixedTimes: ['11:00'], minIntervalMinutes: 120 }], { start: '08:00', end: '14:00' });
+    const ready = await approve(day);
+    const first = ready.obligations.find(({ currentPlannedAt }) => currentPlannedAt === date + 'T11:00:00.000Z')!;
+    const occurredAt = date + 'T' + actual + ':00.000Z';
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse(occurredAt));
+    const eventPath = '/api/doses/' + first.id + '/events';
+    const { body: saved } = await api.post(eventPath).send({ ...write(ready.version), status: 'given', occurredAt }).expect(201);
+    const before: DayPlan = (await api.get(url(day)).expect(200)).body;
+    expect(before.version).toBe(saved.ownerDayVersion);
+    const proposal = await preview(before, write(saved.ownerDayVersion));
+    const apply = api.post(url(day) + '/schedule-apply').send({ ...write(saved.ownerDayVersion), proposalId: proposal.id });
+    if (next === null) {
+      expect(proposal.result).toMatchObject({ status: 'infeasible', assignments: [] });
+      await apply.expect(409);
+      await api.get(url(day)).expect(200, before);
+    } else {
+      expect(proposal.result).toMatchObject({ status: 'optimal', assignments: [{ scheduledAt: date + 'T' + next + ':00.000Z' }] });
+      await apply.expect(200).expect(({ body }) => {
+        expect(body).toMatchObject({ scheduleFrom: null, medicationWindow: day.medicationWindow });
+        expect(body.obligations.find(({ id }: { id: string }) => id === first.id)).toEqual(saved.obligation);
+      });
+    }
+    await api.get(eventPath).expect(200).expect(({ body }) => expect(body.events).toEqual([saved.event]));
+  },
+);
+
+it('rejects a full-window proposal created before same-day actuals always bounded remaining slots', async () => {
+  const { day } = await setup([{ ...drug, minIntervalMinutes: 120 }], { start: '08:00', end: '14:00' });
+  const ready = await approve(day);
+  const occurredAt = date + 'T12:00:00.000Z';
+  vi.spyOn(Date, 'now').mockReturnValue(Date.parse(occurredAt));
+  const eventPath = '/api/doses/' + ready.obligations[0]!.id + '/events';
+  await api.post(eventPath).send({ ...write(ready.version), status: 'given', occurredAt }).expect(201);
+  const before: DayPlan = (await api.get(url(day)).expect(200)).body;
+  const proposal = await preview(before);
+  expect(proposal.result.status).toBe('optimal');
+  const database = app.get(DataSource);
+  const owner = await findDay(database.manager, { id: day.id });
+  const { scheduleFrom, ...previousSource } = await readScheduleDay(database.manager, owner);
+  expect(scheduleFrom).toBeNull();
+  const actuals = await app.get(ScheduleActuals).read(database.manager, owner.patientId, owner.id);
+  const oldFingerprint = createHash('sha256').update(JSON.stringify([previousSource, actuals])).digest('hex');
+  await database.query('UPDATE schedule_proposal SET context_fingerprint = ? WHERE id = ?', [oldFingerprint, proposal.id]);
+
+  await api.post(url(day) + '/schedule-apply').send({ ...write(before.version), proposalId: proposal.id })
+    .expect(409).expect(({ body }) => expect(body.code).toBe('schedule-context-changed'));
+  await api.get(url(day)).expect(200, before);
 });
 
 it('generates no required doses at zero and reconciles positive and zero day overrides', async () => {

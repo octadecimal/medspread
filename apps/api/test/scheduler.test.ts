@@ -65,6 +65,14 @@ describe('scheduler', () => {
     ]);
   });
 
+  it('uses actual noon and minimum spacing in ordinary generation without a saved cutoff', () => {
+    const a = medication('a', { requiredCount: 2, minIntervalMinutes: 120 });
+    const fixture = input([a], [dose(a, 1, { status: 'given', currentPlannedAt: at('11:00') }), dose(a, 2)]);
+    fixture.day.medicationWindow.end = '14:00';
+    fixture.actualAdministrations = [{ obligationId: 'a1', eventId: 'given', occurredAt: at('12:00') }];
+    expect(solve(fixture).assignments).toMatchObject([{ obligationId: 'a2', scheduledAt: at('14:00') }]);
+  });
+
   it('ignores previous and future dose and meeting context, including a prior DST gap', () => {
     const a = medication('a', { dailyMaximum: 1, maxIntervalMinutes: 30 });
     const fixture = input([a]);
@@ -189,15 +197,14 @@ describe('scheduler', () => {
     expect(await solve(input([], []))).toMatchObject({ status: 'optimal', assignments: [], unresolved: [] });
   });
 
-  it('keeps elapsed slots and checks actual window endpoints at exact precision', () => {
+  it('ignores the clock for full-day generation and checks actual window endpoints at exact precision', () => {
     const a = medication('a', { requiredCount: 2, allowedWindows: [{ start: '08:00', end: '09:00' }] });
     const fixture = input([a], [dose(a), dose(a, 2, { status: 'given' })]);
-    fixture.actualAdministrations = [{ eventId: 'e', obligationId: 'a2', occurredAt: date + 'T09:00:01Z' }];
     fixture.now = date + 'T08:30:01Z';
-    expect(solve(fixture)).toMatchObject({ status: 'optimal', assignments: [{ scheduledAt: at('09:00') }],
-      discrepancies: expect.arrayContaining([expect.objectContaining({ ruleId: 'medication-window' })]) });
-    fixture.now = date + 'T09:00:01Z';
     expect(solve(fixture)).toMatchObject({ status: 'optimal', assignments: [{ scheduledAt: at('09:00') }] });
+    fixture.actualAdministrations = [{ eventId: 'e', obligationId: 'a2', occurredAt: date + 'T09:00:01Z' }];
+    expect(solve(fixture)).toMatchObject({ status: 'infeasible', assignments: [],
+      discrepancies: expect.arrayContaining([expect.objectContaining({ ruleId: 'medication-window' })]) });
   });
 
   it('returns search-limit or a truthful incumbent when a deterministic work budget runs out', async () => {

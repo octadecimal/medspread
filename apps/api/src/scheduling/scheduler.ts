@@ -79,7 +79,7 @@ export function searchSchedule(
     const event = actual.get(entry.dose.id);
     return entry.dose.status === 'given' && event ? [{ ...entry, time: Date.parse(event.occurredAt), actual: true }] : [];
   }).sort(byTime);
-  const earliest = day.scheduleFrom ? Math.max(Date.parse(day.scheduleFrom), anchors.at(-1)?.time ?? -Infinity) : -Infinity;
+  const earliest = Math.max(day.scheduleFrom ? Date.parse(day.scheduleFrom) : -Infinity, anchors.at(-1)?.time ?? -Infinity);
   const calendar = buildCalendar(input, earliest);
   if (selected.length && calendar.meetingGaps.length) {
     context.set('meeting', { ruleId: 'meeting', medicationIds: [], obligationIds: [],

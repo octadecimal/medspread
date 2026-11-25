@@ -116,6 +116,8 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
   await dialog.getByLabel('Given at').fill(actualDay + 'T08:12:37');
   await expect(dialog.getByLabel('Staff display name')).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Save outcome' }).click();
+  await expect(dialog.getByText('Dose saved. Automatic replanning applies only to doses given on their scheduled clinic day.')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Close' }).click();
   await expect(dialog).toHaveCount(0);
   await expect(timeline.getByText('Actual ' + actualDay + ' 08:12:37 +00:00')).toBeVisible();
 
@@ -129,6 +131,8 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
   await dose(1).getByRole('button', { name: 'Correct' }).click();
   await dialog.getByLabel('Given at').fill(actualDay + 'T08:13:49');
   await dialog.getByRole('button', { name: 'Save correction' }).click();
+  await expect(dialog.getByText('Dose saved. Automatic replanning applies only to doses given on their scheduled clinic day.')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Close' }).click();
   await expect(dialog).toHaveCount(0);
   await expect(timeline.getByText('Actual ' + actualDay + ' 08:13:49 +00:00')).toBeVisible();
 
@@ -220,22 +224,21 @@ test('adjusts the remaining day after a late wake and a late administration', as
   await expect(page.getByText('Schedule from 09:17')).toBeVisible();
   const first = firstSchedule.obligations.find(({ currentPlannedAt }) => currentPlannedAt === date + 'T09:30:00.000Z')!;
   const given = page.getByRole('listitem', { name: 'Adjustment example medication · Dose ' + first.ordinal });
-  const actual = page.getByRole('region', { name: 'Daily timeline' }).getByText('Actual ' + date + ' 13:17:00 +00:00');
+  const timeline = page.getByRole('region', { name: 'Daily timeline' });
+  const actual = timeline.getByText('Actual ' + date + ' 13:17:00 +00:00');
   await given.getByRole('button', { name: 'Given', exact: true }).click();
   const record = page.getByRole('dialog', { name: 'Record outcome' });
   await record.getByLabel('Given at').fill(date + 'T13:17:00');
   await record.getByRole('button', { name: 'Save outcome' }).click();
   await expect(actual).toBeVisible();
-  await adjust.click();
-  await expect(resume).toHaveValue('09:17');
-  await resume.fill('13:17');
-  await submit.click();
-  await expect(page.getByText('Schedule from 13:17')).toBeVisible();
+  await expect(record).toHaveCount(0);
+  await expect(page.getByText('Schedule ready')).toBeVisible();
+  await expect(page.getByText('Schedule from 09:17')).toBeVisible();
+  await expect(timeline.getByText('Planned 16:00')).toBeVisible();
   const replanned = await read();
   expect(replanned.obligations.find(({ id }) => id === first.id))
     .toMatchObject({ status: 'given', currentPlannedAt: first.currentPlannedAt, originalScheduledAt: first.originalScheduledAt });
   const pending = replanned.obligations.find(({ id }) => id !== first.id)!;
-  expect(pending.currentPlannedAt).not.toBeNull();
-  expect(Date.parse(pending.currentPlannedAt!)).toBeGreaterThanOrEqual(Date.parse(date + 'T15:30:00.000Z'));
+  expect(pending.currentPlannedAt).toBe(date + 'T16:00:00.000Z');
   await expect(actual).toBeVisible();
 });

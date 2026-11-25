@@ -17,9 +17,13 @@ import { ScheduleProposalEntity } from './schedule-proposal.entity';
 import { buildCalendar, iso, localDateAt, within } from './schedule-time';
 
 function contextFingerprint({ day: { scheduleFrom: savedFrom, ...day }, actualAdministrations }: ScheduleInput, scheduleFrom: string | null) {
-  const source = [day, actualAdministrations];
+  const source = savedFrom || scheduleFrom ? [day, actualAdministrations, savedFrom, scheduleFrom] : [day, actualAdministrations];
+  // Earlier full-window proposals with same-day actuals could assign slots before those actuals.
+  if (!scheduleFrom && actualAdministrations.some(({ occurredAt }) => localDateAt(Date.parse(occurredAt), day.timezone) === day.date)) {
+    source.push('after-latest-actual');
+  }
   // Preserve fingerprints of full-day proposals created before the adjustment migration.
-  return createHash('sha256').update(JSON.stringify(savedFrom || scheduleFrom ? [...source, savedFrom, scheduleFrom] : source)).digest('hex');
+  return createHash('sha256').update(JSON.stringify(source)).digest('hex');
 }
 
 function proposalData({ id, dayId, createdAt, solverMs, result }: ScheduleProposalEntity): ScheduleProposal {

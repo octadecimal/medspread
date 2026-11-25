@@ -20,6 +20,6 @@ export function PatientDay({ day, archived, loading, refresh, update }: {
     </div>
     {selection && (selection.mode === 'pin'
       ? <PinDialog day={day} selection={selection} refresh={refresh} update={update} close={close} />
-      : <AdministrationDialog selection={selection} archived={archived} close={close} refreshDay={refresh} />)}
+      : <AdministrationDialog day={day} selection={selection} archived={archived} close={close} refreshDay={refresh} />)}
   </>;
 }
