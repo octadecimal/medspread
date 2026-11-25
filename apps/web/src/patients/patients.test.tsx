@@ -34,11 +34,29 @@ it('preserves an ongoing meeting draft when the conflict reload fails', async ()
   }));
   render(<App />);
   await user.click(await screen.findByRole('button', { name: 'Example patient' }));
+  const schedule = await screen.findByRole('tab', { name: 'Schedule', selected: true });
+  expect(screen.getByRole('tabpanel', { name: 'Schedule' })).toBeTruthy();
+  await screen.findByRole('button', { name: 'Create patient day' });
+  expect(screen.queryByRole('button', { name: 'Edit Therapy' })).toBeNull();
+  schedule.focus();
+  await user.keyboard('{ArrowRight}');
+  const medications = screen.getByRole('tab', { name: 'Medications', selected: true });
+  expect(document.activeElement).toBe(medications);
+  await screen.findByRole('button', { name: 'Add medication' });
+  expect(screen.queryByRole('button', { name: 'Create patient day' })).toBeNull();
+  await user.keyboard('{End}');
+  expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Settings', selected: true }));
+  await user.keyboard('{ArrowLeft}');
+  expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Meetings', selected: true }));
   await user.click(await screen.findByRole('button', { name: 'Edit Therapy' }));
   await user.clear(screen.getByLabelText('Name'));
   await user.type(screen.getByLabelText('Name'), 'Draft therapy');
   await user.click(screen.getByRole('button', { name: 'Save meeting' }));
   await screen.findByText('Reload unavailable.');
+  await user.click(screen.getByRole('tab', { name: 'Schedule' }));
+  expect(screen.queryByRole('button', { name: 'Save meeting' })).toBeNull();
+  await user.click(screen.getByRole('tab', { name: 'Meetings' }));
+  expect(screen.getByText('Reload unavailable.')).toBeTruthy();
   expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Draft therapy');
   expect((screen.getByRole('button', { name: 'Save meeting' }) as HTMLButtonElement).disabled).toBe(true);
   failReload = false;
@@ -46,6 +64,23 @@ it('preserves an ongoing meeting draft when the conflict reload fails', async ()
   await waitFor(() => expect(screen.queryByText('Reload unavailable.')).toBeNull());
   expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Draft therapy');
   expect((screen.getByRole('button', { name: 'Save meeting' }) as HTMLButtonElement).disabled).toBe(true);
+});
+
+it('keeps patient settings available before clinic setup and resets tabs for another patient', async () => {
+  const user = userEvent.setup();
+  const patient = { id: 'patient', name: 'Example patient', version: 1, archivedAt: null, medicationWindow: null };
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input) => String(input) === '/api/patients'
+    ? Response.json([patient, { ...patient, id: 'other', name: 'Other patient' }]) : Response.json(null)));
+  render(<App />);
+  await user.click(await screen.findByRole('button', { name: 'Example patient' }));
+  await user.click(await screen.findByRole('tab', { name: 'Settings' }));
+  const panel = screen.getByRole('tabpanel', { name: 'Settings' });
+  expect(panel.textContent).toContain('Patient defaults');
+  expect(screen.queryByRole('button', { name: 'Edit daily window' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Edit patient defaults' }));
+  expect(screen.getByRole('textbox', { name: 'Patient name' })).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: 'Other patient' }));
+  expect(screen.getByRole('tab', { name: 'Schedule', selected: true })).toBeTruthy();
 });
 
 it.each(['today', 'future'])('preserves a %s draft after conflict and requires reopening current values', async (scope) => {
@@ -75,7 +110,7 @@ it.each(['today', 'future'])('preserves a %s draft after conflict and requires r
   }));
   render(<App />);
   await user.click(await screen.findByRole('button', { name: 'Example patient' }));
-  await user.click(await screen.findByText('Daily settings', { exact: true }));
+  await user.click(await screen.findByRole('tab', { name: 'Settings' }));
   await user.click(await screen.findByRole('button', { name: 'Edit daily window' }));
   const start = screen.getByLabelText('Medication window start') as HTMLInputElement;
   // Changing one field must not silently restore the other field after a conflict.
@@ -122,7 +157,7 @@ it('defaults to Today only and sends future scope only when selected', async () 
 
   render(<App />);
   await user.click(await screen.findByRole('button', { name: 'Example patient' }));
-  await user.click(await screen.findByText('Daily settings', { exact: true }));
+  await user.click(await screen.findByRole('tab', { name: 'Settings' }));
   await user.click(await screen.findByRole('button', { name: 'Edit daily window' }));
   expect((screen.getByLabelText('Patient day') as HTMLInputElement).value).toBe('2026-11-24');
   expect((screen.getByRole('radio', { name: 'Today only' }) as HTMLInputElement).checked).toBe(true);

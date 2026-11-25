@@ -41,7 +41,8 @@
   .brand { @apply text-lg font-bold tracking-tight; }
   .tabs { @apply flex flex-wrap items-center gap-1; }
   .tabs button { @apply border-transparent bg-transparent; }
-  .tabs button[aria-current="page"] { @apply border-blue-200 bg-blue-50 text-blue-800; }
+  .tabs button:is([aria-current="page"], [aria-selected="true"]) { @apply border-blue-200 bg-blue-50 text-blue-800; }
+  .patient-tabs { @apply mb-3 border-b border-slate-200 pb-2; }
   .content { @apply py-5; }
   .page-heading { @apply mb-3 flex flex-wrap items-center justify-between gap-2; }
   .page-heading h1 { margin: 0; }
@@ -96,7 +97,6 @@
   .day-status[data-status="draft"] { @apply border-blue-200 bg-blue-50 text-blue-950; }
   .disclosure > summary { cursor: pointer; font-weight: 650; }
   .disclosure > :not(summary) { margin-top: 8px; }
-  .daily-settings > :last-child { margin-bottom: 0; }
   .day-dialog {
     @apply m-auto rounded-lg border border-slate-300 bg-white p-4 shadow-lg;
     width: min(calc(100% - 24px), 520px);

@@ -73,7 +73,7 @@ export function ScheduleReview({ day, archived, busy, refresh, update }: {
         <strong>{day.scheduleStatus === 'approved' ? 'Schedule ready' : day.scheduleStatus === 'needs-review' ? 'Schedule needs updating' : 'No schedule generated'}</strong>
         <p>Plans this day independently. Spacing applies within the day.</p>
         {day.scheduleStatus === 'needs-review' && <p>Existing slots are shown until you generate an updated schedule.</p>}
-        {day.needsRefresh && <p>Inherited settings have changed. Review them in Daily settings.</p>}
+        {day.needsRefresh && <p>Inherited settings have changed. Review them in the Settings tab.</p>}
         {saved && <p>{result.optimalityProven ? 'Proven optimal schedule' : 'Best schedule found. The slots satisfy the rules.'}</p>}
       </div>
       {!archived && <button type="button" className="primary" disabled={changing} onClick={() => void generate()}>Generate schedule</button>}

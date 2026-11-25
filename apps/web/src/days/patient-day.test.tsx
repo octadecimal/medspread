@@ -58,7 +58,7 @@ it('does not clear a stored regimen start when editing visible medication detail
   const entry = { ...medication, regimenStartAt: '2026-11-24T08:00:00Z' };
   const save = vi.fn().mockResolvedValue(true);
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json([])));
-  render(<DaySettings day={initialDay} revision="1" medications={[entry]} meetings={[]} archived={false}
+  render(<DaySettings section="Medications" day={initialDay} revision="1" medications={[entry]} meetings={[]} archived={false}
     reload={vi.fn()} save={save} />);
   await user.click(screen.getByRole('button', { name: 'Edit Example tablet' }));
   await user.clear(screen.getByLabelText('Name'));
@@ -95,7 +95,7 @@ it('allows one-click generation of the full day after creating a previously miss
   });
   vi.stubGlobal('fetch', request);
   render(<DayWorkspace patient={{ id: 'patient', name: 'Example patient', version: 1, medicationWindow: null, archivedAt: null }}
-    date={date} canCreate onPatientChanged={vi.fn()} />);
+    date={date} active="Schedule" canCreate onPatientChanged={vi.fn()} />);
 
   await screen.findByText('No plan exists for this date.');
   await user.click(screen.getByRole('button', { name: 'Create patient day' }));

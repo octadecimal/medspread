@@ -16,7 +16,7 @@ In a second terminal, run `npm run dev:web`, then open http://127.0.0.1:5173. Th
 ## Daily workflow
 
 1. In Settings, set the clinic timezone and medication window. Add fictional medications in Drugs and meeting templates in Meetings.
-2. In Patients, add a patient, select a date, and create a patient day. Use Daily settings to add medications, assign meetings, or change the window. Choose **Today only** or **Also use for future days**. Review and refresh an existing day explicitly when its baseline changes.
+2. In Patients, add a patient, select a date, and create a patient day. Use the Medications and Meetings tabs to assign items. Open the patient Settings tab to change the daily window or patient defaults. Return to Schedule to generate the day. Choose **Today only** or **Also use for future days**. Review and refresh an existing day explicitly when its baseline changes.
 3. Select **Generate schedule**. A complete schedule is saved directly to the timeline and dose checklist. Each day is planned independently across its full medication window, including past dates. Dose spacing applies within that day. The result indicates whether optimality was proven. If the search stops without a complete schedule or proof of infeasibility, the result reports that limit.
 4. In the dose checklist, record **Given**, **Delayed**, **Missed**, or **Refused**. **Given** defaults to the current clinic time and can be adjusted to the actual administration time. Notes are optional. Open **View record** for history and to correct the latest outcome while retaining the original entry.
 
