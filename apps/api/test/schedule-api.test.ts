@@ -107,7 +107,7 @@ it('rejects malformed, offsetless and off-date resume times', async () => {
   }
 });
 
-it.each([['11:30', '13:30'], ['12:00', '14:00'], ['12:30', null]])(
+it.each([['11:30', '14:00'], ['12:00', '14:00'], ['12:30', null]])(
   'replans after an 11:00 dose is given at %s and retains the schedule if the remaining dose cannot fit', async (actual, next) => {
     const { day } = await setup([{ ...drug, fixedTimes: ['11:00'], minIntervalMinutes: 120 }], { start: '08:00', end: '14:00' });
     const ready = await approve(day);

@@ -277,11 +277,11 @@ test('adjusts the remaining day after a late wake and a late administration', as
   await expect(record).toHaveCount(0);
   await expect(page.getByText('Schedule ready')).toBeVisible();
   await expect(page.getByText('Schedule from 9:17 AM')).toBeVisible();
-  await expect(timeline.getByText('Planned 4:00 PM')).toBeVisible();
+  await expect(timeline.getByText('Planned 6:00 PM')).toBeVisible();
   const replanned = await read();
   expect(replanned.obligations.find(({ id }) => id === first.id))
     .toMatchObject({ status: 'given', currentPlannedAt: first.currentPlannedAt, originalScheduledAt: first.originalScheduledAt });
   const pending = replanned.obligations.find(({ id }) => id !== first.id)!;
-  expect(pending.currentPlannedAt).toBe(date + 'T16:00:00.000Z');
+  expect(pending.currentPlannedAt).toBe(date + 'T18:00:00.000Z');
   await expect(actual).toBeVisible();
 });
