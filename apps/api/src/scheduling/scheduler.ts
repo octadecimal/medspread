@@ -199,8 +199,6 @@ export function searchSchedule(
     return result('search-limit', conflicts);
   }
 
-  const availableByTime = new Map(calendar.available.map((slot) => [slot.time, slot]));
-  for (const variable of variables) variable.domain = variable.domain.map((slot) => availableByTime.get(slot.time)!);
   return optimize(input, variables, anchorsByMed, fixed, calendar, result, shouldStop, onIncumbent);
 }
 
@@ -213,9 +211,10 @@ function optimize(
 ) {
   const total = variables.length;
   const denominator = total === 1 ? 2 : Math.max(1, total - 1);
-  const last = Math.round((calendar.available.at(-1)?.availableMinutes ?? 0) * minute);
-  const targets = Array.from({ length: total }, (_, index) => total === 1 ? last : index * last);
-  const coordinate = (slot: Slot) => Math.round(slot.availableMinutes * minute) * denominator;
+  const origin = calendar.available[0]?.time ?? 0;
+  const span = (calendar.available.at(-1)?.time ?? origin) - origin;
+  const targets = Array.from({ length: total }, (_, index) => total === 1 ? span : index * span);
+  const coordinate = (slot: Slot) => (slot.time - origin) * denominator;
   const square = (value: number) => BigInt(value) ** 2n;
   const availableBounds = new Map(calendar.available.map((slot) => [
     slot.time, targets.reduce<bigint | null>((bound, target) => {

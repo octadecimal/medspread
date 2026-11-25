@@ -91,19 +91,39 @@ describe('scheduler', () => {
     expect(solve(fixture)).toMatchObject({ status: 'context-required', conflicts: [expect.objectContaining({ ruleId: 'meeting' })] });
   });
 
-  it('uses cumulative available time, half-open non-grid meetings and inclusive window endpoints', async () => {
+  it('spreads four doses by elapsed time even with meetings and previously compressed slots', () => {
+    const a = medication('a', { requiredCount: 4 });
+    const previous = ['07:00', '11:30', '17:30', '22:00'];
+    const fixture = input([a], previous.map((time, index) => dose(a, index + 1, { currentPlannedAt: at(time) })));
+    fixture.day.medicationWindow = { start: '07:00', end: '22:00' };
+    fixture.day.meetings = ['13:00', '14:30'].map((startTime, index) => ({
+      id: 'meeting-' + index, meetingId: 'meeting-' + index, source: 'day',
+      rules: { name: 'Example meeting ' + index, startTime, durationMinutes: 60 },
+    }));
+    const result = solve(fixture);
+    expect(result.assignments.map(({ scheduledAt }) => scheduledAt)).toEqual(['07:00', '12:00', '17:00', '22:00'].map((time) => at(time)));
+    expect(result).toMatchObject({ status: 'optimal', objective: { spreadSquaredMinutes: 0, movementMinutes: 60 } });
+  });
+
+  it('uses half-open non-grid meetings and inclusive window endpoints in elapsed time', async () => {
     const a = medication('a', { requiredCount: 3, allowedWindows: [{ start: '08:00', end: '10:00' }] });
     const fixture = input([a], [dose(a), dose(a, 2), dose(a, 3)]);
     fixture.day.meetings = [{ id: 'm', meetingId: 'm', source: 'day',
       rules: { name: 'Meeting', startTime: '08:17', durationMinutes: 43 } }];
     const result = await solve(fixture);
     expect(result).toMatchObject({ status: 'optimal', inputVersion: 4, optimalityProven: true });
-    expect(result.assignments.map(({ scheduledAt }) => scheduledAt)).toEqual([at('08:00'), at('09:30'), at('10:00')]);
-    expect(result.objective?.spreadSquaredMinutes).toBe(72.25);
+    expect(result.assignments.map(({ scheduledAt }) => scheduledAt)).toEqual([at('08:00'), at('09:00'), at('10:00')]);
+    expect(result.objective?.spreadSquaredMinutes).toBe(0);
     fixture.day.obligations[0]!.pinnedAt = at('09:00');
     expect(solve(fixture)).toMatchObject({ status: 'optimal', assignments: expect.arrayContaining([
       expect.objectContaining({ obligationId: 'a1', scheduledAt: at('09:00') }),
     ]) });
+    fixture.day.meetings[0]!.rules.durationMinutes = 53;
+    expect(solve(fixture)).toMatchObject({ status: 'infeasible' });
+    fixture.day.obligations[0]!.pinnedAt = null;
+    const blocked = solve(fixture);
+    expect(blocked.objective?.spreadSquaredMinutes).toBe(900);
+    expect(blocked.assignments.map(({ scheduledAt }) => scheduledAt)).toEqual([at('08:00'), at('09:30'), at('10:00')]);
   });
 
   it('matches an independent exhaustive objective oracle, including coadministration and movement', async () => {

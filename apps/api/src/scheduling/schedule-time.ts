@@ -8,7 +8,6 @@ export interface Slot {
   time: number;
   localTime: string;
   offset: string;
-  availableMinutes: number;
 }
 
 function zoned(time: number, timezone: string) {
@@ -82,17 +81,11 @@ export function buildCalendar({ day, blockedIntervals = [] }: Pick<ScheduleInput
     for (const half of ['00', '30']) {
       const localTime = String(hour).padStart(2, '0') + ':' + half;
       for (const instance of occurrences(day, localTime)) {
-        grid.push({ time: instance.epochMilliseconds, localTime, offset: instance.offset, availableMinutes: 0 });
+        grid.push({ time: instance.epochMilliseconds, localTime, offset: instance.offset });
       }
     }
   }
   grid.sort((a, b) => a.time - b.time);
   const available = grid.filter((slot) => slot.time >= earliest && within(slot.localTime, day.medicationWindow) && !isBlocked(slot.time));
-  const origin = available[0]?.time ?? start;
-  for (const slot of available) {
-    const blocked = merged.reduce((sum, block) => sum
-      + Math.max(0, Math.min(block.end, slot.time) - Math.max(block.start, origin)), 0);
-    slot.availableMinutes = (slot.time - origin - blocked) / minute;
-  }
   return { start, end, grid, available, isBlocked, meetingGaps };
 }
