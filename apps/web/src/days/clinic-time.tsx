@@ -34,9 +34,9 @@ export function ClinicTimeField({ label, timezone, initial, date, step = date ? 
 }) {
   const start = initial ? zonedAt(initial, timezone) : null;
   const [value, setValue] = useState(() => start ? date
-    ? start.toPlainTime().toString({ smallestUnit: 'minute' })
+    ? start.toPlainTime().toString(step < 60 ? { fractionalSecondDigits: 3 } : { smallestUnit: 'minute' })
     : start.toPlainDateTime().toString({ fractionalSecondDigits: 3 }) : '');
-  const [offset, setOffset] = useState(start?.offset ?? '');
+  const [offset, setOffset] = useState(() => start && (!date || start.toPlainDate().toString() === date) ? start.offset : '');
   const occurrences = value ? clinicOccurrences(date ? date + 'T' + value : value, timezone) : [];
   const chosen = occurrences.length === 1 ? occurrences[0] : occurrences.find((option) => option.offset === offset);
   return <>

@@ -143,7 +143,9 @@ it('offers explicit outcomes and focuses the administration dialog', async () =>
   const dialog = await screen.findByRole('dialog', { name: 'Record outcome' });
   expect(within(dialog).getByRole('heading', { name: 'Record outcome' })).toBe(document.activeElement);
   expect(await within(dialog).findByLabelText('Given at')).toBeTruthy();
-  expect(within(dialog).getByLabelText<HTMLInputElement>('Given at').value).toMatch(/^2026-11-24T09:00/);
+  const time = within(dialog).getByLabelText<HTMLInputElement>('Given at');
+  expect(time.type).toBe('time');
+  expect(time.value).toMatch(/^09:00/);
   expect(within(dialog).queryByLabelText('Staff display name')).toBeNull();
   expect(within(dialog).getByLabelText<HTMLTextAreaElement>('Notes (optional)').required).toBe(false);
   await user.click(within(dialog).getByRole('button', { name: 'Close' }));
@@ -265,7 +267,7 @@ it.each(['record', 'correct'])('automatically replans after a same-day Given %s'
   await user.click(firstRow.getByRole('button', { name: correcting ? 'Correct' : 'Given' }));
   const dialog = within(await screen.findByRole('dialog'));
   if (correcting) await user.selectOptions(await dialog.findByLabelText('Outcome'), 'given');
-  fireEvent.change(await dialog.findByLabelText('Given at'), { target: { value: date + 'T' + actualTime } });
+  fireEvent.change(await dialog.findByLabelText('Given at'), { target: { value: actualTime } });
   await user.click(dialog.getByRole('button', { name: correcting ? 'Save correction' : 'Save outcome' }));
   const timeline = within(screen.getByRole('region', { name: 'Daily timeline' }));
   await timeline.findByText('Planned ' + (correcting ? '14:00' : '13:30'));
@@ -346,7 +348,8 @@ it('retains a correction draft on conflict and requires an explicit retry', asyn
   await user.click(await screen.findByRole('button', { name: 'Correct' }));
   const dialog = within(await screen.findByRole('dialog', { name: 'Correct outcome' }));
   const time = await dialog.findByLabelText<HTMLInputElement>('Given at');
-  expect(time.value).toBe('2026-11-24T08:03:04.123');
+  expect(time.type).toBe('time');
+  expect(time.value).toBe('08:03:04.123');
   await user.type(dialog.getByLabelText('Notes (optional)'), 'My draft remains');
   await user.click(dialog.getByRole('button', { name: 'Save correction' }));
   await dialog.findByText('This dose record changed. Your draft is still here. Check the latest entry before saving again.');
@@ -361,36 +364,98 @@ it('retains a correction draft on conflict and requires an explicit retry', asyn
   } });
 });
 
-it('records a cross-date outcome with one save and keeps other days off the checklist', async () => {
+it('records a time on the selected clinic date and keeps other days off the checklist', async () => {
   const carried = { ...dose, id: 'carried', currentPlannedAt: '2026-11-24T18:00:00Z', status: 'delayed' as const };
   const day = { ...initialDay, receivedAdministrations: [
     { obligationId: 'received', ownerDayId: 'old-day', eventId: 'event', medication, occurredAt: recorded.occurredAt! },
   ], scheduledCarryovers: [{ ownerDayId: 'old-day', obligation: carried }] };
   const { user, open, request } = setup((path, options) => {
     if (path === '/api/doses/dose/events') {
-      return options?.method === 'POST' ? Response.json({ event: { ...recorded, receivingDate: previousDate },
+      return options?.method === 'POST' ? Response.json({ event: { ...recorded, occurredAt: date + 'T23:30:00-08:00' },
         obligation: { ...dose, status: 'given' }, ownerDayVersion: day.version + 1 })
         : Response.json(history());
     }
-    if (path.endsWith('/days/' + previousDate)) return Response.json({ version: 3 });
+    if (path.endsWith('/schedule-preview')) return Response.json({ id: 'proposal', result: {
+      status: 'optimal', inputVersion: 2, assignments: [], unresolved: [],
+    } });
+    if (path.endsWith('/schedule-apply')) return Response.json(day);
     return Response.json(null, { status: 404 });
   }, () => day);
   await open();
+  vi.setSystemTime(new Date('2026-11-27T04:30:00Z'));
   const list = within(await screen.findByRole('region', { name: 'Dose checklist' }));
   expect(list.getAllByRole('listitem')).toHaveLength(1);
   await user.click(list.getByRole('button', { name: 'Given' }));
   const dialog = within(await screen.findByRole('dialog'));
-  fireEvent.change(await dialog.findByLabelText('Given at'), { target: { value: previousDate + 'T08:30' } });
+  const time = await dialog.findByLabelText<HTMLInputElement>('Given at');
+  expect(time.type).toBe('time');
+  expect(time.value).toMatch(/^20:30/);
+  fireEvent.change(time, { target: { value: '23:30' } });
   await user.click(dialog.getByRole('button', { name: 'Save outcome' }));
-  await dialog.findByText('Dose saved. Automatic replanning applies only to doses given on their scheduled clinic day.');
-  await user.click(dialog.getByRole('button', { name: 'Close' }));
-  expect(request.mock.calls.some(([url]) => String(url).endsWith('/schedule-preview'))).toBe(false);
+  expect(request.mock.calls.some(([url]) => String(url).endsWith('/schedule-preview'))).toBe(true);
   const writes = request.mock.calls.filter(([path, options]) => path === '/api/doses/dose/events' && options?.method === 'POST');
   expect(writes).toHaveLength(1);
   expect(JSON.parse(String(writes[0]?.[1]?.body))).toMatchObject({
-    occurredAt: previousDate + 'T08:30:00-08:00', expectedVersion: 1, expectedReceivingDays: [{ date: previousDate, version: 3 }],
+    occurredAt: date + 'T23:30:00-08:00', expectedVersion: 1, expectedReceivingDays: [],
     reason: null,
   });
+});
+
+it('retains a legacy cross-date actual when correcting its notes', async () => {
+  const legacy = { ...recorded, receivingDate: previousDate, occurredAt: date + 'T07:45:37.123Z' };
+  const given = { ...dose, status: 'given' as const };
+  const day = { ...initialDay, obligations: [given] };
+  const { user, open, request } = setup((path, options) => {
+    if (path === '/api/doses/dose/events') return Response.json(history({
+      ownerDay: day, obligation: given, latestEventId: legacy.id, effectiveEventId: legacy.id, events: [legacy],
+      receivingDays: [{ date: previousDate, version: 3 }],
+    }));
+    if (path.endsWith('/corrections') && options?.method === 'POST') {
+      return Response.json({ event: legacy, obligation: given, ownerDayVersion: day.version + 1 });
+    }
+    return Response.json(null, { status: 404 });
+  }, () => day);
+  await open();
+  await user.click(await screen.findByRole('button', { name: 'Correct' }));
+  const dialog = within(await screen.findByRole('dialog', { name: 'Correct outcome' }));
+  const time = await dialog.findByLabelText<HTMLInputElement>('Given at');
+  expect(time.type).toBe('datetime-local');
+  expect(time.value).toBe(previousDate + 'T23:45:37.123');
+  await user.type(dialog.getByLabelText('Notes (optional)'), 'Corrected notes');
+  await user.click(dialog.getByRole('button', { name: 'Save correction' }));
+  await dialog.findByText('Dose saved. Automatic replanning applies only to doses given on their scheduled clinic day.');
+  const correction = request.mock.calls.find(([path]) => String(path).endsWith('/corrections'));
+  expect(JSON.parse(String(correction?.[1]?.body))).toMatchObject({
+    occurredAt: previousDate + 'T23:45:37.123-08:00', expectedReceivingDays: [{ date: previousDate, version: 3 }],
+    reason: 'Corrected notes',
+  });
+  expect(request.mock.calls.some(([path]) => String(path).endsWith('/schedule-preview'))).toBe(false);
+});
+
+it.each([
+  ['2026-03-08', '02:30', null],
+  ['2026-11-01', '01:30:00.123', '-08:00'],
+])('validates a Given time against the selected date in the clinic timezone on %s', async (localDate, value, offset) => {
+  const day = { ...initialDay, date: localDate };
+  const writes: string[] = [];
+  const { user, open } = setup((_path, options) => {
+    if (options?.method !== 'POST') return Response.json(history({ ownerDay: day }));
+    writes.push(JSON.parse(String(options.body)).occurredAt);
+    return Response.json({ message: 'Stop after checking the timestamp.' }, { status: 400 });
+  }, () => day);
+  await open();
+  if (offset) vi.setSystemTime(new Date('2026-11-03T09:30:00.123Z'));
+  await user.click(await screen.findByRole('button', { name: 'Given' }));
+  const dialog = within(await screen.findByRole('dialog'));
+  if (offset) expect((await dialog.findByLabelText<HTMLSelectElement>('UTC offset for repeated time')).value).toBe('');
+  fireEvent.change(await dialog.findByLabelText('Given at'), { target: { value } });
+  if (!offset) expect(dialog.getByText('This local time does not exist in America/Los_Angeles. Enter another time.')).toBeTruthy();
+  await user.click(dialog.getByRole('button', { name: 'Save outcome' }));
+  expect(writes).toHaveLength(0);
+  if (!offset) return;
+  await user.selectOptions(dialog.getByLabelText('UTC offset for repeated time'), offset);
+  await user.click(dialog.getByRole('button', { name: 'Save outcome' }));
+  expect(writes).toEqual([localDate + 'T' + value + offset]);
 });
 
 it('requires acknowledgement for retrospective outcomes and for reconciliation of a pinned dose', async () => {

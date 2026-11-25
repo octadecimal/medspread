@@ -48,11 +48,17 @@ function OutcomeForm({ day, history, mode, initialStatus, path, refresh, refresh
   markSaved: (outcome: AdministrationResult) => void; finish: () => void;
 }) {
   const correcting = mode === 'correct';
+  const { ownerDay } = history;
   const latest = history.events.find((event) => event.id === history.latestEventId);
-  const [initial] = useState(() => ({
-    status: initialStatus ?? (correcting ? latest?.status : undefined) ?? 'given',
-    occurredAt: (correcting ? latest?.occurredAt : null) ?? new Date().toISOString(),
-  }));
+  const [initial] = useState(() => {
+    const actual = correcting ? latest?.occurredAt : null;
+    const legacyCrossDate = actual && latest?.receivingDate && latest.receivingDate !== ownerDay.date;
+    return {
+      status: initialStatus ?? (correcting ? latest?.status : undefined) ?? 'given',
+      occurredAt: actual ?? new Date().toISOString(),
+      date: legacyCrossDate ? undefined : ownerDay.date,
+    };
+  });
   const [status, setStatus] = useState(initial.status);
   const [preparing, setPreparing] = useState(false);
   const [failure, setFailure] = useState('');
@@ -68,7 +74,6 @@ function OutcomeForm({ day, history, mode, initialStatus, path, refresh, refresh
     .filter((choice) => correcting || choice !== history.obligation.status)
     .filter((choice) => !cancelled || choice !== 'delayed');
   const invalidTransition = !choices.includes(status) || (correcting ? !latest : !canRecord(history));
-  const { ownerDay } = history;
   const busy = preparing || write.busy || refreshing;
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -77,11 +82,11 @@ function OutcomeForm({ day, history, mode, initialStatus, path, refresh, refresh
     const data = new FormData(event.currentTarget);
     const occurredAt = status === 'given' ? String(data.get('clinicTimestamp') ?? '') : null;
     if (occurredAt === '') {
-      setFailure('Enter a valid clinic date and time with an offset.');
+      setFailure('Enter a valid clinic time and select an offset if needed.');
       return;
     }
     setFailure('');
-    const actualDate = occurredAt?.slice(0, 10) ?? null;
+    const actualDate = !initial.date && occurredAt ? occurredAt.slice(0, 10) : null;
     const receivingDate = actualDate !== ownerDay.date ? actualDate : null;
     setPreparing(true);
     setWorking(true);
@@ -146,7 +151,7 @@ function OutcomeForm({ day, history, mode, initialStatus, path, refresh, refresh
         {choices.map((option) => <option key={option} value={option}>{statusLabels[option]}</option>)}
       </select></label>
       <fieldset hidden={status !== 'given'} disabled={status !== 'given'}>
-        <ClinicTimeField label="Given at" timezone={ownerDay.timezone} initial={initial.occurredAt} />
+        <ClinicTimeField label="Given at" timezone={ownerDay.timezone} date={initial.date} initial={initial.occurredAt} step={0.001} />
       </fieldset>
       <label>Notes (optional)
         <textarea name="reason" maxLength={2000} rows={2} />

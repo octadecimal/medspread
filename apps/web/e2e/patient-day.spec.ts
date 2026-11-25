@@ -11,7 +11,6 @@ function utcDate(offset: number) {
 test('plans a patient day, records and corrects outcomes, and inherits ongoing settings', async ({ page }, testInfo) => {
   const activeDay = utcDate(-1);
   const followingDay = utcDate(0);
-  const actualDay = utcDate(-2);
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   const tab = (name: string) => page.getByRole('tab', { name, exact: true });
   const checklist = page.getByRole('region', { name: 'Dose checklist' });
@@ -112,14 +111,12 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
   await expect(button('Apply schedule')).toHaveCount(0);
 
   await dose(1).getByRole('button', { name: 'Given', exact: true }).click();
-  await expect(dialog.getByLabel('Given at')).toHaveValue(new RegExp('^' + utcDate(0)));
-  await dialog.getByLabel('Given at').fill(actualDay + 'T08:12:37');
+  await expect(dialog.getByLabel('Given at')).toHaveAttribute('type', 'time');
+  await dialog.getByLabel('Given at').fill('08:12:37');
   await expect(dialog.getByLabel('Staff display name')).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Save outcome' }).click();
-  await expect(dialog.getByText('Dose saved. Automatic replanning applies only to doses given on their scheduled clinic day.')).toBeVisible();
-  await dialog.getByRole('button', { name: 'Close' }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(timeline.getByText('Actual ' + actualDay + ' 08:12:37 +00:00')).toBeVisible();
+  await expect(timeline.getByText('Actual ' + activeDay + ' 08:12:37 +00:00')).toBeVisible();
 
   for (const [ordinal, outcome] of [[2, 'Delayed'], [3, 'Missed'], [4, 'Refused']] as const) {
     await dose(ordinal).getByRole('button', { name: outcome, exact: true }).click();
@@ -129,12 +126,11 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
   }
 
   await dose(1).getByRole('button', { name: 'Correct' }).click();
-  await dialog.getByLabel('Given at').fill(actualDay + 'T08:13:49');
+  await expect(dialog.getByLabel('Given at')).toHaveValue(/^08:12:37(?:\.000)?$/);
+  await dialog.getByLabel('Given at').fill('08:13:49.123');
   await dialog.getByRole('button', { name: 'Save correction' }).click();
-  await expect(dialog.getByText('Dose saved. Automatic replanning applies only to doses given on their scheduled clinic day.')).toBeVisible();
-  await dialog.getByRole('button', { name: 'Close' }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(timeline.getByText('Actual ' + actualDay + ' 08:13:49 +00:00')).toBeVisible();
+  await expect(timeline.getByText('Actual ' + activeDay + ' 08:13:49.123 +00:00')).toBeVisible();
 
   await page.setViewportSize({ width: 1280, height: 900 });
   expect((await checklist.boundingBox())!.x).toBeGreaterThan((await timeline.boundingBox())!.x);
@@ -156,8 +152,8 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
   await expect(page.getByText(/^08:30/)).toBeVisible();
   await tab('Schedule').click();
   await dose(1).getByRole('button', { name: 'View record' }).click();
-  await expect(dialog.getByText('Actual ' + actualDay + ' 08:12:37 +00:00')).toBeVisible();
-  await expect(dialog.getByText('Actual ' + actualDay + ' 08:13:49 +00:00')).toBeVisible();
+  await expect(dialog.getByText('Actual ' + activeDay + ' 08:12:37 +00:00')).toBeVisible();
+  await expect(dialog.getByText('Actual ' + activeDay + ' 08:13:49.123 +00:00')).toBeVisible();
   await expect(dialog.getByText(/Correction/)).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(dose(1).getByRole('button', { name: 'View record' })).toBeFocused();
@@ -228,7 +224,7 @@ test('adjusts the remaining day after a late wake and a late administration', as
   const actual = timeline.getByText('Actual ' + date + ' 13:17:00 +00:00');
   await given.getByRole('button', { name: 'Given', exact: true }).click();
   const record = page.getByRole('dialog', { name: 'Record outcome' });
-  await record.getByLabel('Given at').fill(date + 'T13:17:00');
+  await record.getByLabel('Given at').fill('13:17');
   await record.getByRole('button', { name: 'Save outcome' }).click();
   await expect(actual).toBeVisible();
   await expect(record).toHaveCount(0);
