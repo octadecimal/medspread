@@ -4,12 +4,13 @@ import type {
 import {
   type Anchor, byTime, compareDose, compareId, maximumViolation, minimumViolation, type OwnedDose, selectedDoses,
 } from './schedule-context';
-import { actualWithin, buildCalendar, iso, localTimeAt, minute, type Slot, within } from './schedule-time';
+import { actualWithin, buildCalendar, dayBounds, iso, localTimeAt, minute, type Slot, within } from './schedule-time';
 
 const explanations = {
   'required-count': 'The number of doses does not match the daily count.',
   'daily-maximum': 'The daily maximum is too low for these doses.',
   'clinic-window': 'No half-hour times are available in this day’s time window.',
+  'past-slot': 'Slots before the resume time or latest recorded dose cannot be used.',
   'medication-window': 'These doses do not fit the medication’s allowed times.',
   meeting: 'A meeting blocks the slot or its local start cannot be resolved.',
   'fixed-time': 'The required fixed times cannot fit this schedule.',
@@ -64,24 +65,26 @@ export function searchSchedule(
   if (selected.length > 500 || shouldStop()) return limitedSchedule(input, selected);
   const selectedIds = new Set(selected.map(({ dose }) => dose.id));
   const allDoses = day.obligations.map((dose) => ({ day, dose })).sort(compareDose);
-  const calendar = buildCalendar(input);
+  const [start, end] = dayBounds(day);
   const actual = new Map(actualAdministrations.filter(({ occurredAt }) => {
     const time = Date.parse(occurredAt);
-    return time >= calendar.start && time < calendar.end;
+    return time >= start && time < end;
   }).map((event) => [event.obligationId, event]));
   const meds = new Map(day.medications.toSorted((a, b) => compareId(a.medicationId, b.medicationId))
     .map((med) => [med.medicationId, med]));
   const context = new Map<string, ScheduleIssue>();
   const conflicts = new Map<string, ScheduleIssue>();
   const discrepancies = new Map<string, ScheduleIssue>();
-  if (selected.length && calendar.meetingGaps.length) {
-    context.set('meeting', { ruleId: 'meeting', medicationIds: [], obligationIds: [],
-      message: 'These meetings have a nonexistent local start time: ' + calendar.meetingGaps.sort(compareId).join(', ') + '.' });
-  }
   const anchors: Anchor[] = allDoses.flatMap((entry) => {
     const event = actual.get(entry.dose.id);
     return entry.dose.status === 'given' && event ? [{ ...entry, time: Date.parse(event.occurredAt), actual: true }] : [];
   }).sort(byTime);
+  const earliest = day.scheduleFrom ? Math.max(Date.parse(day.scheduleFrom), anchors.at(-1)?.time ?? -Infinity) : -Infinity;
+  const calendar = buildCalendar(input, earliest);
+  if (selected.length && calendar.meetingGaps.length) {
+    context.set('meeting', { ruleId: 'meeting', medicationIds: [], obligationIds: [],
+      message: 'These meetings have a nonexistent local start time: ' + calendar.meetingGaps.sort(compareId).join(', ') + '.' });
+  }
   const anchorsByMed = Map.groupBy(anchors, ({ dose }) => dose.medication.medicationId);
   const ownGroups = Map.groupBy(allDoses.filter(({ dose }) => dose.status !== 'cancelled'),
     ({ dose }) => dose.medication.medicationId);
@@ -166,6 +169,7 @@ export function searchSchedule(
           report(rejected, rule, other ? [entry, other] : [entry]);
           return false;
         };
+        if (slot.time < earliest) return reject(requiredTimes.has(slot.localTime) ? 'fixed-time' : 'past-slot');
         if (!fitsMedication(slot.localTime, receiving)) return reject('medication-window');
         if (calendar.isBlocked(slot.time)) return reject('meeting');
         if (group.length === requiredTimes.size && !requiredTimes.has(slot.localTime)) return reject('fixed-time');

@@ -24,6 +24,10 @@ export function parseBody<T>(schema: z.ZodType<T>, value: unknown, field = 'body
 }
 
 export const idSchema = z.uuid().toLowerCase();
+export const exactInstant = z.iso.datetime({ offset: true })
+  .refine((time) => /T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(time)
+    && Number.isFinite(Date.parse(time)), 'Use an exact timestamp with seconds, up to three fractional digits, and an offset.')
+  .transform((time) => new Date(time).toISOString());
 export const localTime = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, 'Use HH:mm in 24-hour time.');
 export const localWindow = z.strictObject({ start: localTime, end: localTime }).refine(
   ({ start, end }) => start <= end,

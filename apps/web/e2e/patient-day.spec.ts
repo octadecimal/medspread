@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import type { DayPlan } from '@medspread/contracts';
 import { expect, test } from '@playwright/test';
 
 function utcDate(offset: number) {
@@ -155,4 +157,85 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
   await expect(dialog.getByText(/Correction/)).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(dose(1).getByRole('button', { name: 'View record' })).toBeFocused();
+});
+
+test('adjusts the remaining day after a late wake and a late administration', async ({ page }, testInfo) => {
+  const date = utcDate(-1);
+  const key = () => ({ idempotencyKey: randomUUID() });
+  async function create(path: string, data: object) {
+    const response = await page.request.post('/api' + path, { data });
+    expect(response.status()).toBe(201);
+    return response.json();
+  }
+  const clinic = await page.request.put('/api/clinic-settings', {
+    data: { timezone: 'UTC', medicationWindow: { start: '08:00', end: '18:00' } },
+  });
+  expect(clinic.ok()).toBe(true);
+  const patientName = 'Day Adjustment Example';
+  const { id: patientId } = await create('/patients', { ...key(), name: patientName, medicationWindow: null });
+  const { id: medicationId } = await create('/medications', {
+    name: 'Adjustment example medication', strengthForm: '', doseInstructions: '',
+    requiredCount: 2, dailyMaximum: 2, minIntervalMinutes: 120, maxIntervalMinutes: null,
+    allowedWindows: [], fixedTimes: [], separations: [],
+  });
+  const patientPath = '/patients/' + patientId;
+  const regimen = await page.request.put('/api' + patientPath + '/regimen/' + date, {
+    data: { ...key(), expectedVersion: 1, medicationId },
+  });
+  expect(regimen.ok()).toBe(true);
+  const created: DayPlan = await create(patientPath + '/days/' + date, key());
+  const read = async (): Promise<DayPlan> => (await page.request.get('/api/days/' + created.id)).json();
+  const openDay = async () => {
+    await page.getByRole('button', { name: patientName }).click();
+    await page.getByLabel('Patient day', { exact: true }).fill(date);
+  };
+  const dialog = page.getByRole('dialog', { name: 'Adjust remaining day' });
+  const adjust = page.getByRole('button', { name: 'Adjust remaining day' });
+  const resume = dialog.getByLabel('Resume medications at');
+  const submit = dialog.getByRole('button', { name: 'Update remaining schedule' });
+  await page.goto('/');
+  await openDay();
+  await adjust.click();
+  await expect(resume).toHaveValue('08:00');
+  await expect(dialog.getByText('End of day remains 18:00.')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(adjust).toBeFocused();
+  await adjust.click();
+  await resume.fill('09:17');
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.screenshot({ path: testInfo.outputPath('adjustment-desktop.png') });
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await expect(submit).toBeInViewport();
+  await page.screenshot({ path: testInfo.outputPath('adjustment-mobile.png') });
+  await submit.click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText('Schedule from 09:17')).toBeVisible();
+  const firstSchedule = await read();
+  expect(firstSchedule.obligations.map(({ currentPlannedAt }) => currentPlannedAt).sort())
+    .toEqual([date + 'T09:30:00.000Z', date + 'T18:00:00.000Z']);
+
+  await page.reload();
+  await openDay();
+  await expect(page.getByText('Schedule from 09:17')).toBeVisible();
+  const first = firstSchedule.obligations.find(({ currentPlannedAt }) => currentPlannedAt === date + 'T09:30:00.000Z')!;
+  const given = page.getByRole('listitem', { name: 'Adjustment example medication · Dose ' + first.ordinal });
+  const actual = page.getByRole('region', { name: 'Daily timeline' }).getByText('Actual ' + date + ' 13:17:00 +00:00');
+  await given.getByRole('button', { name: 'Given', exact: true }).click();
+  const record = page.getByRole('dialog', { name: 'Record outcome' });
+  await record.getByLabel('Given at').fill(date + 'T13:17:00');
+  await record.getByRole('button', { name: 'Save outcome' }).click();
+  await expect(actual).toBeVisible();
+  await adjust.click();
+  await expect(resume).toHaveValue('09:17');
+  await resume.fill('13:17');
+  await submit.click();
+  await expect(page.getByText('Schedule from 13:17')).toBeVisible();
+  const replanned = await read();
+  expect(replanned.obligations.find(({ id }) => id === first.id))
+    .toMatchObject({ status: 'given', currentPlannedAt: first.currentPlannedAt, originalScheduledAt: first.originalScheduledAt });
+  const pending = replanned.obligations.find(({ id }) => id !== first.id)!;
+  expect(pending.currentPlannedAt).not.toBeNull();
+  expect(Date.parse(pending.currentPlannedAt!)).toBeGreaterThanOrEqual(Date.parse(date + 'T15:30:00.000Z'));
+  await expect(actual).toBeVisible();
 });

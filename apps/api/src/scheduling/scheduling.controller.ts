@@ -1,10 +1,11 @@
 import { Body, Controller, HttpCode, Inject, Param, Post, Put } from '@nestjs/common';
 import { z } from 'zod';
 import { versionedInput } from '../patients/patient.validation';
-import { idSchema, parseBody } from '../validation';
+import { exactInstant, idSchema, parseBody } from '../validation';
 import { SchedulingService } from './scheduling.service';
 
 const applyInput = versionedInput.extend({ proposalId: idSchema });
+const previewInput = versionedInput.extend({ scheduleFrom: exactInstant.optional() });
 const pinInput = versionedInput.extend({
   pinnedAt: z.iso.datetime({ offset: true }).transform((time) => new Date(time).toISOString()).nullable(),
 });
@@ -15,7 +16,7 @@ export class SchedulingController {
 
   @Post('schedule-preview')
   preview(@Param('id') id: string, @Body() body: unknown) {
-    return this.scheduling.preview(parseBody(idSchema, id, 'dayId'), parseBody(versionedInput, body));
+    return this.scheduling.preview(parseBody(idSchema, id, 'dayId'), parseBody(previewInput, body));
   }
 
   @Post('schedule-apply')

@@ -56,7 +56,7 @@ function meetingOverlap(day: Pick<ScheduleDay, 'date' | 'timezone'>, rules: Meet
   if (gap || blocks.length) return { blocks, gap };
 }
 
-export function buildCalendar({ day, blockedIntervals = [] }: Pick<ScheduleInput, 'day' | 'blockedIntervals'>) {
+export function buildCalendar({ day, blockedIntervals = [] }: Pick<ScheduleInput, 'day' | 'blockedIntervals'>, earliest = -Infinity) {
   const [start, end] = dayBounds(day);
   const meetingGaps: string[] = [];
   const blocks = blockedIntervals.map(({ startAt, endAt }) => ({
@@ -87,7 +87,7 @@ export function buildCalendar({ day, blockedIntervals = [] }: Pick<ScheduleInput
     }
   }
   grid.sort((a, b) => a.time - b.time);
-  const available = grid.filter((slot) => within(slot.localTime, day.medicationWindow) && !isBlocked(slot.time));
+  const available = grid.filter((slot) => slot.time >= earliest && within(slot.localTime, day.medicationWindow) && !isBlocked(slot.time));
   const origin = available[0]?.time ?? start;
   for (const slot of available) {
     const blocked = merged.reduce((sum, block) => sum

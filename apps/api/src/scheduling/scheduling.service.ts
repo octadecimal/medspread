@@ -14,10 +14,12 @@ import { runScheduler } from './run-scheduler';
 import { ScheduleActuals } from './schedule-actuals';
 import { compareId, outstanding, selectedDoses } from './schedule-context';
 import { ScheduleProposalEntity } from './schedule-proposal.entity';
-import { buildCalendar, iso, within } from './schedule-time';
+import { buildCalendar, iso, localDateAt, within } from './schedule-time';
 
-function contextFingerprint({ day, actualAdministrations }: ScheduleInput) {
-  return createHash('sha256').update(JSON.stringify([day, actualAdministrations])).digest('hex');
+function contextFingerprint({ day: { scheduleFrom: savedFrom, ...day }, actualAdministrations }: ScheduleInput, scheduleFrom: string | null) {
+  const source = [day, actualAdministrations];
+  // Preserve fingerprints of full-day proposals created before the adjustment migration.
+  return createHash('sha256').update(JSON.stringify(savedFrom || scheduleFrom ? [...source, savedFrom, scheduleFrom] : source)).digest('hex');
 }
 
 function proposalData({ id, dayId, createdAt, solverMs, result }: ScheduleProposalEntity): ScheduleProposal {
@@ -45,7 +47,7 @@ export class SchedulingService {
         .toSorted((a, b) => compareId(a.obligationId, b.obligationId)),
       now: null,
     };
-    return { day, patient, input, fingerprint: contextFingerprint(input) };
+    return { day, patient, input };
   }
 
   async preview(dayId: string, request: SchedulePreviewInput): Promise<ScheduleProposal> {
@@ -56,16 +58,21 @@ export class SchedulingService {
       return { context: await this.snapshot(manager, dayId, request.expectedVersion) };
     }));
     if (initial.receipt) return initial.receipt;
-    const { input, fingerprint } = initial.context!;
-    const solving = this.workerTail.then(() => runScheduler(input));
+    const { day, input } = initial.context!;
+    const scheduleFrom = request.scheduleFrom ?? day.scheduleFrom;
+    if (scheduleFrom && localDateAt(Date.parse(scheduleFrom), day.timezone) !== day.date) {
+      badFields([{ field: 'scheduleFrom', message: 'Choose a time on this clinic day.' }]);
+    }
+    const fingerprint = contextFingerprint(input, scheduleFrom);
+    const solving = this.workerTail.then(() => runScheduler({ ...input, day: { ...input.day, scheduleFrom } }));
     this.workerTail = solving.catch(() => undefined);
     const computed = await solving;
     return idempotentWrite(this.database, route, request, async (manager) => {
       const current = await this.snapshot(manager, dayId, request.expectedVersion);
-      if (current.fingerprint !== fingerprint) {
+      if (contextFingerprint(current.input, scheduleFrom) !== fingerprint) {
         versionConflict(current.day.version, 'Scheduling context changed during the preview. Generate a new proposal.', 'schedule-context-changed');
       }
-      const proposal = { id: randomUUID(), dayId, createdAt: iso(Date.now()), contextFingerprint: fingerprint, ...computed };
+      const proposal = { id: randomUUID(), dayId, createdAt: iso(Date.now()), contextFingerprint: fingerprint, scheduleFrom, ...computed };
       await manager.insert(ScheduleProposalEntity, proposal);
       return proposalData(proposal);
     });
@@ -73,11 +80,11 @@ export class SchedulingService {
 
   apply(dayId: string, request: ScheduleApplyInput) {
     return idempotentWrite(this.database, 'schedule:apply:' + dayId, request, async (manager) => {
-      const { day, patient, input, fingerprint } = await this.snapshot(manager, dayId, request.expectedVersion);
+      const { day, patient, input } = await this.snapshot(manager, dayId, request.expectedVersion);
       const proposal = await manager.findOneBy(ScheduleProposalEntity, { id: request.proposalId, dayId });
       if (!proposal) throw new NotFoundException('Schedule proposal not found on this day.');
       const { result } = proposal;
-      if (proposal.contextFingerprint !== fingerprint || result.inputVersion !== day.version) {
+      if (proposal.contextFingerprint !== contextFingerprint(input, proposal.scheduleFrom) || result.inputVersion !== day.version) {
         versionConflict(day.version, 'Scheduling context changed. Generate a new proposal.', 'schedule-context-changed');
       }
       if (result.status !== 'optimal' && result.status !== 'feasible') {
@@ -103,8 +110,9 @@ export class SchedulingService {
       if (updates.length) await manager.save(DoseObligationEntity, updates, { chunk: 100 });
       day.version += 1;
       day.scheduleStatus = 'approved';
+      day.scheduleFrom = proposal.scheduleFrom;
       await manager.update(DayPlanEntity, day.id, {
-        version: day.version, scheduleStatus: day.scheduleStatus,
+        version: day.version, scheduleStatus: day.scheduleStatus, scheduleFrom: day.scheduleFrom,
       });
       return readDay(manager, day, patient);
     });

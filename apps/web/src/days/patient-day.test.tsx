@@ -21,7 +21,7 @@ const initialDay: DayPlan = {
   id: 'day', patientId: 'patient', patientVersion: 1, date, version: 1, timezone: 'America/Los_Angeles',
   medicationWindow: { start: '08:00', end: '19:00' }, windowSource: 'clinic', medications: [],
   meetings: [], obligations: [dose], receivedAdministrations: [], scheduledCarryovers: [],
-  scheduleCarryForward: [], scheduleStatus: 'draft', needsRefresh: false, refreshReview: null,
+  scheduleCarryForward: [], scheduleStatus: 'draft', scheduleFrom: null, needsRefresh: false, refreshReview: null,
 };
 
 beforeEach(() => {
@@ -190,6 +190,40 @@ it('blocks infeasible results and requires another generate after a stale respon
 });
 
 const previousDate = '2026-11-23';
+it('keeps the entered adjustment on conflict and displays the saved cutoff after success', async () => {
+  let feasible = false;
+  let day = { ...initialDay, scheduleFrom: date + 'T16:00:00.000Z' };
+  const { open, user, request } = setup((path) => {
+    if (path.endsWith('/schedule-apply')) {
+      day = { ...day, version: 2, scheduleStatus: 'approved', scheduleFrom: date + 'T17:17:00.000Z' };
+      return Response.json(day);
+    }
+    return Response.json({ id: 'proposal', result: {
+      status: feasible ? 'optimal' : 'infeasible', inputVersion: 1, optimalityProven: feasible,
+      assignments: [], unresolved: feasible ? [] : ['dose'],
+      conflicts: feasible ? [] : [{ ruleId: 'meeting', message: 'Meeting blocks the required slot.', medicationIds: ['med'], obligationIds: ['dose'] }],
+    } });
+  }, () => day);
+  await open();
+  vi.setSystemTime(new Date(date + 'T17:00:38Z'));
+  await user.click(await screen.findByRole('button', { name: 'Adjust remaining day' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Adjust remaining day' }));
+  const time = dialog.getByLabelText<HTMLInputElement>('Resume medications at');
+  expect(time.value).toBe('09:01');
+  expect(dialog.getByText('End of day remains 19:00.')).toBeTruthy();
+  fireEvent.change(time, { target: { value: '09:17' } });
+  await user.click(dialog.getByRole('button', { name: 'Update remaining schedule' }));
+  await dialog.findByText('Meeting blocks the required slot.');
+  expect(time.value).toBe('09:17');
+  expect(request.mock.calls.some(([path]) => String(path).endsWith('/schedule-apply'))).toBe(false);
+  feasible = true;
+  await user.click(dialog.getByRole('button', { name: 'Update remaining schedule' }));
+  await screen.findByText('Schedule from 09:17');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  const preview = request.mock.calls.find(([path]) => String(path).endsWith('/schedule-preview'));
+  expect(JSON.parse(String(preview?.[1]?.body))).toMatchObject({ scheduleFrom: date + 'T09:17:00-08:00' });
+});
+
 const recorded: AdministrationEvent = {
   id: 'event', obligationId: 'dose', kind: 'recorded', status: 'given', occurredAt: '2026-11-24T16:03:04.123Z',
   recordedAt: '2026-11-24T16:04:00.000Z', receivingDate: date, plannedAt: null, staffDisplayName: 'Example staff',

@@ -29,6 +29,42 @@ function input(medications = [medication('a')], obligations = medications.map((m
 }
 
 describe('scheduler', () => {
+  it('clips remaining slots and spread to the resume time without shortening the usual end', () => {
+    const a = medication('a', { requiredCount: 2 });
+    const fixture = input([a], [dose(a), dose(a, 2, { status: 'delayed' })]);
+    Object.assign(fixture.day, { scheduleFrom: at('09:01'), medicationWindow: { start: '08:00', end: '18:00' } });
+    fixture.day.meetings = [{ id: 'm', meetingId: 'm', source: 'day',
+      rules: { name: 'Meeting', startTime: '09:30', durationMinutes: 30 } }];
+    const result = solve(fixture);
+    expect(result.assignments.map(({ scheduledAt }) => scheduledAt)).toEqual([at('10:00'), at('18:00')]);
+    expect(result.objective?.spreadSquaredMinutes).toBe(0);
+  });
+
+  it('reports fixed or pinned slots before the resume time instead of moving them', () => {
+    const fixed = input([medication('a', { fixedTimes: ['08:30'] })]);
+    const a = medication('a');
+    const pinned = input([a], [dose(a, 1, { pinnedAt: at('08:30') })]);
+    for (const [fixture, ruleId] of [[fixed, 'fixed-time'], [pinned, 'pinned-time']] as const) {
+      Object.assign(fixture.day, { scheduleFrom: at('09:00') });
+      expect(solve(fixture)).toMatchObject({ status: 'infeasible', assignments: [], conflicts: expect.arrayContaining([
+        expect.objectContaining({ ruleId }),
+      ]) });
+    }
+  });
+
+  it('places adjusted outstanding doses after the latest same-day actual across medications', () => {
+    const a = medication('a', { requiredCount: 2, minIntervalMinutes: 120 });
+    const b = medication('b');
+    const fixture = input([a, b], [dose(a, 1, { status: 'given' }), dose(a, 2), dose(b)]);
+    fixture.day.medicationWindow.end = '16:00';
+    fixture.day.scheduleFrom = at('08:00');
+    fixture.actualAdministrations = [{ obligationId: 'a1', eventId: 'given', occurredAt: at('13:17') }];
+    expect(solve(fixture).assignments).toMatchObject([
+      { obligationId: 'b1', scheduledAt: at('13:30') },
+      { obligationId: 'a2', scheduledAt: at('16:00') },
+    ]);
+  });
+
   it('ignores previous and future dose and meeting context, including a prior DST gap', () => {
     const a = medication('a', { dailyMaximum: 1, maxIntervalMinutes: 30 });
     const fixture = input([a]);

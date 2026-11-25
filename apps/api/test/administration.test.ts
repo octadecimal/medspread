@@ -372,6 +372,7 @@ it('keeps approved and historical planned times through the ledger migration and
   await app.get(DataSource).undoLastMigration();
   await app.get(DataSource).undoLastMigration();
   await app.get(DataSource).undoLastMigration();
+  await app.get(DataSource).undoLastMigration();
   await app.close();
   await open();
   const upgraded = await current(day);
@@ -387,11 +388,36 @@ it('keeps approved and historical planned times through the ledger migration and
   await api.get(dosePath).expect(200).expect(({ body }) => expect(body.events).toEqual([recorded.event]));
 });
 
+it('preserves existing days and proposals through the adjustment migration and reloads the applied resume time', async () => {
+  const { day } = await setup();
+  const legacy = await preview(day);
+  await app.get(DataSource).undoLastMigration();
+  await app.close();
+  await open();
+
+  expect(await current(day)).toEqual(day);
+  const approved: DayPlan = (await api.post(schedule(day) + '/schedule-apply')
+    .send({ ...write(day), proposalId: legacy.id }).expect(200)).body;
+  expect(approved.scheduleFrom).toBeNull();
+  const scheduleFrom = date + 'T08:17:00.000Z';
+  const adjusted = (await api.post(schedule(day) + '/schedule-preview')
+    .send({ ...write(approved), scheduleFrom }).expect(201)).body;
+  await app.close();
+  await open();
+  expect(await current(day)).toEqual(approved);
+
+  const saved = (await api.post(schedule(day) + '/schedule-apply')
+    .send({ ...write(approved), proposalId: adjusted.id }).expect(200)).body;
+  expect(saved.scheduleFrom).toBe(scheduleFrom);
+  await app.close();
+  await open();
+  expect(await current(day)).toEqual(saved);
+  expect(await app.get(DataSource).query('PRAGMA foreign_key_check')).toEqual([]);
+});
+
 it('preserves a correction chain and discrepancies when upgrading the populated ledger', async () => {
   const { day } = await setup();
   const approved = await apply(day);
-  await app.get(DataSource).undoLastMigration();
-  await app.get(DataSource).undoLastMigration();
   const [first, second] = approved.obligations;
   const dosePath = events(first!.id);
   const givenEvent = (await api.post(dosePath).send({ ...given(approved, date + 'T07:45:00Z'), ...reason }).expect(201)).body.event;
@@ -399,6 +425,10 @@ it('preserves a correction chain and discrepancies when upgrading the populated 
   const correction = (await api.post(corrections(givenEvent.id)).send(outcome(await current(day), 'missed')).expect(201)).body.event;
   expect(correction.supersedesEventId).toBe(givenEvent.id);
   const before = (await api.get(dosePath).expect(200)).body;
+  const previousConnection = app.get(DataSource);
+  await previousConnection.undoLastMigration();
+  await previousConnection.undoLastMigration();
+  await previousConnection.undoLastMigration();
 
   await app.close();
   await open();
@@ -407,7 +437,7 @@ it('preserves a correction chain and discrepancies when upgrading the populated 
   const connection = app.get(DataSource);
   await connection.undoLastMigration();
   await connection.undoLastMigration();
-  await api.get(dosePath).expect(200, before);
+  await connection.undoLastMigration();
   await connection.runMigrations();
   await api.get(dosePath).expect(200, before);
   expect(await connection.query('PRAGMA foreign_keys')).toEqual([{ foreign_keys: 1 }]);
@@ -428,7 +458,9 @@ it('preserves a correction chain and discrepancies when upgrading the populated 
   await api.post(events(second!.id)).send({ ...write(await current(day)), status: 'refused' }).expect(201)
     .expect(({ body }) => expect(body.event).toMatchObject({ staffDisplayName: '', reason: null }));
   await connection.undoLastMigration();
+  await connection.undoLastMigration();
   await expect(connection.undoLastMigration()).rejects.toThrow('CHECK constraint failed');
+  await connection.runMigrations();
   await api.get(dosePath).expect(200, { ...before, ownerDay: { ...before.ownerDay, version: before.ownerDay.version + 1 } });
   expect(await connection.query('PRAGMA foreign_key_check')).toEqual([]);
   expect(await connection.query('PRAGMA foreign_keys')).toEqual([{ foreign_keys: 1 }]);

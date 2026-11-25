@@ -29,8 +29,8 @@ export function plannedTime(instant: string, date: string, timezone: string) {
   return clinicOccurrences(date + 'T' + time, timezone).length > 1 ? time + ' ' + local.offset : time;
 }
 
-export function ClinicTimeField({ label, timezone, initial, date }: {
-  label: string; timezone: string; initial?: string | null; date?: string;
+export function ClinicTimeField({ label, timezone, initial, date, step = date ? 1800 : 0.001 }: {
+  label: string; timezone: string; initial?: string | null; date?: string; step?: number;
 }) {
   const start = initial ? zonedAt(initial, timezone) : null;
   const [value, setValue] = useState(() => start ? date
@@ -41,7 +41,7 @@ export function ClinicTimeField({ label, timezone, initial, date }: {
   const chosen = occurrences.length === 1 ? occurrences[0] : occurrences.find((option) => option.offset === offset);
   return <>
     <label>{label}
-      <input type={date ? 'time' : 'datetime-local'} step={date ? 1800 : 0.001} required value={value}
+      <input type={date ? 'time' : 'datetime-local'} step={step} required value={value}
         onChange={(event) => { setValue(event.target.value); setOffset(''); }} />
     </label>
     {value && occurrences.length === 0 && <p className="error" role="alert">This local time does not exist in {timezone}. Enter another time.</p>}
