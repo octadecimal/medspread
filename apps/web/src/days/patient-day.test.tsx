@@ -142,10 +142,10 @@ it('offers explicit outcomes and focuses the administration dialog', async () =>
   await user.click(trigger);
   const dialog = await screen.findByRole('dialog', { name: 'Record outcome' });
   expect(within(dialog).getByRole('heading', { name: 'Record outcome' })).toBe(document.activeElement);
-  expect(await within(dialog).findByLabelText('Given at')).toBeTruthy();
-  const time = within(dialog).getByLabelText<HTMLInputElement>('Given at');
-  expect(time.type).toBe('text');
-  expect(time.value).toBe('9:00:00 AM');
+  const hour = await within(dialog).findByLabelText<HTMLInputElement>('Given at hour');
+  expect(hour.value).toBe('9');
+  expect(within(dialog).getByLabelText<HTMLInputElement>('Given at minute').value).toBe('00');
+  expect(within(dialog).getByLabelText<HTMLSelectElement>('Given at AM/PM').value).toBe('AM');
   expect(within(dialog).queryByLabelText('Staff display name')).toBeNull();
   expect(within(dialog).getByLabelText<HTMLTextAreaElement>('Notes (optional)').required).toBe(false);
   await user.click(within(dialog).getByRole('button', { name: 'Close' }));
@@ -210,13 +210,13 @@ it('keeps the entered adjustment on conflict and displays the saved cutoff after
   vi.setSystemTime(new Date(date + 'T17:00:38Z'));
   await user.click(await screen.findByRole('button', { name: 'Adjust remaining day' }));
   const dialog = within(screen.getByRole('dialog', { name: 'Adjust remaining day' }));
-  const time = dialog.getByLabelText<HTMLInputElement>('Resume medications at');
-  expect(time.value).toBe('9:01 AM');
+  const minute = dialog.getByLabelText<HTMLInputElement>('Resume medications at minute');
+  expect(minute.value).toBe('01');
   expect(dialog.getByText('End of day remains 7:00 PM.')).toBeTruthy();
-  fireEvent.change(time, { target: { value: '9:17 AM' } });
+  fireEvent.change(minute, { target: { value: '17' } });
   await user.click(dialog.getByRole('button', { name: 'Update remaining schedule' }));
   await dialog.findByText('Meeting blocks the required slot.');
-  expect(time.value).toBe('9:17 AM');
+  expect(minute.value).toBe('17');
   expect(request.mock.calls.some(([path]) => String(path).endsWith('/schedule-apply'))).toBe(false);
   feasible = true;
   await user.click(dialog.getByRole('button', { name: 'Update remaining schedule' }));
@@ -267,7 +267,9 @@ it.each(['record', 'correct'])('automatically replans after a same-day Given %s'
   await user.click(firstRow.getByRole('button', { name: correcting ? 'Correct' : 'Given' }));
   const dialog = within(await screen.findByRole('dialog'));
   if (correcting) await user.selectOptions(await dialog.findByLabelText('Outcome'), 'given');
-  fireEvent.change(await dialog.findByLabelText('Given at'), { target: { value: actualTime + (correcting ? ' PM' : ' AM') } });
+  fireEvent.change(await dialog.findByLabelText('Given at hour'), { target: { value: actualTime.slice(0, 2) } });
+  fireEvent.change(dialog.getByLabelText('Given at minute'), { target: { value: actualTime.slice(3) } });
+  fireEvent.change(dialog.getByLabelText('Given at AM/PM'), { target: { value: correcting ? 'PM' : 'AM' } });
   await user.click(dialog.getByRole('button', { name: correcting ? 'Save correction' : 'Save outcome' }));
   const timeline = within(screen.getByRole('region', { name: 'Daily timeline' }));
   await timeline.findByText('Planned ' + (correcting ? '2:00 PM' : '1:30 PM'));
@@ -347,9 +349,9 @@ it('retains a correction draft on conflict and requires an explicit retry', asyn
   await open();
   await user.click(await screen.findByRole('button', { name: 'Correct' }));
   const dialog = within(await screen.findByRole('dialog', { name: 'Correct outcome' }));
-  const time = await dialog.findByLabelText<HTMLInputElement>('Given at');
-  expect(time.type).toBe('text');
-  expect(time.value).toBe('8:03:04.123 AM');
+  const hour = await dialog.findByLabelText<HTMLInputElement>('Given at hour');
+  expect(hour.value).toBe('8');
+  expect(dialog.getByLabelText<HTMLInputElement>('Given at minute').value).toBe('03');
   await user.type(dialog.getByLabelText('Notes (optional)'), 'My draft remains');
   await user.click(dialog.getByRole('button', { name: 'Save correction' }));
   await dialog.findByText('This dose record changed. Your draft is still here. Check the latest entry before saving again.');
@@ -387,10 +389,10 @@ it('records a time on the selected clinic date and keeps other days off the chec
   expect(list.getAllByRole('listitem')).toHaveLength(1);
   await user.click(list.getByRole('button', { name: 'Given' }));
   const dialog = within(await screen.findByRole('dialog'));
-  const time = await dialog.findByLabelText<HTMLInputElement>('Given at');
-  expect(time.type).toBe('text');
-  expect(time.value).toBe('8:30:00 PM');
-  fireEvent.change(time, { target: { value: '11:30 PM' } });
+  const hour = await dialog.findByLabelText<HTMLInputElement>('Given at hour');
+  expect(hour.value).toBe('8');
+  expect(dialog.getByLabelText<HTMLSelectElement>('Given at AM/PM').value).toBe('PM');
+  fireEvent.change(hour, { target: { value: '11' } });
   await user.click(dialog.getByRole('button', { name: 'Save outcome' }));
   expect(request.mock.calls.some(([url]) => String(url).endsWith('/schedule-preview'))).toBe(true);
   const writes = request.mock.calls.filter(([path, options]) => path === '/api/doses/dose/events' && options?.method === 'POST');
@@ -418,9 +420,10 @@ it('retains a legacy cross-date actual when correcting its notes', async () => {
   await open();
   await user.click(await screen.findByRole('button', { name: 'Correct' }));
   const dialog = within(await screen.findByRole('dialog', { name: 'Correct outcome' }));
-  const time = await dialog.findByLabelText<HTMLInputElement>('Given at');
-  expect(time.type).toBe('text');
-  expect(time.value).toBe('11:45:37.123 PM');
+  const hour = await dialog.findByLabelText<HTMLInputElement>('Given at hour');
+  expect(hour.value).toBe('11');
+  expect(dialog.getByLabelText<HTMLInputElement>('Given at minute').value).toBe('45');
+  expect(dialog.getByLabelText<HTMLSelectElement>('Given at AM/PM').value).toBe('PM');
   expect(dialog.getByLabelText<HTMLInputElement>('Given date').value).toBe(previousDate);
   await user.type(dialog.getByLabelText('Notes (optional)'), 'Corrected notes');
   await user.click(dialog.getByRole('button', { name: 'Save correction' }));
@@ -434,9 +437,9 @@ it('retains a legacy cross-date actual when correcting its notes', async () => {
 });
 
 it.each([
-  ['2026-03-08', '2:30 AM', null],
-  ['2026-11-01', '1:30:00.123 AM', '-08:00'],
-])('validates a Given time against the selected date in the clinic timezone on %s', async (localDate, value, offset) => {
+  ['2026-03-08', null],
+  ['2026-11-01', '-08:00'],
+])('validates a Given time against the selected date in the clinic timezone on %s', async (localDate, offset) => {
   const day = { ...initialDay, date: localDate };
   const writes: string[] = [];
   const { user, open } = setup((_path, options) => {
@@ -449,8 +452,11 @@ it.each([
   await user.click(await screen.findByRole('button', { name: 'Given' }));
   const dialog = within(await screen.findByRole('dialog'));
   if (offset) expect((await dialog.findByLabelText<HTMLSelectElement>('UTC offset for repeated time')).value).toBe('');
-  fireEvent.change(await dialog.findByLabelText('Given at'), { target: { value } });
-  if (!offset) expect(dialog.getByText('This local time does not exist in America/Los_Angeles. Enter another time.')).toBeTruthy();
+  if (!offset) {
+    fireEvent.change(await dialog.findByLabelText('Given at hour'), { target: { value: '2' } });
+    fireEvent.change(dialog.getByLabelText('Given at minute'), { target: { value: '30' } });
+    expect(dialog.getByText('This local time does not exist in America/Los_Angeles. Enter another time.')).toBeTruthy();
+  }
   await user.click(dialog.getByRole('button', { name: 'Save outcome' }));
   expect(writes).toHaveLength(0);
   if (!offset) return;
@@ -500,7 +506,9 @@ it('pins an unambiguous repeated slot using the chosen offset and unpins using n
   await open();
   await user.click(await screen.findByRole('button', { name: 'Pin slot' }));
   const dialog = within(await screen.findByRole('dialog', { name: 'Pin dose slot' }));
-  fireEvent.change(dialog.getByLabelText('Pinned clinic time'), { target: { value: '1:30 AM' } });
+  fireEvent.change(dialog.getByLabelText('Pinned clinic time hour'), { target: { value: '1' } });
+  fireEvent.change(dialog.getByLabelText('Pinned clinic time minute'), { target: { value: '30' } });
+  fireEvent.change(dialog.getByLabelText('Pinned clinic time AM/PM'), { target: { value: 'AM' } });
   const offset = dialog.getByLabelText('UTC offset for repeated time');
   await user.click(dialog.getByRole('button', { name: 'Save pin' }));
   expect(writes).toHaveLength(0);

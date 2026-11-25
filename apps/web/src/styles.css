@@ -66,6 +66,10 @@
   .rule-group legend { @apply px-1; }
   .rule-row { @apply mb-2 flex flex-wrap items-end gap-2; }
   .rule-row label { @apply grow; }
+  .time-field legend { margin-bottom: 4px; padding: 0; font-size: inherit; font-weight: 550; }
+  .time-segments { @apply flex items-center gap-1; }
+  .time-segments input { width: 4rem; text-align: center; }
+  .time-segments select { width: auto; }
   .patient-heading { font-size: 23px; line-height: 1.25; }
   .patient-list { @apply flex flex-wrap gap-2; }
   .patient-list button[aria-pressed="true"] { @apply border-blue-200 bg-blue-50 text-blue-800; }

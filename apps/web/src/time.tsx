@@ -10,35 +10,70 @@ export function formatWindow({ start, end }: Readonly<LocalWindow>) {
   return formatTime(start) + ' – ' + formatTime(end);
 }
 
-function parseTime(value: string, step: number) {
-  const match = /^(0?[1-9]|1[0-2]):([0-5]\d)(?::([0-5]\d)(\.\d{1,3})?)?\s+(AM|PM)$/i.exec(value.trim());
-  if (!match) return '';
-  const [, hour = '', minute = '', second, fraction = '', period] = match;
-  if (second && step >= 60) return '';
-  const hours = Number(hour) % 12 + (period?.toUpperCase() === 'PM' ? 12 : 0);
-  if (step >= 60 && (hours * 3600 + Number(minute) * 60) % step !== 0) return '';
-  const time = String(hours).padStart(2, '0') + ':' + minute;
-  return second ? time + ':' + second + fraction : time;
+const digits = /^\d{1,2}$/;
+
+interface TimeParts {
+  hour: string;
+  minute: string;
+  period: string;
+  precision: string;
+}
+
+function canonicalTime({ hour, minute, period, precision }: TimeParts, minuteStep: number) {
+  const hours = Number(hour);
+  const minutes = Number(minute);
+  if (!digits.test(hour) || hours < 1 || hours > 12 || !digits.test(minute)
+    || minutes > 59 || minutes % minuteStep || !period) return '';
+  return String(hours % 12 + (period === 'PM' ? 12 : 0)).padStart(2, '0') + ':' + minute.padStart(2, '0') + precision;
 }
 
 export function TimeField({ label, name, defaultValue, required = false, step = 60, onChange }: {
   label: string; name?: string; defaultValue?: string; required?: boolean; step?: number; onChange?: (value: string) => void;
 }) {
-  const [draft, setDraft] = useState(() => defaultValue ? formatTime(defaultValue) : '');
-  const canonical = parseTime(draft, step);
-  return <>
-    <label>{label}
-      <input type="text" required={required} value={draft} placeholder="11:30 AM"
-        ref={(input) => input?.setCustomValidity(draft && !canonical
-          ? step === 1800 ? 'Choose a half-hour time such as 11:00 AM or 11:30 AM.' : 'Enter a time such as 11:30 AM.'
-          : '')}
-        onChange={(event) => {
-          const value = event.target.value;
-          setDraft(value);
-          onChange?.(parseTime(value, step));
+  const [draft, setDraft] = useState<TimeParts>(() => {
+    if (!defaultValue) return { hour: '', minute: '', period: '', precision: '' };
+    const hour = Number(defaultValue.slice(0, 2));
+    return {
+      hour: String(hour % 12 || 12), minute: defaultValue.slice(3, 5), period: hour < 12 ? 'AM' : 'PM',
+      precision: step < 60 ? defaultValue.slice(5) : '',
+    };
+  });
+  const minuteStep = step === 1800 ? 30 : 1;
+  const needsAllParts = required || Boolean(draft.hour || draft.minute || draft.period);
+
+  function edit(part: 'hour' | 'minute' | 'period', value: string) {
+    if (draft[part] === value) return;
+    const next = { ...draft, [part]: value, precision: '' };
+    setDraft(next);
+    onChange?.(canonicalTime(next, minuteStep));
+  }
+
+  return <fieldset className="time-field">
+    <legend>{label}</legend>
+    <div className="time-segments">
+      <input aria-label={label + ' hour'} type="number" min={1} max={12} required={needsAllParts}
+        value={draft.hour} placeholder="H" onFocus={(event) => event.currentTarget.select()}
+        ref={(input) => input?.setCustomValidity(draft.hour && !digits.test(draft.hour) ? 'Enter a whole hour from 1 to 12.' : '')}
+        onChange={(event) => edit('hour', event.target.value)} />
+      <span aria-hidden="true">:</span>
+      <input aria-label={label + ' minute'} type="number" min={0} max={59} step={minuteStep} required={needsAllParts}
+        value={draft.minute} placeholder="MM" onFocus={(event) => event.currentTarget.select()}
+        ref={(input) => input?.setCustomValidity(draft.minute && !digits.test(draft.minute) ? 'Enter a whole minute from 0 to 59.' : '')}
+        onChange={(event) => edit('minute', event.target.value)}
+        onBlur={() => { if (digits.test(draft.minute)) setDraft({ ...draft, minute: draft.minute.padStart(2, '0') }); }} />
+      <select aria-label={label + ' AM/PM'} required={needsAllParts} value={draft.period}
+        onKeyDown={(event) => {
+          const key = event.key.toLowerCase();
+          if (event.altKey || event.ctrlKey || event.metaKey || (key !== 'a' && key !== 'p')) return;
+          event.preventDefault();
+          edit('period', key === 'a' ? 'AM' : 'PM');
         }}
-        onBlur={() => { if (canonical) setDraft(formatTime(canonical)); }} />
-    </label>
-    {name && <input type="hidden" name={name} value={canonical} />}
-  </>;
+        onChange={(event) => edit('period', event.target.value)}>
+        <option value="">AM/PM</option>
+        <option>AM</option>
+        <option>PM</option>
+      </select>
+      {name && <input type="hidden" name={name} value={canonicalTime(draft, minuteStep)} />}
+    </div>
+  </fieldset>;
 }
