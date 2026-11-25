@@ -260,9 +260,16 @@ test('adjusts the remaining day after a late wake and a late administration', as
   await given.getByRole('button', { name: 'Given', exact: true }).click();
   const record = page.getByRole('dialog', { name: 'Record outcome' });
   await enterTime(record, 'Given at', '1', '17', 'PM');
+  const timeBox = record.getByRole('group', { name: 'Given at' }).locator('.time-segments');
+  expect(await timeBox.evaluate((box) => ({
+    border: getComputedStyle(box).borderTopWidth,
+    outline: getComputedStyle(box).outlineStyle,
+    innerBorders: [...box.querySelectorAll('input, select')].map((input) => getComputedStyle(input).borderTopWidth),
+    innerOutlines: [...box.querySelectorAll('input, select')].map((input) => getComputedStyle(input).outlineStyle),
+  }))).toEqual({ border: '1px', outline: 'solid', innerBorders: ['0px', '0px', '0px'], innerOutlines: ['none', 'none', 'none'] });
+  await page.screenshot({ path: testInfo.outputPath('record-outcome-mobile.png') });
   await record.getByLabel('Given at AM/PM').press('Tab');
   await expect(record.getByLabel('Notes (optional)')).toBeFocused();
-  await page.screenshot({ path: testInfo.outputPath('record-outcome-mobile.png') });
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.screenshot({ path: testInfo.outputPath('record-outcome-desktop.png') });
   await record.getByRole('button', { name: 'Save outcome' }).click();
