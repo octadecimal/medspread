@@ -1,0 +1,139 @@
+import type { CatalogRecord } from '@medspread/contracts';
+import { type Immutable, useHookstate } from '@hookstate/core';
+import type { FormEvent, ReactNode } from 'react';
+import { apiRequest, jsonRequest } from '../api';
+import { errorMessage, LoadError, useResource } from './resource';
+
+type NamedRecord = CatalogRecord & { name: string };
+
+interface CatalogProps<T extends NamedRecord, Input> {
+  path: string;
+  title: string;
+  noun: string;
+  renderFields: (row: Immutable<T> | undefined, rows: Immutable<T[]>) => ReactNode;
+  readForm: (form: FormData) => Input;
+  summarize: (row: Immutable<T>) => ReactNode;
+}
+
+export function Catalog<T extends NamedRecord, Input>({
+  path, title, noun, renderFields, readForm, summarize,
+}: CatalogProps<T, Input>) {
+  const resource = useResource<T[]>(path, []);
+  const ui = useHookstate({ editing: null as string | null, busy: false, failure: '' });
+  const loading = resource.loading.get();
+  const loadError = resource.failure.get();
+  const rows = resource.data.get({ noproxy: true });
+  const active = rows.filter((row) => !row.archivedAt);
+  const archived = rows.filter((row) => row.archivedAt);
+  const editing = ui.editing.get();
+  const busy = ui.busy.get();
+  const error = ui.failure.get();
+  const current = active.find((row) => row.id === editing);
+
+  function edit(id: string | null) {
+    ui.editing.set(id);
+    ui.failure.set('');
+  }
+
+  function replace(saved: T) {
+    resource.data.set((previous) => [
+      ...previous.filter((row) => row.id !== saved.id), saved,
+    ].sort((left, right) => left.name.localeCompare(right.name)));
+  }
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (ui.busy.get()) return;
+    const form = new FormData(event.currentTarget);
+    ui.busy.set(true);
+    ui.failure.set('');
+    try {
+      const url = current ? path + '/' + current.id : path;
+      const saved = await apiRequest<T>(url, jsonRequest(current ? 'PUT' : 'POST', readForm(form)));
+      replace(saved);
+      edit(null);
+    } catch (error) {
+      ui.failure.set(errorMessage(error));
+    } finally {
+      ui.busy.set(false);
+    }
+  }
+
+  async function archive(id: string) {
+    if (ui.busy.get()) return;
+    const url = path + '/' + id;
+    ui.busy.set(true);
+    ui.failure.set('');
+    try {
+      await apiRequest<void>(url, { method: 'DELETE' });
+      replace(await apiRequest<T>(url));
+    } catch (error) {
+      ui.failure.set(errorMessage(error));
+    } finally {
+      ui.busy.set(false);
+    }
+  }
+
+  const plural = noun + 's';
+  return (
+    <>
+      <div className="page-heading">
+        <h1>{title}</h1>
+        <button className="primary" type="button" onClick={() => edit('new')} disabled={loading || !!loadError || editing !== null || busy}>
+          Add {noun}
+        </button>
+      </div>
+      {loading && <p role="status">Loading {plural}…</p>}
+      {loadError && <LoadError message={loadError} retry={resource.retry} />}
+      {error && <p className="error" role="alert">{error}</p>}
+      {editing !== null && (
+        <form key={editing} className="card editor" onSubmit={save}>
+          <fieldset disabled={busy}>
+            <legend>{current ? 'Edit' : 'Add'} {noun}</legend>
+            {renderFields(current, rows)}
+            <div className="actions">
+              <button className="primary" type="submit">Save {noun}</button>
+              <button type="button" onClick={() => edit(null)}>Cancel</button>
+            </div>
+          </fieldset>
+        </form>
+      )}
+      {!loading && !loadError && (
+        <section className="card" aria-label={title}>
+          {active.length === 0 && <p className="muted">{archived.length ? `No active ${plural}.` : `No ${plural} yet.`}</p>}
+          {active.length > 0 && (
+            <ul className="catalog-list">
+              {active.map((row) => (
+                <li key={row.id}>
+                  <div>
+                    <strong>{row.name}</strong>
+                    <p className="muted">{summarize(row)}</p>
+                  </div>
+                  <div className="actions">
+                    <button type="button" aria-label={'Edit ' + row.name} disabled={busy || editing !== null} onClick={() => edit(row.id)}>Edit</button>
+                    <button type="button" aria-label={'Archive ' + row.name} disabled={busy || editing !== null} onClick={() => void archive(row.id)}>Archive</button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+      {archived.length > 0 && (
+        <section className="card" aria-label={'Archived ' + plural}>
+          <h2>Archived {plural}</h2>
+          <ul className="catalog-list">
+            {archived.map((row) => (
+              <li key={row.id}>
+                <div>
+                  <strong>{row.name}</strong>
+                  <p className="muted">{summarize(row)}</p>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </>
+  );
+}

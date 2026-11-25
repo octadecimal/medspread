@@ -1,0 +1,26 @@
+{
+  "name": "medspread",
+  "private": true,
+  "workspaces": ["apps/*", "packages/*"],
+  "engines": { "node": "^24.15.0" },
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "npm run typecheck --workspaces",
+    "test:api": "npm run test --workspace @medspread/api --",
+    "test:web": "npm run test --workspace @medspread/web --",
+    "test:e2e": "npm run build --workspace @medspread/api && playwright test --config apps/web/e2e/playwright.config.ts",
+    "build": "npm run build --workspace @medspread/api && npm run build --workspace @medspread/web",
+    "dev:api": "npm run dev --workspace @medspread/api",
+    "dev:web": "npm run dev --workspace @medspread/web"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1",
+    "@types/node": "24.19.2",
+    "eslint": "10.15.0",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.74.0",
+    "vite": "8.3.8",
+    "vitest": "5.1.1"
+  }
+}

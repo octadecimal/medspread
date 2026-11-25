@@ -1,0 +1,39 @@
+import type { DataSourceOptions } from 'typeorm';
+import { AdministrationDiscrepancyEntity, AdministrationEventEntity } from '../administrations/administration.entities';
+import { AdministrationLedger1795564800003 } from './migrations/AdministrationLedger';
+import { OptionalAdministrationDetails1795564800004 } from './migrations/OptionalAdministrationDetails';
+import { ZeroRequiredMedicationCount1795564800005 } from './migrations/ZeroRequiredMedicationCount';
+import {
+  MedicationEntity, MedicationFixedTimeEntity, MedicationSeparationEntity, MedicationWindowEntity, MeetingEntity,
+} from '../catalog/catalog.entities';
+import { ClinicSettingsEntity } from '../settings/clinic-settings.entity';
+import { DayMeetingEntity, DayMedicationEntity, DayPlanEntity, DoseObligationEntity } from '../days/day.entities';
+import { PatientEntity, PatientMeetingRevisionEntity, PatientRegimenRevisionEntity, PatientWindowRevisionEntity } from '../patients/patient.entities';
+import { MutationReceiptEntity } from './versioned-write';
+import { PatientDays1795564800001 } from './migrations/PatientDays';
+import { Initial1795564800000 } from './migrations/Initial';
+import { ScheduleProposals1795564800002 } from './migrations/ScheduleProposals';
+import { ScheduleProposalEntity } from '../scheduling/schedule-proposal.entity';
+
+export function databaseOptions(database: string): DataSourceOptions {
+  return {
+    type: 'better-sqlite3',
+    database,
+    synchronize: false,
+    migrationsRun: true,
+    prepareDatabase: (connection: { pragma: (sql: string) => unknown }) => {
+      connection.pragma('foreign_keys = ON');
+    },
+    entities: [
+      ClinicSettingsEntity, MedicationEntity, MedicationFixedTimeEntity,
+      MedicationSeparationEntity, MedicationWindowEntity, MeetingEntity,
+      PatientEntity, PatientRegimenRevisionEntity, PatientMeetingRevisionEntity, PatientWindowRevisionEntity,
+      DayPlanEntity, DayMedicationEntity, DayMeetingEntity, DoseObligationEntity, MutationReceiptEntity, ScheduleProposalEntity,
+      AdministrationEventEntity, AdministrationDiscrepancyEntity,
+    ],
+    migrations: [
+      Initial1795564800000, PatientDays1795564800001, ScheduleProposals1795564800002,
+      AdministrationLedger1795564800003, OptionalAdministrationDetails1795564800004, ZeroRequiredMedicationCount1795564800005,
+    ],
+  };
+}

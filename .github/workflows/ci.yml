@@ -53,14 +53,60 @@ jobs:
             git diff --check "$base" "$GITHUB_SHA"
           fi
 
+  linux:
+    name: Linux checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '^24.15.0'
+      - run: npm ci --strict-peer-deps
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run test:api
+      - run: npm run test:web
+      - run: npm run build
+      - run: node --test apps/api/test/schedule-runtime-smoke.cjs
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+
+  windows:
+    name: Windows smoke
+    runs-on: windows-2025
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '^24.15.0'
+      - run: npm ci --strict-peer-deps
+      - run: npm run typecheck
+      - run: npm run test:api
+      - run: npm run build
+      - run: node --test apps/api/test/schedule-runtime-smoke.cjs
+
   ci:
     name: ci
-    needs: validate
+    needs: [validate, linux, windows]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 1
     steps:
-      - name: Require validation to succeed
+      - name: Require every CI job to succeed
         env:
           VALIDATE_RESULT: ${{ needs.validate.result }}
-        run: test "$VALIDATE_RESULT" = success
+          LINUX_RESULT: ${{ needs.linux.result }}
+          WINDOWS_RESULT: ${{ needs.windows.result }}
+        run: |
+          [[ "$VALIDATE_RESULT" == success &&
+             "$LINUX_RESULT" == success &&
+             "$WINDOWS_RESULT" == success ]]

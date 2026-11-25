@@ -1,0 +1,140 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, expect, it, vi } from 'vitest';
+import { App } from '../App';
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+it('preserves an ongoing meeting draft when the conflict reload fails', async () => {
+  vi.setSystemTime(new Date('2026-11-25T02:00:00Z'));
+  const user = userEvent.setup();
+  let version = 1;
+  let failReload = false;
+  const patient = { id: 'patient', name: 'Example patient', version: 1, archivedAt: null, medicationWindow: null };
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input, options) => {
+    const path = String(input);
+    if (path === '/api/patients') return Response.json([patient]);
+    if (path === '/api/clinic-settings') return Response.json({ timezone: 'UTC', medicationWindow: { start: '08:00', end: '19:00' } });
+    if (path.includes('/days/')) return new Response(null, { status: 404 });
+    if (path.includes('/regimen/')) return Response.json({ version, medications: [] });
+    if (path.includes('/meetings/')) {
+      if (options?.method === 'PUT') {
+        version = 2;
+        failReload = true;
+        return Response.json({ message: 'Ongoing settings changed.' }, { status: 409 });
+      }
+      if (failReload) return Response.json({ message: 'Reload unavailable.' }, { status: 503 });
+      return Response.json({ version, meetings: [{ meetingId: 'meeting', rules: { name: 'Therapy', startTime: '09:00', durationMinutes: version === 1 ? 30 : 60 } }] });
+    }
+    return Response.json([]);
+  }));
+  render(<App />);
+  await user.click(await screen.findByRole('button', { name: 'Example patient' }));
+  await user.click(await screen.findByRole('button', { name: 'Edit Therapy' }));
+  await user.clear(screen.getByLabelText('Name'));
+  await user.type(screen.getByLabelText('Name'), 'Draft therapy');
+  await user.click(screen.getByRole('button', { name: 'Save meeting' }));
+  await screen.findByText('Reload unavailable.');
+  expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Draft therapy');
+  expect((screen.getByRole('button', { name: 'Save meeting' }) as HTMLButtonElement).disabled).toBe(true);
+  failReload = false;
+  await user.click(screen.getByRole('button', { name: 'Retry' }));
+  await waitFor(() => expect(screen.queryByText('Reload unavailable.')).toBeNull());
+  expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Draft therapy');
+  expect((screen.getByRole('button', { name: 'Save meeting' }) as HTMLButtonElement).disabled).toBe(true);
+});
+
+it.each(['today', 'future'])('preserves a %s draft after conflict and requires reopening current values', async (scope) => {
+  vi.setSystemTime(new Date('2026-11-25T02:00:00Z'));
+  const user = userEvent.setup();
+  let patient = { id: 'patient', name: 'Example patient', version: 1, archivedAt: null, medicationWindow: null };
+  let day = {
+    id: 'day', patientId: 'patient', patientVersion: 1, date: '2026-11-24', version: 1,
+    timezone: 'America/Los_Angeles', medicationWindow: { start: '08:00', end: '19:00' },
+    windowSource: 'clinic', needsRefresh: false, medications: [], meetings: [], obligations: [],
+  };
+  const writes: object[] = [];
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input, options) => {
+    const path = String(input);
+    if (path === '/api/patients') return Response.json([patient]);
+    if (path === '/api/clinic-settings') return Response.json({ timezone: day.timezone, medicationWindow: day.medicationWindow });
+    if (path === '/api/patients/patient/days/2026-11-24') {
+      if (options?.method === 'PUT') {
+        writes.push(JSON.parse(String(options.body)));
+        patient = { ...patient, version: scope === 'future' ? 2 : 1 };
+        day = { ...day, version: 2, patientVersion: patient.version, medicationWindow: { start: '09:00', end: '20:00' } };
+        return Response.json({ message: 'Another staff member changed this record.' }, { status: 409 });
+      }
+      return Response.json(day);
+    }
+    return Response.json([]);
+  }));
+  render(<App />);
+  await user.click(await screen.findByRole('button', { name: 'Example patient' }));
+  await user.click(await screen.findByText('Daily settings', { exact: true }));
+  await user.click(await screen.findByRole('button', { name: 'Edit daily window' }));
+  const start = screen.getByLabelText('Medication window start') as HTMLInputElement;
+  // Changing one field must not silently restore the other field after a conflict.
+  fireEvent.change(start, { target: { value: '08:30' } });
+  if (scope === 'future') await user.click(screen.getByRole('radio', { name: 'Also use for future days' }));
+  await user.click(screen.getByRole('button', { name: 'Save window' }));
+  await screen.findByText('Another staff member changed this record.');
+  await waitFor(() => expect((screen.getByRole('button', { name: 'Save window' }) as HTMLButtonElement).disabled).toBe(true));
+  expect((screen.getByLabelText('Medication window start') as HTMLInputElement).value).toBe('08:30');
+  expect((screen.getByLabelText('Medication window end') as HTMLInputElement).value).toBe('19:00');
+  await user.click(screen.getByRole('button', { name: 'Save window' }));
+  expect(writes).toHaveLength(1);
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  await user.click(screen.getByRole('button', { name: 'Edit daily window' }));
+  expect((screen.getByLabelText('Medication window start') as HTMLInputElement).value).toBe('09:00');
+  expect((screen.getByLabelText('Medication window end') as HTMLInputElement).value).toBe('20:00');
+  expect((screen.getByRole('button', { name: 'Save window' }) as HTMLButtonElement).disabled).toBe(false);
+});
+
+it('defaults to Today only and sends future scope only when selected', async () => {
+  vi.setSystemTime(new Date('2026-11-25T02:00:00Z'));
+  const user = userEvent.setup();
+  const patient = { id: 'patient', name: 'Example patient', version: 1, archivedAt: null, medicationWindow: null };
+  let day = {
+    id: 'day', patientId: patient.id, patientVersion: 1, date: '2026-11-24', version: 1, timezone: 'America/Los_Angeles',
+    medicationWindow: { start: '08:00', end: '19:00' }, windowSource: 'clinic',
+    needsRefresh: false, medications: [], meetings: [], obligations: [],
+  };
+  const requests = vi.fn<typeof fetch>(async (input, options) => {
+    const path = String(input);
+    if (path === '/api/patients') return Response.json([patient]);
+    if (path === '/api/clinic-settings') return Response.json({ timezone: 'America/Los_Angeles', medicationWindow: day.medicationWindow });
+    if (path === '/api/medications' || path === '/api/meetings') return Response.json([]);
+    if (path === '/api/patients/patient/days/2026-11-24') {
+      if (options?.method === 'PUT') {
+        const edit = JSON.parse(String(options.body));
+        day = { ...day, version: day.version + 1, medicationWindow: edit.value, windowSource: edit.scope === 'future' ? 'patient' : 'day' };
+      }
+      return Response.json(day);
+    }
+    return new Response(null, { status: 404 });
+  });
+  vi.stubGlobal('fetch', requests);
+
+  render(<App />);
+  await user.click(await screen.findByRole('button', { name: 'Example patient' }));
+  await user.click(await screen.findByText('Daily settings', { exact: true }));
+  await user.click(await screen.findByRole('button', { name: 'Edit daily window' }));
+  expect((screen.getByLabelText('Patient day') as HTMLInputElement).value).toBe('2026-11-24');
+  expect((screen.getByRole('radio', { name: 'Today only' }) as HTMLInputElement).checked).toBe(true);
+  await user.click(screen.getByRole('button', { name: 'Save window' }));
+  await screen.findByText('Daily override');
+  await user.click(screen.getByRole('button', { name: 'Edit daily window' }));
+  await user.click(screen.getByRole('radio', { name: 'Also use for future days' }));
+  await user.click(screen.getByRole('button', { name: 'Save window' }));
+  await screen.findByText('Patient setting');
+  const edits = requests.mock.calls.flatMap(([, options]) => options?.method === 'PUT' ? [JSON.parse(String(options.body))] : []);
+  expect(edits).toMatchObject([
+    { kind: 'window', scope: 'today', expectedVersion: 1, idempotencyKey: expect.any(String) },
+    { kind: 'window', scope: 'future', expectedVersion: 2, expectedPatientVersion: 1, idempotencyKey: expect.any(String) },
+  ]);
+});

@@ -1,0 +1,314 @@
+export interface LocalWindow {
+  start: string;
+  end: string;
+}
+
+export interface ClinicSettings {
+  timezone: string;
+  medicationWindow: LocalWindow;
+}
+
+export interface MedicationSeparation {
+  medicationId: string;
+  minimumMinutes: number;
+}
+
+export interface MedicationInput {
+  name: string;
+  strengthForm: string;
+  doseInstructions: string;
+  requiredCount: number;
+  dailyMaximum: number;
+  allowedWindows: LocalWindow[];
+  fixedTimes: string[];
+  minIntervalMinutes: number | null;
+  maxIntervalMinutes: number | null;
+  separations: MedicationSeparation[];
+}
+
+export interface MeetingInput {
+  name: string;
+  startTime: string;
+  durationMinutes: number;
+}
+
+export interface CatalogRecord {
+  id: string;
+  archivedAt: string | null;
+}
+
+export type Medication = MedicationInput & CatalogRecord;
+export type Meeting = MeetingInput & CatalogRecord;
+
+export interface FieldError {
+  field: string;
+  message: string;
+}
+
+export interface ValidationError {
+  statusCode: 400;
+  errors: FieldError[];
+}
+
+export interface PatientInput {
+  name: string;
+  medicationWindow: LocalWindow | null;
+}
+
+export type Patient = PatientInput & CatalogRecord & { version: number };
+
+export interface IdempotentWrite {
+  idempotencyKey: string;
+}
+
+export interface VersionedWrite extends IdempotentWrite {
+  expectedVersion: number;
+}
+
+export interface RevisionConflict {
+  statusCode: 409;
+  message: string;
+  currentVersion: number;
+  currentPatientVersion?: number;
+  code?: 'pinned-cancellation' | 'baseline-changed' | 'schedule-context-changed' | 'schedule-slot-elapsed' | 'schedule-incomplete'
+    | 'event-superseded' | 'invalid-dose-transition' | 'administration-context-changed';
+  receivingDays?: AdministrationDayRevision[];
+}
+
+export interface RegimenMedication {
+  medicationId: string;
+  rules: MedicationInput;
+  regimenStartAt: string | null;
+}
+
+export interface AssignedMeeting {
+  meetingId: string;
+  rules: MeetingInput;
+}
+
+export interface RegimenEdit {
+  medicationId: string;
+  /** Omission copies the catalog for a new assignment. Null removes the assignment. */
+  value?: MedicationInput | null;
+  /** A UTC instant for starting an interval regimen without a prior anchor. */
+  regimenStartAt?: string | null;
+}
+
+export interface AssignmentEdit {
+  meetingId: string;
+  value?: MeetingInput | null;
+}
+
+export interface PatientRegimen {
+  version: number;
+  medications: RegimenMedication[];
+}
+
+export interface PatientMeetings {
+  version: number;
+  meetings: AssignedMeeting[];
+}
+
+export type DaySource = 'patient' | 'day';
+export type EditScope = 'today' | 'future';
+export type DayMedication = RegimenMedication & { id: string; source: DaySource };
+export type DayMeeting = AssignedMeeting & { id: string; source: DaySource };
+
+export type DoseStatus = 'pending' | 'delayed' | 'given' | 'missed' | 'refused' | 'cancelled';
+
+export type AdministrationStatus = Exclude<DoseStatus, 'cancelled'>;
+
+export interface AdministrationDayRevision {
+  date: string;
+  version: number | null;
+}
+
+type AdministrationOutcome =
+  | { status: 'given'; occurredAt: string; reason?: string | null }
+  | { status: 'delayed' | 'missed' | 'refused'; occurredAt?: null; reason?: string | null };
+
+type AdministrationWrite = VersionedWrite & {
+  staffDisplayName?: string;
+  /** Include each cross-date planned or affected actual day. Null version means the day does not exist. */
+  expectedReceivingDays?: AdministrationDayRevision[];
+  acknowledgeCancellation?: boolean;
+  confirmPinnedCancellation?: boolean;
+};
+
+export type RecordAdministrationInput = AdministrationWrite & AdministrationOutcome;
+export type CorrectAdministrationInput = AdministrationWrite & (
+  | AdministrationOutcome
+  | { status: 'pending'; occurredAt?: null; reason?: string | null }
+);
+
+export type AdministrationDiscrepancyRule = Extract<ScheduleIssue['ruleId'],
+  'clinic-window' | 'medication-window' | 'fixed-time' | 'pinned-time' | 'meeting' | 'minimum-interval' |
+  'maximum-interval' | 'pair-separation' | 'daily-maximum' | 'regimen-start' | 'carryover-medication'
+> | 'planned-time';
+
+export interface AdministrationDiscrepancy {
+  ruleId: AdministrationDiscrepancyRule;
+  message: string;
+}
+
+export interface AdministrationReasonRequired extends ValidationError {
+  code: 'administration-reason-required';
+  discrepancies: AdministrationDiscrepancy[];
+}
+
+export interface AdministrationEvent {
+  id: string;
+  obligationId: string;
+  kind: 'recorded' | 'correction';
+  status: AdministrationStatus;
+  occurredAt: string | null;
+  receivingDate: string | null;
+  plannedAt: string | null;
+  recordedAt: string;
+  staffDisplayName: string;
+  reason: string | null;
+  supersedesEventId: string | null;
+  discrepancies: AdministrationDiscrepancy[];
+}
+
+export interface AdministrationHistory {
+  ownerDay: Pick<DayPlan, 'id' | 'patientId' | 'date' | 'timezone' | 'version'>;
+  obligation: DoseObligation;
+  latestEventId: string | null;
+  effectiveEventId: string | null;
+  receivingDays: AdministrationDayRevision[];
+  events: AdministrationEvent[];
+}
+
+export interface AdministrationResult {
+  event: AdministrationEvent;
+  obligation: DoseObligation;
+  ownerDayVersion: number;
+}
+
+export interface ReceivedAdministration extends ScheduleActualAdministration {
+  ownerDayId: string;
+  medication: RegimenMedication;
+}
+
+export interface DoseObligation {
+  id: string;
+  dayMedicationId: string;
+  ordinal: number;
+  medication: RegimenMedication;
+  status: DoseStatus;
+  originalScheduledAt: string | null;
+  currentPlannedAt: string | null;
+  pinnedAt: string | null;
+  cancellationReason: string | null;
+}
+
+export type DayRefreshChange =
+  | { kind: 'window'; before: LocalWindow; after: LocalWindow; source: 'patient' | 'clinic' }
+  | { kind: 'medication'; before: RegimenMedication | null; after: RegimenMedication | null }
+  | { kind: 'meeting'; before: AssignedMeeting | null; after: AssignedMeeting | null };
+
+export interface DayPlan {
+  id: string;
+  patientId: string;
+  patientVersion: number;
+  date: string;
+  timezone: string;
+  version: number;
+  medicationWindow: LocalWindow;
+  windowSource: DaySource | 'clinic';
+  medications: DayMedication[];
+  meetings: DayMeeting[];
+  obligations: DoseObligation[];
+  scheduledCarryovers: { ownerDayId: string; obligation: DoseObligation }[];
+  scheduleCarryForward: ScheduleCarryForward[];
+  scheduleStatus: 'draft' | 'approved' | 'needs-review';
+  /** Effective cross-date given events on this clinic-local date. */
+  receivedAdministrations: ReceivedAdministration[];
+  needsRefresh: boolean;
+  refreshReview: { token: string; changes: DayRefreshChange[] } | null;
+}
+
+export type DayEdit =
+  | ({ kind: 'medication'; scope?: EditScope; confirmPinnedCancellation?: boolean } & RegimenEdit)
+  | ({ kind: 'meeting'; scope?: EditScope } & AssignmentEdit)
+  | { kind: 'window'; scope?: EditScope; value: LocalWindow }
+  | { kind: 'refresh'; baselineToken: string; confirmPinnedCancellation?: boolean };
+
+/** Changes scoped to future dates must also match the ongoing patient revision. */
+export type DayWrite = DayEdit & VersionedWrite & { expectedPatientVersion?: number };
+
+/** The effective given event for an obligation. Corrections replace this view, not ledger history. */
+export interface ScheduleActualAdministration {
+  obligationId: string;
+  eventId: string;
+  occurredAt: string;
+  /** Stable clinic-local administration date calculated in the owning day's timezone. */
+  receivingDate?: string;
+}
+
+export interface ScheduleCarryForward {
+  medicationId: string;
+  sourceObligationId: string;
+  anchorAt: string;
+  earliestAt: string | null;
+  deadlineAt: string | null;
+}
+
+export type ScheduleDay = Pick<DayPlan, 'id' | 'version' | 'date' | 'timezone' | 'medicationWindow' | 'medications' | 'meetings' | 'obligations'> &
+  Partial<Pick<DayPlan, 'scheduleCarryForward'>>;
+
+export interface ScheduleInput {
+  day: ScheduleDay;
+  neighbors: ScheduleDay[];
+  actualAdministrations: ScheduleActualAdministration[];
+  blockedIntervals?: { id: string; startAt: string; endAt: string }[];
+  /** Server clock for live planning. Null is useful for evaluating a historical fixture. */
+  now: string | null;
+  /** Deterministic limit on candidate evaluations. The worker also enforces a wall-clock deadline. */
+  searchLimit?: number;
+}
+
+export interface ScheduleIssue {
+  ruleId: 'required-count' | 'daily-maximum' | 'clinic-window' | 'medication-window' | 'meeting'
+    | 'fixed-time' | 'pinned-time' | 'past-slot' | 'minimum-interval' | 'maximum-interval'
+    | 'pair-separation' | 'regimen-start' | 'past-anchor' | 'actual-time' | 'carryover-medication'
+    | 'search-budget';
+  message: string;
+  medicationIds: string[];
+  obligationIds: string[];
+}
+
+export interface ScheduleAssignment {
+  obligationId: string;
+  medicationId: string;
+  ownerDayId: string;
+  scheduledAt: string;
+  previousAt: string | null;
+  localTime: string;
+  offset: string;
+}
+
+export interface ScheduleResult {
+  status: 'optimal' | 'feasible' | 'infeasible' | 'context-required' | 'search-limit';
+  inputVersion: number;
+  optimalityProven: boolean;
+  assignments: ScheduleAssignment[];
+  unresolved: string[];
+  conflicts: ScheduleIssue[];
+  discrepancies: ScheduleIssue[];
+  carryForward: ScheduleCarryForward[];
+  objective: { spreadSquaredMinutes: number; movementMinutes: number } | null;
+}
+
+export type SchedulePreviewInput = VersionedWrite;
+export type ScheduleApplyInput = VersionedWrite & { proposalId: string };
+export type SchedulePinInput = VersionedWrite & { pinnedAt: string | null };
+
+export interface ScheduleProposal {
+  id: string;
+  dayId: string;
+  createdAt: string;
+  solverMs: number;
+  result: ScheduleResult;
+}

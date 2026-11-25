@@ -1,0 +1,332 @@
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { AdministrationEvent, AdministrationHistory, DayPlan, DoseObligation, RegimenMedication } from '@medspread/contracts';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { App } from '../App';
+import { DaySettings, DayWorkspace } from './day-settings';
+
+const medication: RegimenMedication = {
+  medicationId: 'med', regimenStartAt: null,
+  rules: {
+    name: 'Example tablet', strengthForm: 'Test form', doseInstructions: 'One test unit', requiredCount: 1,
+    dailyMaximum: 2, allowedWindows: [], fixedTimes: [], minIntervalMinutes: null, maxIntervalMinutes: null, separations: [],
+  },
+};
+const dose: DoseObligation = {
+  id: 'dose', dayMedicationId: 'med-on-day', ordinal: 1, medication, status: 'pending',
+  originalScheduledAt: null, currentPlannedAt: null, pinnedAt: null, cancellationReason: null,
+};
+const date = '2026-11-24';
+const initialDay: DayPlan = {
+  id: 'day', patientId: 'patient', patientVersion: 1, date, version: 1, timezone: 'America/Los_Angeles',
+  medicationWindow: { start: '08:00', end: '19:00' }, windowSource: 'clinic', medications: [],
+  meetings: [], obligations: [dose], receivedAdministrations: [], scheduledCarryovers: [],
+  scheduleCarryForward: [], scheduleStatus: 'draft', needsRefresh: false, refreshReview: null,
+};
+
+beforeEach(() => {
+  // jsdom has no native modal implementation.
+  Object.defineProperties(HTMLDialogElement.prototype, {
+    showModal: { configurable: true, value(this: HTMLDialogElement) { this.open = true; } },
+    close: { configurable: true, value(this: HTMLDialogElement) { this.open = false; } },
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+function setup(handler: (path: string, options?: RequestInit) => Response | Promise<Response>, getDay = () => initialDay) {
+  vi.setSystemTime(new Date(getDay().date + 'T17:00:00Z'));
+  const user = userEvent.setup();
+  const request = vi.fn<typeof fetch>(async (input, options) => {
+    const path = String(input);
+    if (path === '/api/patients') return Response.json([{ id: 'patient', name: 'Example patient', version: 1 }]);
+    if (path === '/api/clinic-settings') return Response.json(initialDay);
+    if (path === '/api/patients/patient/days/' + getDay().date) return Response.json(getDay());
+    return handler(path, options);
+  });
+  vi.stubGlobal('fetch', request);
+  render(<App />);
+  return { user, request, open: async () => user.click(await screen.findByRole('button', { name: 'Example patient' })) };
+}
+
+it('does not clear a stored regimen start when editing visible medication details', async () => {
+  const user = userEvent.setup();
+  const entry = { ...medication, regimenStartAt: '2026-11-24T08:00:00Z' };
+  const save = vi.fn().mockResolvedValue(true);
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json([])));
+  render(<DaySettings day={initialDay} revision="1" medications={[entry]} meetings={[]} archived={false}
+    reload={vi.fn()} save={save} />);
+  await user.click(screen.getByRole('button', { name: 'Edit Example tablet' }));
+  await user.clear(screen.getByLabelText('Name'));
+  await user.type(screen.getByLabelText('Name'), 'Updated tablet');
+  await user.click(screen.getByRole('button', { name: 'Save medication' }));
+  expect(save).toHaveBeenCalledOnce();
+  expect(save.mock.calls[0]![0]).not.toHaveProperty('regimenStartAt');
+  expect(save.mock.calls[0]![0].value.name).toBe('Updated tablet');
+});
+
+it('allows one-click generation of the full day after creating a previously missing patient day', async () => {
+  const user = userEvent.setup();
+  const dayPath = '/api/patients/patient/days/' + date;
+  const generatedDay = {
+    ...initialDay, version: 2, scheduleStatus: 'approved',
+    obligations: [{ ...dose, currentPlannedAt: '2026-11-24T16:00:00Z' }],
+  };
+  let saved = false;
+  const request = vi.fn<typeof fetch>(async (input, options) => {
+    if (input === dayPath) {
+      if (saved) return Response.json(generatedDay);
+      return options?.method === 'POST' ? Response.json(initialDay, { status: 201 })
+        : Response.json({ message: 'Patient day not found.' }, { status: 404 });
+    }
+    if (input === '/api/days/day/schedule-preview') return Response.json({ id: 'proposal', result: {
+      status: 'optimal', optimalityProven: true, inputVersion: initialDay.version, assignments: [{ obligationId: 'dose', scheduledAt: '2026-11-24T16:00:00Z' }], unresolved: [],
+      conflicts: [], discrepancies: [], carryForward: [],
+    } });
+    if (input === '/api/days/day/schedule-apply') {
+      saved = true;
+      return Response.json(generatedDay);
+    }
+    return Response.json({ version: 1, medications: [], meetings: [] });
+  });
+  vi.stubGlobal('fetch', request);
+  render(<DayWorkspace patient={{ id: 'patient', name: 'Example patient', version: 1, medicationWindow: null, archivedAt: null }}
+    date={date} canCreate onPatientChanged={vi.fn()} />);
+
+  await screen.findByText('No plan exists for this date.');
+  await user.click(screen.getByRole('button', { name: 'Create patient day' }));
+  await screen.findByText('No schedule generated');
+  expect(screen.queryByRole('alert')).toBeNull();
+  const generate = screen.getByRole<HTMLButtonElement>('button', { name: 'Generate schedule' });
+  expect(generate.disabled).toBe(false);
+  expect(request.mock.calls.filter(([path]) => path === dayPath)).toHaveLength(2);
+  await user.click(generate);
+  await screen.findByText('Schedule ready');
+  await screen.findByText('Proven optimal schedule');
+  const timeline = within(screen.getByRole('region', { name: 'Daily timeline' }));
+  expect(timeline.getByText('Planned 08:00')).toBeTruthy();
+  expect(request.mock.calls.filter(([path]) => path === '/api/days/day/schedule-apply')).toHaveLength(1);
+});
+
+it('orders planned doses by instant and keeps repeated local times distinguishable', async () => {
+  const day = { ...initialDay, date: '2026-11-01', obligations: [
+    { ...dose, id: 'late', ordinal: 1, currentPlannedAt: '2026-11-01T09:30:00Z' },
+    { ...dose, id: 'normal', ordinal: 2, currentPlannedAt: '2026-11-01T10:00:00Z' },
+    { ...dose, id: 'legacy', ordinal: 3, currentPlannedAt: '2026-11-01T06:30:00Z' },
+    { ...dose, id: 'early', ordinal: 4, currentPlannedAt: '2026-11-01T08:30:00Z' },
+    { ...dose, id: 'pending', ordinal: 5 },
+  ] };
+  const { open } = setup(() => Response.json(null, { status: 404 }), () => day);
+  await open();
+  const list = within(await screen.findByRole('region', { name: 'Dose checklist' }));
+  const planned = ['Planned 2026-10-31 23:30 -07:00', 'Planned 01:30 -07:00', 'Planned 01:30 -08:00', 'Planned 02:00'];
+  expect(list.getAllByText(/^(Planned|Unscheduled)/).map(({ textContent }) => textContent))
+    .toEqual([...planned, 'Unscheduled']);
+  const timeline = within(screen.getByRole('region', { name: 'Daily timeline' }));
+  expect(timeline.getAllByText(/^Planned/).map(({ textContent }) => textContent)).toEqual(planned);
+});
+
+it('offers explicit outcomes and focuses the administration dialog', async () => {
+  const { user, open } = setup(() => Response.json({ ownerDay: initialDay, obligation: dose, latestEventId: null,
+    effectiveEventId: null, receivingDays: [], events: [] }));
+  await open();
+  const list = await screen.findByRole('region', { name: 'Dose checklist' });
+  for (const name of ['Given', 'Delayed', 'Missed', 'Refused']) {
+    expect(within(list).getByRole('button', { name })).toBeTruthy();
+  }
+  const trigger = within(list).getByRole('button', { name: 'Given' });
+  await user.click(trigger);
+  const dialog = await screen.findByRole('dialog', { name: 'Record outcome' });
+  expect(within(dialog).getByRole('heading', { name: 'Record outcome' })).toBe(document.activeElement);
+  expect(await within(dialog).findByLabelText('Given at')).toBeTruthy();
+  expect(within(dialog).getByLabelText<HTMLInputElement>('Given at').value).toMatch(/^2026-11-24T09:00/);
+  expect(within(dialog).queryByLabelText('Staff display name')).toBeNull();
+  expect(within(dialog).getByLabelText<HTMLTextAreaElement>('Notes (optional)').required).toBe(false);
+  await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+  expect(document.activeElement).toBe(trigger);
+});
+
+it('blocks infeasible results and requires another generate after a stale response', async () => {
+  let feasible = false;
+  let day = initialDay;
+  let applies = 0;
+  const { user, request, open } = setup((path) => {
+    if (path.endsWith('/schedule-apply')) {
+      applies += 1;
+      if (applies === 1) {
+        day = { ...day, version: 2, scheduleStatus: 'needs-review' };
+        return Response.json({ message: 'Scheduling context changed.' }, { status: 409 });
+      }
+      day = { ...day, version: 3, scheduleStatus: 'approved' };
+      return Response.json(day);
+    }
+    return Response.json({ id: 'proposal', result: {
+      status: feasible ? 'feasible' : 'infeasible', optimalityProven: false, inputVersion: day.version,
+      assignments: feasible ? [{ obligationId: 'dose', scheduledAt: '2026-11-24T18:30:00Z', previousAt: null,
+        localTime: '10:30', offset: '-08:00', ownerDayId: 'day' }] : [],
+      unresolved: feasible ? [] : ['dose'],
+      conflicts: feasible ? [] : [{ ruleId: 'meeting', message: 'Meeting blocks the required slot.', medicationIds: ['med'], obligationIds: ['dose'] }],
+      discrepancies: [], carryForward: [],
+    } });
+  }, () => day);
+  await open();
+  await user.click(await screen.findByRole('button', { name: 'Generate schedule' }));
+  await screen.findByText('Meeting blocks the required slot.');
+  expect(within(screen.getByRole('region', { name: 'Schedule results' })).getByRole('heading', { name: 'Example tablet' })).toBeTruthy();
+  expect(request.mock.calls.some(([path]) => String(path).endsWith('/schedule-apply'))).toBe(false);
+  feasible = true;
+  await user.click(screen.getByRole('button', { name: 'Generate schedule' }));
+  await screen.findByText('This day changed. Generate again using the refreshed settings.');
+  await screen.findByText('Schedule needs updating');
+  expect(applies).toBe(1);
+  await user.click(screen.getByRole('button', { name: 'Generate schedule' }));
+  await screen.findByText('Schedule ready');
+  await screen.findByText('Best schedule found. The slots satisfy the rules.');
+  expect(applies).toBe(2);
+});
+
+const previousDate = '2026-11-23';
+const recorded: AdministrationEvent = {
+  id: 'event', obligationId: 'dose', kind: 'recorded', status: 'given', occurredAt: '2026-11-24T16:03:04.123Z',
+  recordedAt: '2026-11-24T16:04:00.000Z', receivingDate: date, plannedAt: null, staffDisplayName: 'Example staff',
+  reason: 'Original note', supersedesEventId: null, discrepancies: [],
+};
+
+function history(overrides: Partial<AdministrationHistory> = {}): AdministrationHistory {
+  return { ownerDay: initialDay, obligation: dose, latestEventId: null, effectiveEventId: null, receivingDays: [], events: [], ...overrides };
+}
+
+it('retains a correction draft on conflict and requires an explicit retry', async () => {
+  let current = history({ obligation: { ...dose, status: 'given' }, latestEventId: 'event', effectiveEventId: 'event', events: [recorded] });
+  let day = { ...initialDay, obligations: [current.obligation] };
+  const writes: { path: string; body: unknown }[] = [];
+  const { user, open } = setup((path, options) => {
+    if (path === '/api/doses/dose/events') return Response.json(current);
+    writes.push({ path, body: JSON.parse(String(options?.body)) });
+    if (writes.length === 1) {
+      const latest = { ...recorded, id: 'other-event', kind: 'correction' as const, supersedesEventId: 'event', reason: 'Other staff edit' };
+      day = { ...day, version: 2 };
+      current = { ...current, ownerDay: day, latestEventId: latest.id, effectiveEventId: latest.id, events: [recorded, latest] };
+      return Response.json({ message: 'Another staff member corrected this event.', code: 'event-superseded' }, { status: 409 });
+    }
+    return Response.json({ obligation: current.obligation });
+  }, () => day);
+  await open();
+  await user.click(await screen.findByRole('button', { name: 'Correct' }));
+  const dialog = within(await screen.findByRole('dialog', { name: 'Correct outcome' }));
+  const time = await dialog.findByLabelText<HTMLInputElement>('Given at');
+  expect(time.value).toBe('2026-11-24T08:03:04.123');
+  await user.type(dialog.getByLabelText('Notes (optional)'), 'My draft remains');
+  await user.click(dialog.getByRole('button', { name: 'Save correction' }));
+  await dialog.findByText('This dose record changed. Your draft is still here. Check the latest entry before saving again.');
+  await user.click(dialog.getByText('Administration history', { selector: 'summary' }));
+  await dialog.findByText('Other staff edit');
+  expect(dialog.getByLabelText<HTMLTextAreaElement>('Notes (optional)').value).toBe('My draft remains');
+  expect(writes).toHaveLength(1);
+  await user.click(dialog.getByRole('button', { name: 'Save correction' }));
+  expect(writes[1]).toMatchObject({ path: '/api/events/other-event/corrections', body: {
+    status: 'given', occurredAt: '2026-11-24T08:03:04.123-08:00', expectedVersion: 2,
+    reason: 'My draft remains',
+  } });
+});
+
+it('records a cross-date outcome with one save and keeps other days off the checklist', async () => {
+  const carried = { ...dose, id: 'carried', currentPlannedAt: '2026-11-24T18:00:00Z', status: 'delayed' as const };
+  const day = { ...initialDay, receivedAdministrations: [
+    { obligationId: 'received', ownerDayId: 'old-day', eventId: 'event', medication, occurredAt: recorded.occurredAt! },
+  ], scheduledCarryovers: [{ ownerDayId: 'old-day', obligation: carried }] };
+  const { user, open, request } = setup((path, options) => {
+    if (path === '/api/doses/dose/events') {
+      return options?.method === 'POST' ? Response.json({ obligation: { ...dose, status: 'given' } })
+        : Response.json(history());
+    }
+    if (path.endsWith('/days/' + previousDate)) return Response.json({ version: 3 });
+    return Response.json(null, { status: 404 });
+  }, () => day);
+  await open();
+  const list = within(await screen.findByRole('region', { name: 'Dose checklist' }));
+  expect(list.getAllByRole('listitem')).toHaveLength(1);
+  await user.click(list.getByRole('button', { name: 'Given' }));
+  const dialog = within(await screen.findByRole('dialog'));
+  fireEvent.change(await dialog.findByLabelText('Given at'), { target: { value: previousDate + 'T08:30' } });
+  await user.click(dialog.getByRole('button', { name: 'Save outcome' }));
+  const writes = request.mock.calls.filter(([path, options]) => path === '/api/doses/dose/events' && options?.method === 'POST');
+  expect(writes).toHaveLength(1);
+  expect(JSON.parse(String(writes[0]?.[1]?.body))).toMatchObject({
+    occurredAt: previousDate + 'T08:30:00-08:00', expectedVersion: 1, expectedReceivingDays: [{ date: previousDate, version: 3 }],
+    reason: null,
+  });
+});
+
+it('requires acknowledgement for retrospective outcomes and for reconciliation of a pinned dose', async () => {
+  const cancelled = { ...dose, status: 'cancelled' as const, cancellationReason: 'Removed from plan.' };
+  const day = { ...initialDay, obligations: [cancelled] };
+  const writes: object[] = [];
+  const { user, open } = setup((_path, options) => {
+    if (options?.method !== 'POST') return Response.json(history({ obligation: cancelled }));
+    writes.push(JSON.parse(String(options.body)));
+    return writes.length === 1
+      ? Response.json({ code: 'pinned-cancellation', message: 'One other pinned dose would be cancelled.' }, { status: 409 })
+      : Response.json({ obligation: { ...cancelled, status: 'missed' } });
+  }, () => day);
+  await open();
+  await user.click(await screen.findByRole('button', { name: 'View record' }));
+  const dialog = within(await screen.findByRole('dialog'));
+  await user.click(await dialog.findByRole('button', { name: 'Record outcome' }));
+  await user.selectOptions(dialog.getByLabelText('Outcome'), 'missed');
+  await user.type(dialog.getByLabelText('Notes (optional)'), 'Retrospective note');
+  await user.click(dialog.getByRole('button', { name: 'Save outcome' }));
+  expect(writes).toHaveLength(0);
+  await user.click(dialog.getByRole('checkbox', { name: 'Acknowledge that this dose was cancelled' }));
+  await user.click(dialog.getByRole('button', { name: 'Save outcome' }));
+  const confirm = await dialog.findByRole('checkbox', { name: 'Confirm cancellation of another pinned dose' });
+  expect(dialog.getByLabelText<HTMLTextAreaElement>('Notes (optional)').value).toBe('Retrospective note');
+  await user.click(confirm);
+  await user.click(dialog.getByRole('button', { name: 'Save outcome' }));
+  expect(writes[1]).toMatchObject({ acknowledgeCancellation: true, confirmPinnedCancellation: true, reason: 'Retrospective note' });
+});
+
+it('pins an unambiguous repeated slot using the chosen offset and unpins using null', async () => {
+  let day = { ...initialDay, date: '2026-11-01' };
+  const writes: object[] = [];
+  const { user, open } = setup((_path, options) => {
+    const body = JSON.parse(String(options?.body));
+    writes.push(body);
+    day = { ...day, version: day.version + 1,
+      obligations: [{ ...dose, pinnedAt: body.pinnedAt === null ? null : '2026-11-01T09:30:00.000Z' }] };
+    return Response.json(day);
+  }, () => day);
+  await open();
+  await user.click(await screen.findByRole('button', { name: 'Pin slot' }));
+  const dialog = within(await screen.findByRole('dialog', { name: 'Pin dose slot' }));
+  fireEvent.change(dialog.getByLabelText('Pinned clinic time'), { target: { value: '01:30' } });
+  const offset = dialog.getByLabelText('UTC offset for repeated time');
+  await user.click(dialog.getByRole('button', { name: 'Save pin' }));
+  expect(writes).toHaveLength(0);
+  await user.selectOptions(offset, '-08:00');
+  await user.click(dialog.getByRole('button', { name: 'Save pin' }));
+  await screen.findByText('Pinned 2026-11-01 01:30 -08:00');
+  await user.click(screen.getByRole('button', { name: 'Edit pin' }));
+  await user.click(await screen.findByRole('button', { name: 'Unpin' }));
+  expect(writes).toMatchObject([
+    { expectedVersion: 1, pinnedAt: '2026-11-01T01:30:00-08:00' },
+    { expectedVersion: 2, pinnedAt: null },
+  ]);
+});
+
+it('aborts the history request when a dialog is closed', async () => {
+  let signal: AbortSignal | null | undefined;
+  const { user, open } = setup((_path, options) => {
+    signal = options?.signal;
+    return new Promise(() => {});
+  });
+  await open();
+  await user.click(await screen.findByRole('button', { name: 'View record' }));
+  await screen.findByText('Loading dose record…');
+  await user.click(screen.getByRole('button', { name: 'Close' }));
+  expect(signal?.aborted).toBe(true);
+});

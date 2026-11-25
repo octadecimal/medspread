@@ -1,0 +1,313 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
+import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import type { AssignedMeeting, DayPlan, DayRefreshChange, DayWrite, IdempotentWrite, Patient, RegimenMedication, RevisionConflict } from '@medspread/contracts';
+import { DataSource, type EntityManager, In, LessThanOrEqual } from 'typeorm';
+import { readReceivedAdministrations } from '../administrations/administration.reads';
+import { onConnection } from '../database/connection-queue';
+import { checkVersion, idempotentWrite, versionConflict } from '../database/versioned-write';
+import { PatientWindowRevisionEntity } from '../patients/patient.entities';
+import {
+  addMeetingRevision, addRegimenRevision, addWindowRevision, findPatient, patientMeetings, patientRegimen,
+  PatientsService, requireActivePatient, resolveMeeting,
+} from '../patients/patients.service';
+import { ClinicSettingsEntity } from '../settings/clinic-settings.entity';
+import { DayMeetingEntity, DayMedicationEntity, DayPlanEntity, DoseObligationEntity, type StoredScheduleDay } from './day.entities';
+
+type DayKey = { patientId: string; date: string } | { id: string };
+
+export async function findDay(manager: EntityManager, key: DayKey) {
+  const day = await manager.findOneBy(DayPlanEntity, key);
+  if (!day) throw new NotFoundException('Patient day not found.');
+  return day;
+}
+
+export async function clinicSettings(manager: EntityManager) {
+  const clinic = await manager.findOneBy(ClinicSettingsEntity, { id: 1 });
+  if (!clinic) throw new ConflictException('Configure the clinic timezone and medication window before creating a day.');
+  return clinic;
+}
+
+export async function baselineWindow(manager: EntityManager, patient: Patient, date: string, clinic: ClinicSettingsEntity) {
+  const revision = await manager.findOne(PatientWindowRevisionEntity, {
+    where: { patientId: patient.id, effectiveDate: LessThanOrEqual(date) },
+    order: { effectiveDate: 'DESC', version: 'DESC' },
+  });
+  const window = revision?.medicationWindow ?? patient.medicationWindow;
+  return window
+    ? { medicationWindow: window, windowSource: 'patient' as const }
+    : { medicationWindow: { start: clinic.windowStart, end: clinic.windowEnd }, windowSource: 'clinic' as const };
+}
+
+async function dayState(manager: EntityManager, day: DayPlanEntity) {
+  const medications = await manager.find(DayMedicationEntity, { where: { dayId: day.id }, order: { medicationId: 'ASC' } });
+  const meetings = await manager.find(DayMeetingEntity, { where: { dayId: day.id }, order: { meetingId: 'ASC' } });
+  return { medications, meetings };
+}
+
+type DayState = Awaited<ReturnType<typeof dayState>>;
+
+function medicationSnapshot(row?: DayMedicationEntity): RegimenMedication | undefined {
+  if (!row?.rules) return undefined;
+  return { medicationId: row.medicationId, rules: row.rules, regimenStartAt: row.regimenStartAt };
+}
+
+function meetingSnapshot(row?: DayMeetingEntity): AssignedMeeting | undefined {
+  if (!row?.rules) return undefined;
+  return { meetingId: row.meetingId, rules: row.rules };
+}
+
+function inheritedChanges<T, Row extends { overridden: boolean }>(
+  rows: Row[], baseline: T[], rowId: (row: Row) => string, itemId: (item: T) => string,
+  snapshot: (row: Row) => T | undefined,
+) {
+  const current = new Map(rows.map((row) => [rowId(row), row]));
+  const ongoing = new Map(baseline.map((item) => [itemId(item), item]));
+  const changes: { id: string; previous: T | undefined; next: T | undefined }[] = [];
+  const ids = [...new Set([...current.keys(), ...ongoing.keys()])].sort();
+  for (const id of ids) {
+    const row = current.get(id);
+    if (row?.overridden) continue;
+    const previous = row && snapshot(row);
+    const next = ongoing.get(id);
+    if (!isDeepStrictEqual(previous, next)) changes.push({ id, previous, next });
+  }
+  return changes;
+}
+
+async function refreshChanges(manager: EntityManager, patient: Patient, day: DayPlanEntity, state: DayState) {
+  const proposed = await baselineWindow(manager, patient, day.date, await clinicSettings(manager));
+  const window = day.windowSource !== 'day'
+    && (day.windowSource !== proposed.windowSource || !isDeepStrictEqual(day.medicationWindow, proposed.medicationWindow))
+    ? proposed : null;
+  const medications = inheritedChanges(
+    state.medications, await patientRegimen(manager, patient.id, day.date),
+    (row) => row.medicationId, (item) => item.medicationId, medicationSnapshot,
+  );
+  const meetings = inheritedChanges(
+    state.meetings, await patientMeetings(manager, patient.id, day.date),
+    (row) => row.meetingId, (item) => item.meetingId, meetingSnapshot,
+  );
+  const changes: DayRefreshChange[] = [];
+  if (window) changes.push({ kind: 'window', before: day.medicationWindow, after: window.medicationWindow, source: window.windowSource });
+  for (const { previous, next } of medications) {
+    changes.push({ kind: 'medication', before: previous ?? null, after: next ?? null });
+  }
+  for (const { previous, next } of meetings) {
+    changes.push({ kind: 'meeting', before: previous ?? null, after: next ?? null });
+  }
+  const review = changes.length ? {
+    token: createHash('sha256').update(JSON.stringify([day.id, day.version, window, medications, meetings])).digest('hex'),
+    changes,
+  } : null;
+  return { review, window, medications, meetings };
+}
+
+export async function readScheduleDay(manager: EntityManager, day: DayPlanEntity, loadedState?: DayState): Promise<StoredScheduleDay> {
+  const state = loadedState ?? await dayState(manager, day);
+  const obligations = state.medications.length ? await manager.find(DoseObligationEntity, {
+    where: { dayMedicationId: In(state.medications.map((row) => row.id)) }, order: { dayMedicationId: 'ASC', ordinal: 'ASC' },
+  }) : [];
+  return {
+    ...day, obligations,
+    medications: state.medications.flatMap((row) => {
+      const snapshot = medicationSnapshot(row);
+      return snapshot ? [{ ...snapshot, id: row.id, source: row.overridden ? 'day' : 'patient' }] : [];
+    }),
+    meetings: state.meetings.flatMap((row) => {
+      const snapshot = meetingSnapshot(row);
+      return snapshot ? [{ ...snapshot, id: row.id, source: row.overridden ? 'day' : 'patient' }] : [];
+    }),
+  };
+}
+
+export async function readDay(manager: EntityManager, day: DayPlanEntity, patient: Patient): Promise<DayPlan> {
+  const state = await dayState(manager, day);
+  const { review } = await refreshChanges(manager, patient, day, state);
+  return {
+    ...await readScheduleDay(manager, day, state),
+    patientVersion: patient.version, needsRefresh: review !== null, refreshReview: review,
+    scheduledCarryovers: [], scheduleCarryForward: [],
+    receivedAdministrations: await readReceivedAdministrations(manager, day),
+  };
+}
+
+function isOutstanding(dose: DoseObligationEntity) {
+  return dose.status === 'pending' || dose.status === 'delayed';
+}
+
+export async function reconcileObligations(
+  manager: EntityManager, day: DayPlanEntity, row: DayMedicationEntity, medication: RegimenMedication | null,
+  confirmPinnedCancellation: boolean, preserveRecordedExcess = false,
+) {
+  const existing = await manager.find(DoseObligationEntity, {
+    where: { dayMedicationId: row.id }, order: { ordinal: 'ASC' },
+  });
+  const outstanding = existing.filter(isOutstanding);
+  const resolvedCount = existing.filter((dose) => !isOutstanding(dose) && dose.status !== 'cancelled').length;
+  const required = medication?.rules.requiredCount ?? 0;
+  if (medication && required < resolvedCount && !preserveRecordedExcess) {
+    versionConflict(day.version, 'Required count cannot be lower than the number of recorded outcomes.');
+  }
+
+  // A removal cancels outstanding obligations only. Recorded outcomes still count when re-added.
+  const desiredOutstanding = medication ? Math.max(0, required - resolvedCount) : 0;
+  const cancelCount = Math.max(0, outstanding.length - desiredOutstanding);
+  const cancellationOrder = outstanding.toSorted((a, b) => {
+    const firstTime = a.currentPlannedAt ?? a.pinnedAt;
+    const secondTime = b.currentPlannedAt ?? b.pinnedAt;
+    return Number(Boolean(a.pinnedAt)) - Number(Boolean(b.pinnedAt))
+      || Number(!secondTime) - Number(!firstTime)
+      || (secondTime ?? '').localeCompare(firstTime ?? '')
+      || b.ordinal - a.ordinal;
+  });
+  const cancelled = new Set(cancellationOrder.slice(0, cancelCount));
+  if (!confirmPinnedCancellation && [...cancelled].some((dose) => dose.pinnedAt)) {
+    versionConflict(day.version, 'Confirm cancellation of pinned doses to continue.', 'pinned-cancellation');
+  }
+  const updates = outstanding.filter((dose) => cancelled.has(dose)
+    || (medication && !isDeepStrictEqual(dose.medication, medication)));
+  for (const dose of updates) {
+    if (cancelled.has(dose)) {
+      dose.status = 'cancelled';
+      dose.cancellationReason = medication ? 'Required daily count reduced.' : 'Medication removed from the day.';
+    } else if (medication) {
+      dose.medication = medication;
+    }
+  }
+  if (updates.length) await manager.save(DoseObligationEntity, updates);
+
+  if (medication && desiredOutstanding > outstanding.length) {
+    const lastOrdinal = existing.at(-1)?.ordinal ?? 0;
+    const additions = Array.from({ length: desiredOutstanding - outstanding.length }, (_, index) => ({
+      id: randomUUID(), dayMedicationId: row.id, ordinal: lastOrdinal + index + 1, medication,
+      status: 'pending' as const, originalScheduledAt: null, currentPlannedAt: null, pinnedAt: null, cancellationReason: null,
+    }));
+    await manager.save(DoseObligationEntity, additions, { chunk: 100 });
+  }
+}
+
+async function setMedication(
+  manager: EntityManager, day: DayPlanEntity, current: DayMedicationEntity | undefined, medicationId: string,
+  value: RegimenMedication | null, overridden: boolean, confirmPinnedCancellation = false,
+) {
+  const row = manager.create(DayMedicationEntity, {
+    id: current?.id ?? randomUUID(), dayId: day.id, medicationId,
+    rules: value?.rules ?? null, regimenStartAt: value?.regimenStartAt ?? null, overridden,
+  });
+  await manager.save(DayMedicationEntity, row);
+  await reconcileObligations(manager, day, row, value, confirmPinnedCancellation);
+}
+
+async function setMeeting(
+  manager: EntityManager, day: DayPlanEntity, current: DayMeetingEntity | undefined, meetingId: string,
+  value: AssignedMeeting | null, overridden: boolean,
+) {
+  await manager.save(DayMeetingEntity, {
+    id: current?.id ?? randomUUID(), dayId: day.id, meetingId, rules: value?.rules ?? null, overridden,
+  });
+}
+
+@Injectable()
+export class DaysService {
+  constructor(
+    @Inject(DataSource) private readonly database: DataSource,
+    @Inject(PatientsService) private readonly patients: PatientsService,
+  ) {}
+
+  get(key: DayKey): Promise<DayPlan> {
+    return onConnection(this.database, async () => {
+      const manager = this.database.manager;
+      const day = await findDay(manager, key);
+      return readDay(manager, day, await findPatient(manager, day.patientId));
+    });
+  }
+
+  create(patientId: string, date: string, input: IdempotentWrite): Promise<DayPlan> {
+    return idempotentWrite(this.database, ['day:create', patientId, date].join(':'), input, async (manager) => {
+      const patient = await findPatient(manager, patientId);
+      const existing = await manager.findOneBy(DayPlanEntity, { patientId, date });
+      if (existing) return readDay(manager, existing, patient);
+      requireActivePatient(patient);
+      const clinic = await clinicSettings(manager);
+      const day = manager.create(DayPlanEntity, {
+        id: randomUUID(), patientId, date, timezone: clinic.timezone, version: 1, scheduleCarryForward: [], scheduleStatus: 'draft',
+        ...await baselineWindow(manager, patient, date, clinic),
+      });
+      await manager.insert(DayPlanEntity, day);
+      for (const entry of await patientRegimen(manager, patientId, date)) {
+        await setMedication(manager, day, undefined, entry.medicationId, entry, false);
+      }
+      for (const entry of await patientMeetings(manager, patientId, date)) {
+        await setMeeting(manager, day, undefined, entry.meetingId, entry, false);
+      }
+      return readDay(manager, day, patient);
+    });
+  }
+
+  update(patientId: string, date: string, input: DayWrite): Promise<DayPlan> {
+    return idempotentWrite(this.database, ['day:update', patientId, date].join(':'), input, async (manager) => {
+      const day = await findDay(manager, { patientId, date });
+      checkVersion(day.version, input.expectedVersion);
+      const patient = await findPatient(manager, patientId);
+      requireActivePatient(patient);
+      if ('scope' in input && input.scope === 'future' && input.expectedPatientVersion !== patient.version) {
+        throw new ConflictException({
+          statusCode: 409,
+          message: 'The ongoing patient settings have changed. Reload and review the current revision.',
+          currentVersion: day.version,
+          currentPatientVersion: patient.version,
+        } satisfies RevisionConflict);
+      }
+      const state = await dayState(manager, day);
+      switch (input.kind) {
+        case 'medication': {
+          const current = state.medications.find((row) => row.medicationId === input.medicationId);
+          const value = await this.patients.resolveMedication(manager, input, medicationSnapshot(current));
+          if (input.scope === 'future') {
+            const baseline = (await patientRegimen(manager, patientId, date)).find((row) => row.medicationId === input.medicationId);
+            await this.patients.resolveMedication(manager, { ...input, value: value?.rules ?? null }, baseline);
+            await addRegimenRevision(manager, patient, date, input.medicationId, value);
+          }
+          await setMedication(manager, day, current, input.medicationId, value, input.scope !== 'future', input.confirmPinnedCancellation);
+          break;
+        }
+        case 'meeting': {
+          const current = state.meetings.find((row) => row.meetingId === input.meetingId);
+          const value = await resolveMeeting(manager, input, meetingSnapshot(current));
+          if (input.scope === 'future') {
+            const baseline = (await patientMeetings(manager, patientId, date)).find((row) => row.meetingId === input.meetingId);
+            await resolveMeeting(manager, { ...input, value: value?.rules ?? null }, baseline);
+            await addMeetingRevision(manager, patient, date, input.meetingId, value);
+          }
+          await setMeeting(manager, day, current, input.meetingId, value, input.scope !== 'future');
+          break;
+        }
+        case 'window':
+          if (input.scope === 'future') await addWindowRevision(manager, patient, date, input.value);
+          day.medicationWindow = input.value;
+          day.windowSource = input.scope === 'future' ? 'patient' : 'day';
+          break;
+        case 'refresh': {
+          const changes = await refreshChanges(manager, patient, day, state);
+          if (changes.review?.token !== input.baselineToken) {
+            versionConflict(day.version, 'The inherited settings changed. Review the current changes before refreshing.', 'baseline-changed');
+          }
+          if (changes.window) Object.assign(day, changes.window);
+          for (const entry of changes.medications) {
+            await setMedication(manager, day, state.medications.find((row) => row.medicationId === entry.id), entry.id,
+              entry.next ?? null, false, input.confirmPinnedCancellation);
+          }
+          for (const entry of changes.meetings) {
+            await setMeeting(manager, day, state.meetings.find((row) => row.meetingId === entry.id), entry.id, entry.next ?? null, false);
+          }
+          break;
+        }
+      }
+      day.version += 1;
+      if (day.scheduleStatus === 'approved') day.scheduleStatus = 'needs-review';
+      await manager.save(DayPlanEntity, day);
+      return readDay(manager, day, patient);
+    });
+  }
+}

@@ -1,0 +1,50 @@
+# Medspread
+
+Medspread is a prototype for planning daily medication schedules and recording dose outcomes. Configure the medication and meeting catalogs and clinic settings first. Catalogs start empty. Enter the clinic timezone and medication window explicitly in Settings. Use fictional records for local testing.
+
+## Local setup
+
+Use Node.js 24.15 or newer in the Node.js 24 line. Run these commands from the workspace root.
+
+```sh
+npm ci --strict-peer-deps
+npm run dev:api
+```
+
+In a second terminal, run `npm run dev:web`, then open http://127.0.0.1:5173. The development frontend proxies `/api` to the loopback API on port 3000. The API applies migrations at startup and writes to `apps/api/medspread.sqlite` by default. Git ignores SQLite database files. Set `MEDSPREAD_DATABASE` to an absolute path to use a separate database. API health is available at http://127.0.0.1:3000/api/health.
+
+## Daily workflow
+
+1. In Settings, set the clinic timezone and medication window. Add fictional medications in Drugs and meeting templates in Meetings.
+2. In Patients, add a patient, select a date, and create a patient day. Use Daily settings to add medications, assign meetings, or change the window. Choose **Today only** or **Also use for future days**. Review and refresh an existing day explicitly when its baseline changes.
+3. Select **Generate schedule**. A complete schedule is saved directly to the timeline and dose checklist. Each day is planned independently across its full medication window, including past dates. Dose spacing applies within that day. The result indicates whether optimality was proven. If the search stops without a complete schedule or proof of infeasibility, the result reports that limit.
+4. In the dose checklist, record **Given**, **Delayed**, **Missed**, or **Refused**. **Given** defaults to the current clinic time and can be adjusted to the actual administration time. Notes are optional. Open **View record** for history and to correct the latest outcome while retaining the original entry.
+
+## Version 1 scope
+
+Version 1 is for one clinic and uses SQLite with a single API process. Authentication, user permissions, and as-needed (PRN) medications are outside its scope. A future move to PostgreSQL would require driver and configuration changes, reviewed migrations, and a validated data transfer.
+
+## Catalog API
+
+- `/api/medications` and `/api/meetings` list records including archived entries. Use POST to create a record, GET or PUT with its UUID to read or replace it, and DELETE with its UUID to archive it. Archived records stay readable and their UUIDs remain stable.
+- `/api/clinic-settings` returns JSON `null` before configuration. PUT saves the timezone and medication window together.
+- Shared request and response types are in `packages/contracts/src/index.ts`. Windows use inclusive, same-day `HH:mm` endpoints. An empty medication-specific window list adds no window restriction. Fixed times must be on the half-hour grid. Pairwise rules point to other catalog medications by UUID and store elapsed minutes.
+
+Catalog values are entered manually.
+
+## Checks
+
+GitHub Actions runs on every pull request and on pushes to `master`. The required `ci` check passes only when workflow and whitespace validation, Linux checks, and Windows smoke checks all succeed. Linux runs the full list below and installs Chromium with its system dependencies. Windows runs a clean strict install, type checking, API tests, the build, and the API runtime smoke test.
+
+```sh
+npm run lint
+npm run typecheck
+npm run test:api
+npm run test:web
+npm run build
+node --test apps/api/test/schedule-runtime-smoke.cjs
+npx playwright install chromium
+npm run test:e2e
+```
+
+Playwright starts and stops its own loopback API and web servers on ports 17301 and 17302, using a fresh in-memory SQLite database. Set `MEDSPREAD_E2E_API_PORT` and `MEDSPREAD_E2E_WEB_PORT` if those ports are occupied. Screenshots and failure traces are written to `test-results/`.

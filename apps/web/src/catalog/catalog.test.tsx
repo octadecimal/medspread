@@ -1,0 +1,166 @@
+import { cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, expect, it, vi } from 'vitest';
+import { App } from '../App';
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+it('rerenders the Hookstate-backed meeting list after adding, editing and archiving', async () => {
+  const user = userEvent.setup();
+  const meeting = { id: 'test', name: 'Example meeting', startTime: '09:17', durationMinutes: 26, archivedAt: null };
+  const requests = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json([]))
+    .mockResolvedValueOnce(Response.json(meeting, { status: 201 }))
+    .mockResolvedValueOnce(Response.json({ ...meeting, name: 'Revised example meeting' }))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockResolvedValueOnce(Response.json({
+      ...meeting, name: 'Revised example meeting', archivedAt: '2026-11-24T12:00:00.000Z',
+    }));
+  vi.stubGlobal('fetch', ((input, options) => String(input) === '/api/patients'
+    ? Promise.resolve(Response.json([]))
+    : requests(input, options)) satisfies typeof fetch);
+
+  render(<App />);
+  await user.click(screen.getByRole('button', { name: 'Meetings' }));
+  await screen.findByText('No meetings yet.');
+  await user.click(screen.getByRole('button', { name: 'Add meeting' }));
+  await user.type(screen.getByLabelText('Name'), meeting.name);
+  await user.type(screen.getByLabelText('Start time'), meeting.startTime);
+  await user.type(screen.getByLabelText('Duration (minutes)'), String(meeting.durationMinutes));
+  await user.click(screen.getByRole('button', { name: 'Save meeting' }));
+
+  await screen.findByText(meeting.name);
+  expect(JSON.parse(requests.mock.calls[1]![1]!.body as string)).toEqual({
+    name: 'Example meeting', startTime: '09:17', durationMinutes: 26,
+  });
+
+  await user.click(screen.getByRole('button', { name: 'Edit Example meeting' }));
+  await user.clear(screen.getByLabelText('Name'));
+  await user.type(screen.getByLabelText('Name'), 'Revised example meeting');
+  await user.click(screen.getByRole('button', { name: 'Save meeting' }));
+  await screen.findByText('Revised example meeting');
+  expect(screen.queryByText(meeting.name)).toBeNull();
+
+  await user.click(screen.getByRole('button', { name: 'Archive Revised example meeting' }));
+  await screen.findByText('No active meetings.');
+  expect(screen.getByText('Revised example meeting')).toBeDefined();
+  expect(screen.queryByRole('button', { name: 'Edit Revised example meeting' })).toBeNull();
+});
+
+it('saves a medication with zero required doses and blank descriptions', async () => {
+  const user = userEvent.setup();
+  const medication = {
+    name: 'Example A', strengthForm: '', doseInstructions: '', requiredCount: 0, dailyMaximum: 2,
+    allowedWindows: [], fixedTimes: [], minIntervalMinutes: null, maxIntervalMinutes: null, separations: [],
+  };
+  const requests = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json([]))
+    .mockResolvedValueOnce(Response.json({ ...medication, id: 'test', archivedAt: null }, { status: 201 }));
+  vi.stubGlobal('fetch', ((input, options) => String(input) === '/api/patients'
+    ? Promise.resolve(Response.json([]))
+    : requests(input, options)) satisfies typeof fetch);
+
+  render(<App />);
+  await user.click(screen.getByRole('button', { name: 'Drugs' }));
+  await screen.findByText('No medications yet.');
+  await user.click(screen.getByRole('button', { name: 'Add medication' }));
+  await user.type(screen.getByLabelText('Name'), medication.name);
+  await user.type(screen.getByLabelText('Required daily count'), '0');
+  await user.type(screen.getByLabelText('Daily maximum'), '2');
+  await user.click(screen.getByRole('button', { name: 'Save medication' }));
+
+  await screen.findByText('0 required daily · 2 maximum');
+  expect(JSON.parse(requests.mock.calls[1]![1]!.body as string)).toEqual(medication);
+});
+
+it('sends manually entered medication rules and keeps the form open for field errors', async () => {
+  const user = userEvent.setup();
+  const target = {
+    id: '0ca6f353-bd2b-4763-a1aa-bb632f00ebd7',
+    name: 'Example B',
+    strengthForm: 'Test form',
+    doseInstructions: 'Fictional instructions',
+    archivedAt: null,
+    requiredCount: 1,
+    dailyMaximum: 1,
+    allowedWindows: [],
+    fixedTimes: [],
+    minIntervalMinutes: null,
+    maxIntervalMinutes: null,
+    separations: [],
+  };
+  const requests = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json([target]))
+    .mockResolvedValueOnce(Response.json({
+      statusCode: 400,
+      errors: [{ field: 'requiredCount', message: 'Required count cannot exceed the daily maximum.' }],
+    }, { status: 400 }));
+  vi.stubGlobal('fetch', ((input, options) => String(input) === '/api/patients'
+    ? Promise.resolve(Response.json([]))
+    : requests(input, options)) satisfies typeof fetch);
+
+  render(<App />);
+  await user.click(screen.getByRole('button', { name: 'Drugs' }));
+  await screen.findByText('Example B');
+  await user.click(screen.getByRole('button', { name: 'Add medication' }));
+  await user.type(screen.getByLabelText('Name'), 'Example A');
+  await user.type(screen.getByLabelText('Strength and form'), 'Test form');
+  await user.type(screen.getByLabelText('Dose instructions'), 'Fictional instructions');
+  await user.type(screen.getByLabelText('Required daily count'), '2');
+  await user.type(screen.getByLabelText('Daily maximum'), '1');
+  await user.click(screen.getByRole('button', { name: 'Add window' }));
+  await user.type(screen.getByLabelText('Window start'), '08:00');
+  await user.type(screen.getByLabelText('Window end'), '10:00');
+  await user.click(screen.getByRole('button', { name: 'Add fixed time' }));
+  await user.type(screen.getByLabelText('Fixed time'), '09:00');
+  await user.click(screen.getByRole('button', { name: 'Add fixed time' }));
+  await user.click(screen.getByRole('button', { name: 'Remove fixed time 2' }));
+  await user.click(screen.getByRole('button', { name: 'Add separation' }));
+  await user.selectOptions(screen.getByLabelText('Separate from'), target.id);
+  await user.type(screen.getByLabelText('Minimum separation (minutes)'), '12');
+  await user.click(screen.getByRole('button', { name: 'Save medication' }));
+
+  expect((await screen.findByRole('alert')).textContent).toContain('requiredCount');
+  expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Example A');
+  expect(JSON.parse(requests.mock.calls[1]![1]!.body as string)).toEqual({
+    name: 'Example A',
+    strengthForm: 'Test form',
+    doseInstructions: 'Fictional instructions',
+    requiredCount: 2,
+    dailyMaximum: 1,
+    allowedWindows: [{ start: '08:00', end: '10:00' }],
+    fixedTimes: ['09:00'],
+    minIntervalMinutes: null,
+    maxIntervalMinutes: null,
+    separations: [{ medicationId: target.id, minimumMinutes: 12 }],
+  });
+});
+
+it('starts clinic settings empty and rerenders after an explicit save', async () => {
+  const user = userEvent.setup();
+  const saved = { timezone: 'UTC', medicationWindow: { start: '07:15', end: '18:30' } };
+  const requests = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json(null))
+    .mockResolvedValueOnce(Response.json(saved));
+  vi.stubGlobal('fetch', ((input, options) => String(input) === '/api/patients'
+    ? Promise.resolve(Response.json([]))
+    : requests(input, options)) satisfies typeof fetch);
+
+  render(<App />);
+  await user.click(screen.getByRole('button', { name: 'Settings' }));
+  const timezone = await screen.findByLabelText('IANA timezone');
+  const start = screen.getByLabelText('Medication window start');
+  const end = screen.getByLabelText('Medication window end');
+  for (const field of [timezone, start, end]) expect((field as HTMLInputElement).value).toBe('');
+  await user.type(timezone, 'UTC');
+  await user.type(start, '07:15');
+  await user.type(end, '18:30');
+  await user.click(screen.getByRole('button', { name: 'Save clinic settings' }));
+
+  await screen.findByText('Settings saved.');
+  expect(screen.queryByText('Set the clinic timezone and medication window to configure the clinic.')).toBeNull();
+  expect(JSON.parse(requests.mock.calls[1]![1]!.body as string)).toEqual(saved);
+});

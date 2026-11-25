@@ -1,0 +1,402 @@
+import type { Immutable } from '@hookstate/core';
+import { useState, type FormEvent } from 'react';
+import type {
+  AssignedMeeting, DayEdit, DayPlan, DayRefreshChange, DaySource, EditScope, LocalWindow, Medication, Meeting, Patient,
+  PatientMeetings, PatientRegimen, RegimenMedication,
+} from '@medspread/contracts';
+import { DrugFields, readMedication } from '../catalog/Drugs';
+import { LoadError, useResource } from '../catalog/resource';
+import { useDay, useRecordWrite } from './day-store';
+import { PatientDay } from './patient-day';
+
+export function WindowFields({ window, required }: { window: Readonly<LocalWindow> | null; required: boolean }) {
+  return (
+    <>
+      <label>Medication window start<input type="time" name="windowStart" defaultValue={window?.start} required={required} /></label>
+      <label>Medication window end<input type="time" name="windowEnd" defaultValue={window?.end} required={required} /></label>
+    </>
+  );
+}
+
+export function readWindow(data: FormData) {
+  return { start: String(data.get('windowStart')), end: String(data.get('windowEnd')) };
+}
+
+function ScopeFields() {
+  return (
+    <fieldset className="rule-group scope">
+      <legend>Apply this change</legend>
+      <label><input type="radio" name="scope" value="today" defaultChecked /> Today only</label>
+      <label><input type="radio" name="scope" value="future" /> Also use for future days</label>
+    </fieldset>
+  );
+}
+
+const sourceLabels = { day: 'Daily override', patient: 'Patient setting', clinic: 'Clinic setting' };
+
+type Editor =
+  | { kind: 'medication'; entry?: Immutable<RegimenMedication>; remove?: boolean }
+  | { kind: 'meeting'; entry?: Immutable<AssignedMeeting>; remove?: boolean }
+  | { kind: 'window' }
+  | { kind: 'refresh' };
+
+function MedicationFields({ editor, rows, assigned }: {
+  editor: Extract<Editor, { kind: 'medication' }>;
+  rows: Immutable<Medication[]>;
+  assigned: Immutable<RegimenMedication[]>;
+}) {
+  const [id, setId] = useState(editor.entry?.medicationId ?? '');
+  const initial = editor.entry;
+  const choices = rows.filter((row) => !row.archivedAt && !assigned.some((entry) => entry.medicationId === row.id));
+  const selected = initial ? { ...initial.rules, id, archivedAt: null } : choices.find((row) => row.id === id);
+  return (
+    <>
+      {initial ? <input type="hidden" name="sourceId" value={id} /> : (
+        <label>Catalog medication
+          <select name="sourceId" required value={id} onChange={(event) => setId(event.target.value)}>
+            <option value="">Choose a medication</option>
+            {choices.map((row) => <option key={row.id} value={row.id}>{[row.name, row.strengthForm].filter(Boolean).join(' · ')}</option>)}
+          </select>
+        </label>
+      )}
+      {editor.remove && <p>Remove {initial?.rules.name}?</p>}
+      {selected && !editor.remove && <DrugFields key={id} row={selected} rows={rows} />}
+    </>
+  );
+}
+
+function MeetingFields({ editor, rows, assigned }: {
+  editor: Extract<Editor, { kind: 'meeting' }>;
+  rows: Immutable<Meeting[]>;
+  assigned: Immutable<AssignedMeeting[]>;
+}) {
+  const [id, setId] = useState(editor.entry?.meetingId ?? '');
+  const initial = editor.entry;
+  const choices = rows.filter((row) => !row.archivedAt && !assigned.some((entry) => entry.meetingId === row.id));
+  const selected = initial?.rules ?? choices.find((row) => row.id === id);
+  return (
+    <>
+      {initial ? <input type="hidden" name="sourceId" value={id} /> : (
+        <label>Catalog meeting
+          <select name="sourceId" required value={id} onChange={(event) => setId(event.target.value)}>
+            <option value="">Choose a meeting</option>
+            {choices.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}
+          </select>
+        </label>
+      )}
+      {editor.remove && <p>Remove {initial?.rules.name}?</p>}
+      {selected && !editor.remove && (
+        <div className="fields" key={id}>
+          <label>Name<input name="name" defaultValue={selected.name} required /></label>
+          <label>Start time<input name="startTime" type="time" defaultValue={selected.startTime} required /></label>
+          <label>Duration (minutes)<input name="durationMinutes" type="number" min="1" defaultValue={selected.durationMinutes} required /></label>
+        </div>
+      )}
+    </>
+  );
+}
+
+function readEdit(editor: Editor, form: FormData, day: Immutable<DayPlan> | null): DayEdit {
+  const scope: EditScope = form.get('scope') === 'future' ? 'future' : 'today';
+  const sourceId = String(form.get('sourceId'));
+  const confirmPinnedCancellation = form.has('confirmPinnedCancellation');
+  switch (editor.kind) {
+    case 'medication':
+      return editor.remove
+        ? { kind: 'medication', scope, medicationId: sourceId, value: null, confirmPinnedCancellation }
+        : { kind: 'medication', scope, medicationId: sourceId, value: readMedication(form),
+          confirmPinnedCancellation };
+    case 'meeting':
+      return {
+        kind: 'meeting', scope, meetingId: sourceId,
+        value: editor.remove ? null : {
+          name: String(form.get('name')), startTime: String(form.get('startTime')), durationMinutes: Number(form.get('durationMinutes')),
+        },
+      };
+    case 'window':
+      return { kind: 'window', scope, value: readWindow(form) };
+    case 'refresh':
+      return { kind: 'refresh', baselineToken: day!.refreshReview!.token, confirmPinnedCancellation };
+  }
+}
+
+function summarizeRegimen(entry: Immutable<RegimenMedication>, medications: Immutable<RegimenMedication[]>) {
+  const { rules } = entry;
+  const names = new Map(medications.map((medication) => [medication.medicationId, medication.rules.name]));
+  const pairs = rules.separations.map((rule) => (names.get(rule.medicationId) ?? rule.medicationId)
+    + ' (' + rule.minimumMinutes + ' min)');
+  return [
+    [rules.name, rules.strengthForm].filter(Boolean).join(' · '),
+    rules.doseInstructions && 'Dose instructions ' + rules.doseInstructions,
+    rules.requiredCount + ' required daily · ' + rules.dailyMaximum + ' maximum',
+    'Allowed windows ' + (rules.allowedWindows.map(({ start, end }) => start + '–' + end).join(', ') || 'daily window'),
+    'Fixed times ' + (rules.fixedTimes.join(', ') || 'none'),
+    'Interval minimum ' + (rules.minIntervalMinutes === null ? 'none' : rules.minIntervalMinutes + ' min')
+      + ' · maximum ' + (rules.maxIntervalMinutes === null ? 'none' : rules.maxIntervalMinutes + ' min'),
+    'Pairwise separation ' + (pairs.join(', ') || 'none'),
+  ].filter(Boolean);
+}
+
+function RefreshDetails({ change, medications }: {
+  change: Immutable<DayRefreshChange>; medications: Immutable<RegimenMedication[]>;
+}) {
+  if (change.kind === 'window') {
+    return <li><strong>Medication window</strong>
+      <p>{change.before.start}–{change.before.end} → {change.after.start}–{change.after.end} · {sourceLabels[change.source]}</p>
+    </li>;
+  }
+  const title = (change.before ? change.after ? 'Update ' : 'Remove ' : 'Add ')
+    + (change.before?.rules.name ?? change.after?.rules.name);
+  const versions = [['Current', change.before], ['Inherited', change.after]] as const;
+  return <li><strong>{title}</strong>
+    <div className="fields">
+      {versions.map(([label, entry]) => <div key={label}>
+        <strong>{label}</strong>
+        {!entry && <p>Unassigned</p>}
+        {entry && ('startTime' in entry.rules
+          ? <p>{entry.rules.name} · {entry.rules.startTime} · {entry.rules.durationMinutes} min</p>
+          : 'medicationId' in entry && summarizeRegimen(entry, medications).map((line) => <p key={line}>{line}</p>))}
+      </div>)}
+    </div>
+  </li>;
+}
+
+function EditForm({ editor, day, revision, medications, meetings, reload, save, close }: {
+  editor: Editor;
+  day: Immutable<DayPlan> | null;
+  revision: string;
+  medications: Immutable<RegimenMedication[]>;
+  meetings: Immutable<AssignedMeeting[]>;
+  reload: () => void;
+  save: (edit: DayEdit, submit: ReturnType<typeof useRecordWrite>['submit']) => Promise<boolean>;
+  close: () => void;
+}) {
+  const catalogPath = editor.kind === 'medication' ? '/medications' : '/meetings';
+  const needsCatalog = (editor.kind === 'medication' && !editor.remove) || (editor.kind === 'meeting' && !editor.entry);
+  const catalog = useResource<(Medication | Meeting)[]>(catalogPath, [], needsCatalog);
+  const write = useRecordWrite(reload);
+  const [original] = useState(() => ({ revision, save, day, medications, meetings }));
+  const stale = original.revision !== revision || (write.error?.status === 409 && write.error.code !== 'pinned-cancellation');
+  const catalogRows = catalog.data.get({ noproxy: true });
+  const action = editor.kind === 'refresh' ? 'Refresh inherited settings'
+    : 'remove' in editor && editor.remove ? 'Remove ' + editor.kind : 'Save ' + editor.kind;
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (stale) return;
+    if (await original.save(readEdit(editor, new FormData(event.currentTarget), original.day), write.submit)) close();
+  }
+
+  if (needsCatalog && (catalog.loading.get() || catalog.failure.get())) {
+    return <div className="card">
+      {catalog.failure.get() ? <LoadError message={catalog.failure.get()} retry={catalog.retry} />
+        : <p role="status">Loading catalog…</p>}
+      <button type="button" onClick={close}>Cancel</button>
+    </div>;
+  }
+  return (
+    <form className="card" onSubmit={(event) => void submit(event)}>
+      <h3>{action}</h3>
+      {editor.kind === 'medication' && <MedicationFields editor={editor} rows={catalogRows.filter((row): row is Immutable<Medication> => 'requiredCount' in row)} assigned={original.medications} />}
+      {editor.kind === 'meeting' && <MeetingFields editor={editor} rows={catalogRows.filter((row): row is Immutable<Meeting> => 'startTime' in row)} assigned={original.meetings} />}
+      {editor.kind === 'window' && <div className="fields"><WindowFields window={original.day?.medicationWindow ?? null} required /></div>}
+      {editor.kind === 'refresh' && (
+        <>
+          <ul className="refresh-changes">{original.day?.refreshReview?.changes.map((change, index) => (
+            <RefreshDetails key={index} change={change} medications={original.medications} />
+          ))}</ul>
+          <p className="muted">Daily overrides and dose history will be preserved.</p>
+        </>
+      )}
+      {day && editor.kind !== 'refresh' && <ScopeFields />}
+      {write.failure && <p className="error" role="alert">{write.failure}</p>}
+      {stale && <p className="error" role="alert">Current settings have changed. Your draft is preserved here. Cancel and reopen the editor to review the latest values before reapplying your changes.</p>}
+      {write.pinned && <label className="inline-check"><input type="checkbox" name="confirmPinnedCancellation" required /> Confirm cancellation of pinned doses</label>}
+      <div className="actions">
+        <button className="primary" disabled={write.busy || stale}>{action}</button>
+        <button type="button" disabled={write.busy} onClick={close}>Cancel</button>
+      </div>
+    </form>
+  );
+}
+
+export function DaySettings({ day, revision, medications, meetings, archived, reload, save }: {
+  day: Immutable<DayPlan> | null;
+  revision: string;
+  medications: Immutable<(RegimenMedication & { source?: DaySource })[]>;
+  meetings: Immutable<(AssignedMeeting & { source?: DaySource })[]>;
+  archived: boolean;
+  reload: () => void;
+  save: Parameters<typeof EditForm>[0]['save'];
+}) {
+  const [editor, setEditor] = useState<Editor | null>(null);
+  return (
+    <>
+      {day && <section className="card">
+        <div className="page-heading">
+          <h3>Daily medication window</h3>
+          {!archived && <button type="button" onClick={() => setEditor({ kind: 'window' })}>Edit daily window</button>}
+        </div>
+        <p>{day.medicationWindow.start}–{day.medicationWindow.end} · {day.timezone}</p>
+        <p className="muted">{sourceLabels[day.windowSource]}</p>
+      </section>}
+      {day?.needsRefresh && !archived && (
+        <div className="card">
+          <p>Inherited settings have changed for this date.</p>
+          <button type="button" onClick={() => setEditor({ kind: 'refresh' })}>Review refresh</button>
+        </div>
+      )}
+      <section className="card">
+        <div className="page-heading">
+          <h3>{day ? 'Day regimen' : 'Ongoing regimen from this date'}</h3>
+          {!archived && <button type="button" onClick={() => setEditor({ kind: 'medication' })}>Add medication</button>}
+        </div>
+        {medications.length === 0 && <p className="muted">No medications assigned.</p>}
+        <ul className="catalog-list">
+          {medications.map((entry) => <li key={entry.medicationId}>
+            <div>
+              <strong>{entry.rules.name}</strong>
+              <p>{[entry.rules.strengthForm, `${entry.rules.requiredCount} required daily`, entry.rules.doseInstructions].filter(Boolean).join(' · ')}</p>
+              {entry.source && <span className="muted">{sourceLabels[entry.source]}</span>}
+            </div>
+            {!archived && <div className="actions">
+              <button type="button" aria-label={'Edit ' + entry.rules.name}
+                onClick={() => setEditor({ kind: 'medication', entry })}>Edit</button>
+              <button type="button" aria-label={'Remove ' + entry.rules.name}
+                onClick={() => setEditor({ kind: 'medication', entry, remove: true })}>Remove</button>
+            </div>}
+          </li>)}
+        </ul>
+      </section>
+      <section className="card">
+        <div className="page-heading">
+          <h3>{day ? 'Day meetings' : 'Ongoing meetings from this date'}</h3>
+          {!archived && <button type="button" onClick={() => setEditor({ kind: 'meeting' })}>Assign meeting</button>}
+        </div>
+        {meetings.length === 0 && <p className="muted">No meetings assigned.</p>}
+        <ul className="catalog-list">
+          {meetings.map((entry) => <li key={entry.meetingId}>
+            <div>
+              <strong>{entry.rules.name}</strong>
+              <p>{entry.rules.startTime} · {entry.rules.durationMinutes} min</p>
+              {entry.source && <span className="muted">{sourceLabels[entry.source]}</span>}
+            </div>
+            {!archived && <div className="actions">
+              <button type="button" aria-label={'Edit ' + entry.rules.name}
+                onClick={() => setEditor({ kind: 'meeting', entry })}>Edit</button>
+              <button type="button" aria-label={'Remove ' + entry.rules.name}
+                onClick={() => setEditor({ kind: 'meeting', entry, remove: true })}>Remove</button>
+            </div>}
+          </li>)}
+        </ul>
+      </section>
+      {!archived && editor && (
+        <EditForm key={JSON.stringify(editor)} editor={editor} day={day} revision={revision} medications={medications} meetings={meetings}
+          reload={reload} save={save} close={() => setEditor(null)} />
+      )}
+    </>
+  );
+}
+
+function OngoingSettings({ path, date, archived, onPatientChanged }: {
+  path: string; date: string; archived: boolean; onPatientChanged: () => void;
+}) {
+  const regimenPath = path + '/regimen/' + date;
+  const meetingsPath = path + '/meetings/' + date;
+  const regimen = useResource<PatientRegimen | null>(regimenPath, null);
+  const meetings = useResource<PatientMeetings | null>(meetingsPath, null);
+  const regimenValue = regimen.data.get({ noproxy: true });
+  const meetingsValue = meetings.data.get({ noproxy: true });
+  const failure = regimen.failure.get() || meetings.failure.get();
+  function reload() {
+    regimen.retry();
+    meetings.retry();
+    onPatientChanged();
+  }
+  if (!regimenValue || !meetingsValue) {
+    return failure ? <LoadError message={failure} retry={reload} /> : <p role="status">Loading ongoing settings…</p>;
+  }
+
+  return (
+    <>
+    {failure && <LoadError message={failure} retry={reload} />}
+    <DaySettings day={null} revision={regimenValue.version + ':' + meetingsValue.version + ':' + failure} medications={regimenValue.medications} meetings={meetingsValue.meetings} archived={archived}
+      reload={reload} save={async (edit, submit) => {
+        if (edit.kind === 'medication') {
+          const result = await submit<PatientRegimen>(regimenPath, 'PUT', {
+            medicationId: edit.medicationId, value: edit.value, regimenStartAt: edit.regimenStartAt, expectedVersion: regimenValue.version,
+          });
+          if (!result) return false;
+          regimen.data.set(result);
+          meetings.data.set({ ...meetingsValue, version: result.version });
+        } else if (edit.kind === 'meeting') {
+          const result = await submit<PatientMeetings>(meetingsPath, 'PUT', {
+            meetingId: edit.meetingId, value: edit.value, expectedVersion: meetingsValue.version,
+          });
+          if (!result) return false;
+          meetings.data.set(result);
+          regimen.data.set({ ...regimenValue, version: result.version });
+        }
+        reload();
+        return true;
+      }} />
+    </>
+  );
+}
+
+export function DayWorkspace({ patient, date, canCreate, onPatientChanged }: {
+  patient: Patient; date: string; canCreate: boolean; onPatientChanged: () => void;
+}) {
+  const patientPath = '/patients/' + patient.id;
+  const path = patientPath + '/days/' + date;
+  const resource = useDay(path);
+  const write = useRecordWrite(resource.retry);
+  const day = resource.data.get({ noproxy: true });
+  const failure = resource.failure.get();
+  const missing = resource.status.get() === 404;
+  const archived = Boolean(patient.archivedAt);
+
+  if (resource.loading.get() && !day) return <p role="status">Loading patient day…</p>;
+  if (failure && !missing && !day) return <LoadError message={failure} retry={resource.retry} />;
+  if (!day) {
+    return (
+      <>
+        <div className="card">
+          <p>No plan exists for this date.</p>
+          {!archived && canCreate && <button type="button" className="primary" disabled={write.busy} onClick={async () => {
+            const created = await write.submit<DayPlan>(path, 'POST', {});
+            if (created) {
+              resource.failure.set('');
+              resource.status.set(0);
+              resource.data.set(created);
+            }
+          }}>Create patient day</button>}
+          {write.failure && <p className="error" role="alert">{write.failure}</p>}
+        </div>
+        <OngoingSettings path={patientPath} date={date} archived={archived} onPatientChanged={onPatientChanged} />
+      </>
+    );
+  }
+
+  function update(updated: DayPlan) {
+    resource.data.set(updated);
+    resource.retry();
+  }
+  return <>
+    {failure && <LoadError message={failure} retry={resource.retry} />}
+    <PatientDay day={day} archived={archived} loading={resource.loading.get() || Boolean(failure)} refresh={resource.retry} update={update}
+      settings={<DaySettings day={day} revision={day.version + ':' + day.patientVersion + ':' + (day.refreshReview?.token ?? '')}
+        medications={day.medications} meetings={day.meetings} archived={archived}
+        reload={() => { resource.retry(); onPatientChanged(); }}
+        save={async (edit, submit) => {
+          const ongoing = 'scope' in edit && edit.scope === 'future';
+          const updated = await submit<DayPlan>(path, 'PUT', {
+            ...edit, expectedVersion: day.version, expectedPatientVersion: ongoing ? day.patientVersion : undefined,
+          });
+          if (!updated) return false;
+          update(updated);
+          if (ongoing) onPatientChanged();
+          return true;
+        }} />} />
+  </>;
+}

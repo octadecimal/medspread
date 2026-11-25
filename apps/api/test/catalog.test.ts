@@ -1,0 +1,222 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { MedicationInput } from '@medspread/contracts';
+import request from 'supertest';
+import { DataSource } from 'typeorm';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createApp } from '../src/main';
+
+const settings = {
+  timezone: 'America/Los_Angeles',
+  medicationWindow: { start: '08:00', end: '19:00' },
+};
+const medication: MedicationInput = {
+  name: 'Example A',
+  strengthForm: 'Test form',
+  doseInstructions: 'Fictional instructions',
+  requiredCount: 2,
+  dailyMaximum: 3,
+  allowedWindows: [{ start: '08:00', end: '10:00' }, { start: '15:00', end: '19:00' }],
+  fixedTimes: ['08:00', '19:00'],
+  minIntervalMinutes: 30,
+  maxIntervalMinutes: 720,
+  separations: [],
+};
+const meeting = { name: 'Example meeting', startTime: '09:17', durationMinutes: 26 };
+
+describe('catalog and clinic configuration', () => {
+  let folder: string;
+  let database: string;
+  let app: Awaited<ReturnType<typeof createApp>> | undefined;
+
+  async function open() {
+    app = await createApp(database);
+    await app.init();
+    return request(app.getHttpServer());
+  }
+
+  beforeEach(async () => {
+    folder = await mkdtemp(join(tmpdir(), 'medspread-'));
+    database = join(folder, 'catalog.sqlite');
+  });
+
+  afterEach(async () => {
+    await app?.close();
+    app = undefined;
+    await rm(folder, { recursive: true, force: true });
+  });
+
+  it('boots with unconfigured settings and empty catalogs', async () => {
+    const api = await open();
+    await api.get('/api/health').expect(200, { status: 'ok' });
+    await api.get('/api/clinic-settings').expect(200, 'null');
+    await api.get('/api/medications').expect(200, []);
+    await api.get('/api/meetings').expect(200, []);
+  });
+
+  it('creates, reads and updates catalog records and clinic settings across reopening', async () => {
+    let api = await open();
+    const created = await api.post('/api/medications').send(medication).expect(201);
+    const addedMeeting = await api.post('/api/meetings').send(meeting).expect(201);
+    const newMedication = { ...medication, name: 'Example A revised', fixedTimes: [], allowedWindows: [] };
+    const newMeeting = { ...meeting, durationMinutes: 15 };
+    const newSettings = { ...settings, timezone: 'Etc/UTC', medicationWindow: { start: '07:13', end: '16:54' } };
+    const medicationPath = '/api/medications/' + created.body.id;
+    const meetingPath = '/api/meetings/' + addedMeeting.body.id;
+
+    expect(created.body).toEqual({ ...medication, id: expect.any(String), archivedAt: null });
+    await api.get(medicationPath).expect(200, created.body);
+    await api.get(meetingPath).expect(200, addedMeeting.body);
+    await api.put('/api/clinic-settings').send(settings).expect(200, settings);
+    await api.put('/api/clinic-settings').send(newSettings).expect(200, newSettings);
+    const savedMedication = await api.put(medicationPath).send(newMedication).expect(200);
+    const savedMeeting = await api.put(meetingPath).send(newMeeting).expect(200);
+    expect(savedMedication.body).toEqual({ ...newMedication, id: created.body.id, archivedAt: null });
+    expect(savedMeeting.body).toEqual({ ...newMeeting, id: addedMeeting.body.id, archivedAt: null });
+
+    await app?.close();
+    app = undefined;
+    api = await open();
+    await api.get('/api/clinic-settings').expect(200, newSettings);
+    await api.get('/api/medications').expect(200, [savedMedication.body]);
+    await api.get('/api/meetings').expect(200, [savedMeeting.body]);
+    expect(await app!.get(DataSource).query('PRAGMA foreign_keys')).toEqual([{ foreign_keys: 1 }]);
+  });
+
+  it('saves blank and omitted medication descriptions as empty strings across reopening', async () => {
+    let api = await open();
+    const created = await api.post('/api/medications').send({ ...medication, strengthForm: '', doseInstructions: '  ' }).expect(201);
+    const path = '/api/medications/' + created.body.id;
+    const descriptions = { strengthForm: '', doseInstructions: '' };
+    expect(created.body).toMatchObject(descriptions);
+    await api.get(path).expect(200, created.body);
+    await api.put(path).send(medication).expect(200);
+    const updated = await api.put(path).send({ ...medication, strengthForm: undefined, doseInstructions: undefined }).expect(200);
+    expect(updated.body).toEqual(created.body);
+
+    await app?.close();
+    app = undefined;
+    api = await open();
+    await api.get(path).expect(200, updated.body);
+  });
+
+  it('creates and reads a medication with zero required daily doses', async () => {
+    const api = await open();
+    const input = { ...medication, requiredCount: 0, fixedTimes: [] };
+    const saved = (await api.post('/api/medications').send(input).expect(201)).body;
+    expect(saved).toMatchObject(input);
+    await api.get('/api/medications/' + saved.id).expect(200, saved);
+    await api.post('/api/medications').send({ ...input, fixedTimes: ['08:00'] }).expect(400)
+      .expect(({ body }) => expect(body.errors).toContainEqual({ field: 'fixedTimes', message: expect.any(String) }));
+  });
+
+  it('archives meetings and keeps separation references readable after archiving and reopening', async () => {
+    let api = await open();
+    const target = (await api.post('/api/medications').send({ ...medication, name: 'Example B' }).expect(201)).body;
+    const separations = [{ medicationId: target.id, minimumMinutes: 45 }];
+    const source = (await api.post('/api/medications').send({ ...medication, separations }).expect(201)).body;
+    const addedMeeting = (await api.post('/api/meetings').send(meeting).expect(201)).body;
+
+    await api.delete('/api/medications/' + target.id).expect(204);
+    await api.delete('/api/meetings/' + addedMeeting.id).expect(204);
+    const archivedTarget = (await api.get('/api/medications/' + target.id).expect(200)).body;
+    expect(archivedTarget.archivedAt).toEqual(expect.any(String));
+    await api.delete('/api/medications/' + target.id).expect(204);
+    await api.get('/api/medications/' + target.id).expect(200, archivedTarget);
+    await api.put('/api/meetings/' + addedMeeting.id).send(meeting).expect(409);
+    await api.put('/api/medications/' + target.id).send(medication).expect(409);
+    const revisedSource = (await api.put('/api/medications/' + source.id)
+      .send({ ...medication, name: 'Example A revised', separations }).expect(200)).body;
+    expect(revisedSource.separations).toEqual(separations);
+    await api.post('/api/medications').send({ ...medication, separations }).expect(400);
+
+    await app?.close();
+    app = undefined;
+    api = await open();
+    await api.get('/api/medications/' + target.id).expect(200, archivedTarget);
+    await api.get('/api/medications/' + source.id).expect(200, revisedSource);
+    expect((await api.get('/api/meetings/' + addedMeeting.id).expect(200)).body.archivedAt).toEqual(expect.any(String));
+  });
+
+  it('rejects malformed rules, unknown fields and contradictory scalar bounds', async () => {
+    const api = await open();
+    const badInputs: [object, string][] = [
+      [{ surprise: true }, 'surprise'],
+      [{ strengthForm: 10 }, 'strengthForm'],
+      [{ doseInstructions: null }, 'doseInstructions'],
+      [{ allowedWindows: [{ start: '08:00', end: '10:00', extra: true }] }, 'allowedWindows.0.extra'],
+      [{ requiredCount: -1 }, 'requiredCount'],
+      [{ requiredCount: 0.5 }, 'requiredCount'],
+      [{ requiredCount: null }, 'requiredCount'],
+      [{ requiredCount: 4 }, 'requiredCount'],
+      [{ dailyMaximum: 1.5 }, 'dailyMaximum'],
+      [{ dailyMaximum: '4' }, 'dailyMaximum'],
+      [{ minIntervalMinutes: -1 }, 'minIntervalMinutes'],
+      [{ minIntervalMinutes: 800 }, 'minIntervalMinutes'],
+      [{ fixedTimes: ['08:15'] }, 'fixedTimes.0'],
+      [{ fixedTimes: ['24:00'] }, 'fixedTimes.0'],
+      [{ fixedTimes: ['08:00', '08:00'] }, 'fixedTimes.1'],
+      [{ fixedTimes: ['08:00', '09:00', '10:00'] }, 'fixedTimes'],
+      [{ fixedTimes: ['12:00'] }, 'fixedTimes.0'],
+      [{ allowedWindows: [{ start: '11:00', end: '09:00' }] }, 'allowedWindows.0.end'],
+    ];
+    for (const [patch, field] of badInputs) {
+      const result = await api.post('/api/medications').send({ ...medication, ...patch }).expect(400);
+      expect(result.body.errors).toContainEqual({ field, message: expect.any(String) });
+    }
+    const nonFinite = await api.post('/api/medications').set('Content-Type', 'application/json')
+      .send(JSON.stringify(medication).replace('"dailyMaximum":3', '"dailyMaximum":1e999')).expect(400);
+    expect(nonFinite.body.errors).toContainEqual({ field: 'dailyMaximum', message: expect.any(String) });
+    await api.get('/api/medications').expect(200, []);
+
+    // Catalog validation checks individual rules. Schedule feasibility is evaluated later.
+    await api.post('/api/medications').send({ ...medication, maxIntervalMinutes: 30 }).expect(201);
+  });
+
+  it('validates both sides of separations and preserves existing data after a rejected update', async () => {
+    const api = await open();
+    const source = (await api.post('/api/medications').send(medication).expect(201)).body;
+    const path = '/api/medications/' + source.id;
+    const unknownId = '0ca6f353-bd2b-4763-a1aa-bb632f00ebd7';
+    for (const medicationId of [source.id, unknownId, 'wrong shape']) {
+      const result = await api.put(path).send({
+        ...medication, separations: [{ medicationId, minimumMinutes: 5 }],
+      }).expect(400);
+      expect(result.body.errors).toContainEqual({ field: 'separations.0.medicationId', message: expect.any(String) });
+    }
+
+    const target = (await api.post('/api/medications').send({ ...medication, name: 'Example B' }).expect(201)).body;
+    const pair = { medicationId: target.id, minimumMinutes: 12 };
+    const duplicate = await api.put(path).send({ ...medication, separations: [pair, pair] }).expect(400);
+    expect(duplicate.body.errors).toContainEqual({ field: 'separations.1.medicationId', message: expect.any(String) });
+    await api.get(path).expect(200, source);
+
+    await api.put('/api/medications/' + target.id).send({
+      ...medication, separations: [{ medicationId: source.id, minimumMinutes: 25 }],
+    }).expect(200);
+    const saved = await api.put(path).send({ ...medication, separations: [pair] }).expect(200);
+    expect(saved.body.separations).toEqual([pair]);
+    await expect(app!.get(DataSource).query('DELETE FROM medication WHERE id = ?', [target.id]))
+      .rejects.toThrow(/FOREIGN KEY constraint failed/i);
+  });
+
+  it('rejects malformed settings and meetings with field errors', async () => {
+    const api = await open();
+    for (const timezone of ['', 'Imaginary/City', '+05:00', 'PST']) {
+      const result = await api.put('/api/clinic-settings').send({ ...settings, timezone }).expect(400);
+      expect(result.body.errors).toContainEqual({ field: 'timezone', message: expect.any(String) });
+    }
+    const reversed = await api.put('/api/clinic-settings')
+      .send({ ...settings, medicationWindow: { start: '10:00', end: '09:00' } }).expect(400);
+    expect(reversed.body.errors).toContainEqual({ field: 'medicationWindow.end', message: expect.any(String) });
+    const invalidMeeting = await api.post('/api/meetings').send({
+      name: ' ', startTime: '9:00', durationMinutes: 0, unknown: true,
+    }).expect(400);
+    expect(invalidMeeting.body.errors.map((error: { field: string }) => error.field))
+      .toEqual(expect.arrayContaining(['name', 'startTime', 'durationMinutes', 'unknown']));
+    await api.get('/api/clinic-settings').expect(200, 'null');
+    await api.get('/api/meetings').expect(200, []);
+    await api.get('/api/meetings/0ca6f353-bd2b-4763-a1aa-bb632f00ebd7').expect(404);
+  });
+});

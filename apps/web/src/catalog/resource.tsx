@@ -1,0 +1,54 @@
+import { hookstate, useHookstate } from '@hookstate/core';
+import { useEffect, useState } from 'react';
+import { ApiError, apiRequest } from '../api';
+
+export function useResource<T>(path: string, initial: T, enabled = true) {
+  const [store] = useState(() => hookstate({ data: initial, loading: true, failure: '', status: 0, attempt: 0 }));
+  const resource = useHookstate(store);
+  const attempt = resource.nested('attempt').get();
+
+  useEffect(() => {
+    if (!enabled) return;
+    const controller = new AbortController();
+    store.merge({ loading: true, failure: '', status: 0 });
+    void apiRequest<T>(path, { signal: controller.signal }).then(
+      (data) => {
+        if (!controller.signal.aborted) {
+          store.merge({ data, loading: false });
+        }
+      },
+      (error: unknown) => {
+        if (!controller.signal.aborted) {
+          store.merge({ failure: errorMessage(error), status: error instanceof ApiError ? error.status : 0, loading: false });
+        }
+      },
+    );
+    return () => controller.abort();
+  }, [attempt, enabled, path, store]);
+
+  return {
+    data: resource.nested('data'),
+    loading: resource.nested('loading'),
+    failure: resource.nested('failure'),
+    status: resource.nested('status'),
+    retry: () => store.nested('attempt').set((value) => value + 1),
+  };
+}
+
+export function errorMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    return error.fields.length
+      ? error.fields.map(({ field, message }) => `${field} — ${message}`).join('\n')
+      : error.message;
+  }
+  return 'Could not reach the app. Try again.';
+}
+
+export function LoadError({ message, retry }: { message: string; retry: () => void }) {
+  return (
+    <div className="card">
+      <p className="error" role="alert">{message}</p>
+      <button type="button" onClick={retry}>Retry</button>
+    </div>
+  );
+}

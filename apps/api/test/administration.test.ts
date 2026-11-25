@@ -1,0 +1,435 @@
+import { randomUUID } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { DayPlan, MedicationInput, ScheduleProposal } from '@medspread/contracts';
+import request from 'supertest';
+import { DataSource } from 'typeorm';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { createApp } from '../src/main';
+
+// Give file-backed ledger workflows room for SQLite writes, HTTP requests and worker startup on hosted Windows.
+vi.setConfig({ testTimeout: 15_000 });
+
+const date = '2099-01-02';
+const next = '2099-01-03';
+const drug: MedicationInput = {
+  name: 'Fictional A', strengthForm: 'Example form', doseInstructions: 'Example directions',
+  requiredCount: 2, dailyMaximum: 2, allowedWindows: [], fixedTimes: [],
+  minIntervalMinutes: null, maxIntervalMinutes: null, separations: [],
+};
+const key = () => ({ idempotencyKey: randomUUID() });
+const write = (day: DayPlan) => ({ ...key(), expectedVersion: day.version });
+const events = (id: string) => '/api/doses/' + id + '/events';
+const corrections = (id: string) => '/api/events/' + id + '/corrections';
+const schedule = (day: DayPlan) => '/api/days/' + day.id;
+let app: Awaited<ReturnType<typeof createApp>>;
+let api: ReturnType<typeof request>;
+let directory: string;
+let database: string;
+
+async function open() {
+  app = await createApp(database);
+  await app.init();
+  api = request(app.getHttpServer());
+}
+
+beforeEach(async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(date + 'T07:00:00Z'));
+  directory = await mkdtemp(join(tmpdir(), 'medspread-ledger-'));
+  database = join(directory, 'test.sqlite');
+  await open();
+});
+
+afterEach(async () => {
+  vi.useRealTimers();
+  await app.close();
+  await rm(directory, { recursive: true, force: true });
+});
+
+async function setup(rules = drug, window = { start: '08:00', end: '10:00' }, timezone = 'UTC', regimenStartAt = date + 'T08:00:00Z') {
+  await api.put('/api/clinic-settings').send({ timezone, medicationWindow: window }).expect(200);
+  const patient = (await api.post('/api/patients').send({ ...key(), name: 'Fictional patient', medicationWindow: null }).expect(201)).body;
+  const path = '/api/patients/' + patient.id;
+  const medication = (await api.post('/api/medications').send(rules).expect(201)).body;
+  await api.put(path + '/regimen/' + date).send({
+    ...key(), expectedVersion: 1, medicationId: medication.id, regimenStartAt,
+  }).expect(200);
+  return { path, medication, day: await createDay(path, date) };
+}
+
+async function createDay(path: string, localDate: string): Promise<DayPlan> {
+  return (await api.post(path + '/days/' + localDate).send(key()).expect(201)).body;
+}
+
+async function current(day: DayPlan): Promise<DayPlan> {
+  return (await api.get(schedule(day)).expect(200)).body;
+}
+
+async function preview(day: DayPlan): Promise<ScheduleProposal> {
+  return (await api.post(schedule(day) + '/schedule-preview').send(write(day)).expect(201)).body;
+}
+
+async function apply(day: DayPlan): Promise<DayPlan> {
+  const proposal = await preview(day);
+  return (await api.post(schedule(day) + '/schedule-apply').send({ ...write(day), proposalId: proposal.id }).expect(200)).body;
+}
+
+const staff = { staffDisplayName: '  Fictional recorder  ' };
+const reason = { reason: 'Fictional explanation' };
+const given = (day: DayPlan, occurredAt: string) => {
+  vi.setSystemTime(new Date(Math.max(Date.now(), Date.parse(occurredAt))));
+  return { ...write(day), ...staff, status: 'given', occurredAt };
+};
+const outcome = (day: DayPlan, status: string) => ({ ...write(day), ...staff, ...reason, status });
+const context = (...days: DayPlan[]) => ({ expectedReceivingDays: days.map(({ date, version }) => ({ date, version })) });
+
+it('records and corrects outcomes without staff names or reasons, even when a discrepancy is stored', async () => {
+  const { day: draft } = await setup(drug, undefined, 'UTC', date + 'T12:00:00Z');
+  const day = await apply(draft);
+  const path = events(day.obligations[0]!.id);
+  const recorded = (await api.post(path).send({ ...write(day), status: 'given', occurredAt: date + 'T06:45:00Z' }).expect(201)).body;
+  expect(recorded.event).toMatchObject({ status: 'given', staffDisplayName: '', reason: null,
+    discrepancies: expect.arrayContaining([expect.objectContaining({ ruleId: 'clinic-window' })]),
+  });
+  const corrected = (await api.post(corrections(recorded.event.id)).send({ ...write(await current(day)), status: 'missed' }).expect(201)).body;
+  expect(corrected.event).toMatchObject({ status: 'missed', staffDisplayName: '', reason: null, supersedesEventId: recorded.event.id });
+  await api.get(path).expect(200).expect(({ body }) => expect(body.events).toEqual([recorded.event, corrected.event]));
+  const second = day.obligations[1]!;
+  vi.setSystemTime(new Date(second.currentPlannedAt!));
+  await api.post(events(second.id)).send({ ...write(await current(day)), status: 'given', occurredAt: second.currentPlannedAt })
+    .expect(201).expect(({ body }) => expect(body.event.discrepancies).toEqual([]));
+});
+
+it('rejects future actual times on both records and corrections without changing history', async () => {
+  const { day } = await setup();
+  const path = events(day.obligations[0]!.id);
+  const valid = given(day, date + 'T08:00:00Z');
+  const future = { ...valid, occurredAt: date + 'T08:00:00.001Z', ...reason };
+  await api.post(path).send(future).expect(400);
+  await api.get(path).expect(200).expect(({ body }) => expect(body.events).toEqual([]));
+  const recorded = (await api.post(path).send(valid).expect(201)).body;
+  await api.post(corrections(recorded.event.id)).send({ ...future, ...write(await current(day)) }).expect(400);
+  await api.get(path).expect(200).expect(({ body }) => expect(body.events).toEqual([recorded.event]));
+});
+
+it('reconciles a retrospective cancelled outcome without reopening excess obligations', async () => {
+  const { day, path, medication } = await setup();
+  let reduced: DayPlan = (await api.put(path + '/days/' + date).send({
+    ...write(day), kind: 'medication', medicationId: medication.id, value: { ...drug, requiredCount: 1 },
+  }).expect(200)).body;
+  const cancelled = reduced.obligations.find(({ status }) => status === 'cancelled')!;
+  const pending = reduced.obligations.find(({ status }) => status === 'pending')!;
+  reduced = (await api.put(schedule(reduced) + '/doses/' + pending.id + '/pin').send({
+    ...write(reduced), pinnedAt: date + 'T09:00:00Z',
+  }).expect(200)).body;
+  const retrospective = {
+    ...given(reduced, date + 'T08:00:00Z'), ...reason, acknowledgeCancellation: true,
+  };
+  await api.post(events(cancelled.id)).send(retrospective).expect(409)
+    .expect(({ body }) => expect(body.code).toBe('pinned-cancellation'));
+  await api.get(events(cancelled.id)).expect(200).expect(({ body }) => expect(body.events).toEqual([]));
+  const recorded = (await api.post(events(cancelled.id)).send({
+    ...retrospective, ...key(), confirmPinnedCancellation: true,
+  }).expect(201)).body;
+  expect((await current(day)).obligations.map(({ status }) => status).sort()).toEqual(['cancelled', 'given']);
+  expect((await preview(await current(day))).result.status).toBe('optimal');
+  await api.post(corrections(recorded.event.id)).send(outcome(await current(day), 'pending')).expect(201);
+  expect((await current(day)).obligations.map(({ status }) => status).sort()).toEqual(['cancelled', 'pending']);
+  await api.get(events(cancelled.id)).expect(200).expect(({ body }) => expect(body.events).toHaveLength(2));
+});
+
+it('records a delayed dose then an exact given, returns original retries and keeps history on reopen', async () => {
+  const { day } = await setup();
+  const approved = await apply(day);
+  const dose = approved.obligations.find(({ currentPlannedAt }) => currentPlannedAt === date + 'T08:00:00.000Z')!;
+  const path = events(dose.id);
+  const delayedRequest = outcome(approved, 'delayed');
+  const delayed = (await api.post(path).send(delayedRequest).expect(201)).body;
+  expect(delayed.event).toMatchObject({ status: 'delayed', staffDisplayName: 'Fictional recorder', occurredAt: null });
+  expect((await current(day)).scheduleStatus).toBe('needs-review');
+
+  const input = { ...given(await current(day), date + 'T08:07:13.047+00:00'), ...reason };
+  const before = Date.now();
+  const recorded = (await api.post(path).send(input).expect(201)).body;
+  expect(Date.parse(recorded.event.recordedAt)).toBeGreaterThanOrEqual(before);
+  expect(recorded.event).toMatchObject({ kind: 'recorded', occurredAt: date + 'T08:07:13.047Z',
+    plannedAt: dose.currentPlannedAt, supersedesEventId: delayed.event.id });
+  expect(recorded.event.discrepancies).toContainEqual(expect.objectContaining({ ruleId: 'planned-time' }));
+  await api.post(path).send(delayedRequest).expect(201, delayed);
+  await api.post(path).send({ ...input, reason: 'Different reason' }).expect(409);
+  await api.post(path).send(outcome(await current(day), 'missed')).expect(409);
+  const regenerated = await apply(await current(day));
+  expect(regenerated.scheduleStatus).toBe('approved');
+  expect(regenerated.obligations.find(({ id }) => id === dose.id)).toMatchObject({
+    status: 'given', originalScheduledAt: dose.originalScheduledAt, currentPlannedAt: dose.currentPlannedAt,
+  });
+  await app.close();
+  await open();
+  await api.get(path).expect(200).expect(({ body }) => {
+    expect(body).toMatchObject({ ownerDay: { id: day.id, version: regenerated.version },
+      obligation: { id: dose.id, status: 'given' }, effectiveEventId: recorded.event.id,
+      events: [delayed.event, recorded.event] });
+  });
+  const missed = (await api.post(corrections(recorded.event.id)).send(outcome(regenerated, 'missed')).expect(201)).body;
+  const restored = (await api.post(corrections(missed.event.id)).send({
+    ...given(await current(day), recorded.event.occurredAt), ...reason,
+  }).expect(201)).body;
+  expect(restored.event).toMatchObject({ supersedesEventId: missed.event.id, occurredAt: recorded.event.occurredAt });
+  await api.get(path).expect(200).expect(({ body }) => {
+    expect(body.effectiveEventId).toBe(restored.event.id);
+    expect(body.events).toEqual([delayed.event, recorded.event, missed.event, restored.event]);
+  });
+});
+
+it('serializes concurrent writes and only corrects the current event, including to pending', async () => {
+  const { day, path, medication } = await setup();
+  const [first, second] = day.obligations;
+  const firstPath = events(first!.id);
+  const input = outcome(day, 'missed');
+  const [recorded, duplicate, competing] = await Promise.all([
+    api.post(firstPath).send(input),
+    api.post(firstPath).send(input),
+    api.post(events(second!.id)).send(outcome(day, 'refused')),
+  ]);
+  // Either competing request can win the connection queue.
+  expect([recorded.status, duplicate.status, competing.status].sort()).toEqual(
+    competing.status === 201 ? [201, 409, 409] : [201, 201, 409],
+  );
+  if (competing.status === 201) expect(competing.body.event.status).toBe('refused');
+  else expect(recorded.body).toEqual(duplicate.body);
+  const missed = competing.status === 201
+    ? (await api.post(firstPath).send(outcome(await current(day), 'missed')).expect(201)).body
+    : recorded.body;
+  if (competing.status !== 201) await api.post(events(second!.id)).send(outcome(await current(day), 'refused')).expect(201);
+  const resolved = await current(day);
+  expect(resolved.obligations.map(({ status }) => status)).toEqual(['missed', 'refused']);
+  expect((await preview(resolved)).result.assignments).toEqual([]);
+
+  const reduce = { kind: 'medication', value: { ...drug, requiredCount: 1 }, medicationId: medication.id };
+  await api.put(path + '/days/' + date).send({ ...write(resolved), ...reduce }).expect(409);
+  const correctionInput = { ...write(resolved), status: 'pending' };
+  const corrected = (await api.post(corrections(missed.event.id)).send(correctionInput).expect(201)).body;
+  expect(corrected.event).toMatchObject({ status: 'pending', kind: 'correction', supersedesEventId: missed.event.id });
+  await api.post(corrections(missed.event.id)).send(correctionInput).expect(201, corrected);
+  const reopened = await current(day);
+  await api.post(corrections(missed.event.id)).send(outcome(reopened, 'delayed')).expect(409)
+    .expect(({ body }) => expect(body.code).toBe('event-superseded'));
+  await api.put(path + '/days/' + date).send({ ...write(reopened), ...reduce }).expect(200)
+    .expect(({ body }) => expect(body.obligations.map(({ status }: { status: string }) => status)).toEqual(['cancelled', 'refused']));
+  await api.get(firstPath).expect(200).expect(({ body }) => expect(body.events).toEqual([missed.event, corrected.event]));
+});
+
+it('keeps cross-date actuals in history without changing the receiving day plan', async () => {
+  const { day, path, medication } = await setup({ ...drug, requiredCount: 1, dailyMaximum: 3 }, undefined, 'America/Los_Angeles');
+  const owner = await apply(day);
+  const tomorrow = await createDay(path, next);
+  const receiving: DayPlan = (await api.put(path + '/days/' + next).send({ ...write(tomorrow),
+    kind: 'medication', medicationId: medication.id, value: { ...drug, requiredCount: 1, dailyMaximum: 1 } }).expect(200)).body;
+  const approved = await apply(receiving);
+  const stale = await preview(approved);
+  const dosePath = events(owner.obligations[0]!.id);
+  const actual = next + 'T16:03:02.123Z';
+  const data = { ...given(await current(owner), actual), ...reason };
+  await api.post(dosePath).send({ ...data, ...context(receiving) }).expect(409)
+    .expect(({ body }) => expect(body.receivingDays).toContainEqual(expect.objectContaining({ date: next, version: approved.version })));
+  const first = (await api.post(dosePath).send({ ...data, ...context(approved) }).expect(201)).body;
+  expect(first.event).toMatchObject({ occurredAt: actual, receivingDate: next });
+  expect(first.event.discrepancies.map(({ ruleId }: { ruleId: string }) => ruleId)).not.toContain('daily-maximum');
+  const receivingAfter = await current(approved);
+  expect(receivingAfter).toMatchObject({ version: approved.version, scheduleStatus: 'approved', obligations: approved.obligations });
+  expect(receivingAfter.receivedAdministrations).toMatchObject([{ eventId: first.event.id, occurredAt: actual, ownerDayId: owner.id }]);
+  const regenerated: DayPlan = (await api.post(schedule(approved) + '/schedule-apply')
+    .send({ ...write(receivingAfter), proposalId: stale.id }).expect(200)).body;
+  expect(regenerated.obligations).toEqual(approved.obligations);
+  expect((await preview(await current(owner))).result.assignments).toEqual([]);
+
+  const corrected = (await api.post(corrections(first.event.id)).send({
+    ...outcome(await current(owner), 'refused'), ...context(regenerated),
+  }).expect(201)).body;
+  expect(corrected.event.occurredAt).toBeNull();
+  expect((await current(regenerated)).receivedAdministrations).toEqual([]);
+
+});
+
+it('uses exact elapsed time for remaining placements and drops the corrected planned anchor', async () => {
+  const { day } = await setup({ ...drug, minIntervalMinutes: 60 }, { start: '08:00', end: '10:00' });
+  const approved = await apply(day);
+  const first = approved.obligations.find(({ currentPlannedAt }) => currentPlannedAt === date + 'T08:00:00.000Z')!;
+  const recorded = (await api.post(events(first.id)).send({
+    ...given(approved, date + 'T08:30:00.001Z'), ...reason,
+  }).expect(201)).body;
+  const remaining = (await preview(await current(approved))).result;
+  expect(remaining.assignments).toEqual([expect.objectContaining({ scheduledAt: date + 'T10:00:00.000Z' })]);
+  await api.post(corrections(recorded.event.id)).send(outcome(await current(approved), 'refused')).expect(201);
+  const regenerated = await apply(await current(approved));
+  expect(regenerated.obligations.find(({ id }) => id === first.id)).toMatchObject({
+    status: 'refused', originalScheduledAt: date + 'T08:00:00.000Z', currentPlannedAt: date + 'T08:00:00.000Z',
+  });
+});
+
+
+it('stores structured discrepancies for exact window, meeting, pin, fixed and spacing violations', async () => {
+  const { day, path } = await setup({
+    ...drug, requiredCount: 3, dailyMaximum: 3, fixedTimes: ['08:00'], minIntervalMinutes: 20,
+    maxIntervalMinutes: 80, allowedWindows: [{ start: '08:00', end: '10:00' }],
+  }, { start: '08:00', end: '11:00' });
+  const first = day.obligations[0]!;
+  const other = (await api.post('/api/medications').send({
+    ...drug, name: 'Fictional B', requiredCount: 1, dailyMaximum: 1,
+    separations: [{ medicationId: first.medication.medicationId, minimumMinutes: 20 }],
+  }).expect(201)).body;
+  let revision: DayPlan = (await api.put(path + '/days/' + date).send({
+    ...write(day), kind: 'medication', medicationId: other.id,
+  }).expect(200)).body;
+  revision = (await api.put(schedule(day) + '/doses/' + first.id + '/pin').send({
+    ...write(revision), pinnedAt: date + 'T08:00:00Z',
+  }).expect(200)).body;
+  const meeting = (await api.post('/api/meetings').send({ name: 'Fictional meeting', startTime: '11:00', durationMinutes: 20 }).expect(201)).body;
+  revision = (await api.put(path + '/days/' + date).send({
+    ...write(revision), kind: 'meeting', meetingId: meeting.id,
+  }).expect(200)).body;
+  const afterSecond = (await api.post(events(day.obligations[1]!.id)).send({
+    ...given(revision, date + 'T09:00:00Z'), ...reason,
+  }).expect(201)).body;
+  const afterThird = (await api.post(events(day.obligations[2]!.id)).send({
+    ...given(await current(day), date + 'T11:01:00Z'), ...reason,
+  }).expect(201)).body;
+  const alternate = revision.obligations.find(({ medication }) => medication.medicationId === other.id)!;
+  await api.post(events(alternate.id)).send({ ...given(await current(day), date + 'T11:02:00Z'), ...reason }).expect(201);
+  const latest = await current(day);
+  const input = given(latest, date + 'T11:00:00.001Z');
+  const dosePath = events(first.id);
+  await api.post(dosePath).send({ ...input, occurredAt: date + 'T11:00:00.0001Z' }).expect(400);
+  await api.post(dosePath).send({ ...input, occurredAt: date + 'T11:00Z' }).expect(400);
+  await api.post(dosePath).send({ ...input, recordedAt: date + 'T11:00:00Z' }).expect(400);
+  expect((await current(day)).version).toBe(latest.version);
+  await api.get(dosePath).expect(200).expect(({ body }) => expect(body.events).toEqual([]));
+  const recorded = (await api.post(dosePath).send(input).expect(201)).body;
+  expect(recorded.event.discrepancies.map(({ ruleId }: { ruleId: string }) => ruleId).sort()).toEqual([
+    'clinic-window', 'fixed-time', 'maximum-interval', 'medication-window', 'meeting', 'minimum-interval', 'pair-separation', 'pinned-time',
+  ]);
+  expect(recorded.event.reason).toBeNull();
+  expect(afterSecond.event.occurredAt).toBe(date + 'T09:00:00.000Z');
+  expect(afterThird.event.occurredAt).toBe(date + 'T11:01:00.000Z');
+});
+
+it('requires acknowledgement before recording a cancelled obligation', async () => {
+  const { day, path, medication } = await setup();
+  const [first, second] = day.obligations;
+  const delayed = (await api.post(events(first!.id)).send(outcome(day, 'delayed')).expect(201)).body;
+  const cancelled: DayPlan = (await api.put(path + '/days/' + date).send({
+    ...write(await current(day)), kind: 'medication', medicationId: medication.id, value: null,
+  }).expect(200)).body;
+  expect(cancelled.obligations.map(({ status }) => status)).toEqual(['cancelled', 'cancelled']);
+  await api.post(events(first!.id)).send({ ...given(cancelled, date + 'T08:00:00Z'), ...reason }).expect(409);
+  await api.post(corrections(delayed.event.id)).send({ ...given(cancelled, date + 'T08:00:00Z'), ...reason }).expect(409);
+  const corrected = (await api.post(corrections(delayed.event.id)).send({
+    ...given(cancelled, date + 'T08:00:00Z'), ...reason, acknowledgeCancellation: true,
+  }).expect(201)).body;
+  expect(corrected.event).toMatchObject({ status: 'given', kind: 'correction', supersedesEventId: delayed.event.id });
+  await api.post(events(second!.id)).send({ ...outcome(await current(day), 'delayed'), acknowledgeCancellation: true }).expect(409);
+  const secondGiven = (await api.post(events(second!.id)).send({
+    ...given(await current(day), date + 'T09:00:00Z'), acknowledgeCancellation: true,
+  }).expect(201)).body;
+  expect(secondGiven.event.reason).toBeNull();
+  await api.post(corrections(secondGiven.event.id)).send(outcome(await current(day), 'pending')).expect(201);
+  expect((await current(day)).obligations.map(({ status }) => status)).toEqual(['given', 'cancelled']);
+  await api.get(events(second!.id)).expect(200).expect(({ body }) => {
+    expect(body.events.map(({ status }: { status: string }) => status)).toEqual(['given', 'pending']);
+    expect(body.effectiveEventId).toBeNull();
+  });
+});
+
+it('checks the receiving revision for a cross-date record and preserves independent day edits', async () => {
+  const { day, path } = await setup({ ...drug, requiredCount: 1 }, undefined, 'America/Los_Angeles');
+  const dosePath = events(day.obligations[0]!.id);
+  const input = { ...given(day, next + 'T16:00:00Z'), ...reason };
+  await api.post(dosePath).send(input).expect(409).expect(({ body }) => {
+    expect(body.receivingDays).toEqual([{ date: next, version: null }]);
+  });
+  const newlyCreated = await createDay(path, next);
+  await api.post(dosePath).send({ ...input, expectedReceivingDays: [{ date: next, version: null }] }).expect(409);
+  const edited: DayPlan = (await api.put(path + '/days/' + next).send({
+    ...write(newlyCreated), kind: 'window', value: { start: '08:30', end: '10:00' },
+  }).expect(200)).body;
+  await api.post(dosePath).send({ ...input, ...context(newlyCreated) }).expect(409);
+  expect((await current(day)).version).toBe(day.version);
+  await api.get(dosePath).expect(200).expect(({ body }) => expect(body.events).toEqual([]));
+  await api.post(dosePath).send({ ...input, ...context(edited) }).expect(201);
+  expect((await current(edited)).version).toBe(edited.version);
+  await api.get(dosePath).expect(200).expect(({ body }) => expect(body.events).toHaveLength(1));
+});
+
+it('keeps approved and historical planned times through the ledger migration and enforces append-only rows', async () => {
+  const { day, path } = await setup({ ...drug, requiredCount: 1 });
+  const approved = await apply(day);
+  const nextDay = await apply(await createDay(path, next));
+  await api.put(path + '/days/' + next).send({
+    ...write(nextDay), kind: 'window', value: { start: '08:30', end: '10:00' },
+  }).expect(200);
+  await app.get(DataSource).undoLastMigration();
+  await app.get(DataSource).undoLastMigration();
+  await app.get(DataSource).undoLastMigration();
+  await app.close();
+  await open();
+  const upgraded = await current(day);
+  expect(upgraded).toMatchObject({ scheduleStatus: 'approved', version: approved.version, obligations: approved.obligations });
+  expect((await current(nextDay)).scheduleStatus).toBe('needs-review');
+  const dosePath = events(approved.obligations[0]!.id);
+  const recorded = (await api.post(dosePath).send(given(upgraded, approved.obligations[0]!.currentPlannedAt!)).expect(201)).body;
+  const connection = app.get(DataSource);
+  await expect(connection.query('UPDATE administration_event SET reason = ? WHERE id = ?', ['rewrite', recorded.event.id]))
+    .rejects.toThrow('Administration history is append-only');
+  await expect(connection.query('DELETE FROM administration_event WHERE id = ?', [recorded.event.id]))
+    .rejects.toThrow('Administration history is append-only');
+  await api.get(dosePath).expect(200).expect(({ body }) => expect(body.events).toEqual([recorded.event]));
+});
+
+it('preserves a correction chain and discrepancies when upgrading the populated ledger', async () => {
+  const { day } = await setup();
+  const approved = await apply(day);
+  await app.get(DataSource).undoLastMigration();
+  await app.get(DataSource).undoLastMigration();
+  const [first, second] = approved.obligations;
+  const dosePath = events(first!.id);
+  const givenEvent = (await api.post(dosePath).send({ ...given(approved, date + 'T07:45:00Z'), ...reason }).expect(201)).body.event;
+  expect(givenEvent.discrepancies).toContainEqual(expect.objectContaining({ ruleId: 'clinic-window' }));
+  const correction = (await api.post(corrections(givenEvent.id)).send(outcome(await current(day), 'missed')).expect(201)).body.event;
+  expect(correction.supersedesEventId).toBe(givenEvent.id);
+  const before = (await api.get(dosePath).expect(200)).body;
+
+  await app.close();
+  await open();
+
+  await api.get(dosePath).expect(200, before);
+  const connection = app.get(DataSource);
+  await connection.undoLastMigration();
+  await connection.undoLastMigration();
+  await api.get(dosePath).expect(200, before);
+  await connection.runMigrations();
+  await api.get(dosePath).expect(200, before);
+  expect(await connection.query('PRAGMA foreign_keys')).toEqual([{ foreign_keys: 1 }]);
+  expect(await connection.query('PRAGMA foreign_key_check')).toEqual([]);
+  expect(await connection.query('SELECT id, sequence FROM administration_event WHERE obligation_id = ? ORDER BY sequence', [first!.id]))
+    .toEqual([{ id: givenEvent.id, sequence: 1 }, { id: correction.id, sequence: 2 }]);
+  await expect(connection.query('UPDATE administration_event SET reason = ? WHERE id = ?', ['rewrite', givenEvent.id]))
+    .rejects.toThrow('Administration history is append-only');
+  await expect(connection.query('DELETE FROM administration_event WHERE id = ?', [correction.id]))
+    .rejects.toThrow('Administration history is append-only');
+  await expect(connection.query('DELETE FROM administration_discrepancy WHERE event_id = ?', [givenEvent.id]))
+    .rejects.toThrow('Administration history is append-only');
+  await expect(connection.query(`
+    INSERT INTO administration_event (
+      id, obligation_id, sequence, kind, status, recorded_at, staff_display_name, supersedes_event_id
+    ) SELECT ?, obligation_id, 3, 'correction', 'refused', recorded_at, '', id FROM administration_event WHERE id = ?
+  `, [randomUUID(), givenEvent.id])).rejects.toThrow('Invalid administration predecessor');
+  await api.post(events(second!.id)).send({ ...write(await current(day)), status: 'refused' }).expect(201)
+    .expect(({ body }) => expect(body.event).toMatchObject({ staffDisplayName: '', reason: null }));
+  await connection.undoLastMigration();
+  await expect(connection.undoLastMigration()).rejects.toThrow('CHECK constraint failed');
+  await api.get(dosePath).expect(200, { ...before, ownerDay: { ...before.ownerDay, version: before.ownerDay.version + 1 } });
+  expect(await connection.query('PRAGMA foreign_key_check')).toEqual([]);
+  expect(await connection.query('PRAGMA foreign_keys')).toEqual([{ foreign_keys: 1 }]);
+});
