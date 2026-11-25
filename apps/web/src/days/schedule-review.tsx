@@ -1,6 +1,7 @@
 import type { Immutable } from '@hookstate/core';
 import type { DayPlan, ScheduleResult } from '@medspread/contracts';
 import { useState, type FormEvent } from 'react';
+import { formatTime } from '../time';
 import { clinicOccurrences, clinicTimestamp, ClinicTimeField, plannedTime } from './clinic-time';
 import { DayDialog } from './day-dialog';
 import { saveSchedule, useRecordWrite } from './day-store';
@@ -125,7 +126,7 @@ export function ScheduleReview({ day, archived, busy, refresh, update }: {
       {problems && <section className="card schedule-review" aria-label="Schedule results">{problems}</section>}
     </>}
     {adjusting && <DayDialog title="Adjust remaining day" trigger={adjusting.trigger} close={() => setAdjusting(null)} busy={generating}>
-      <p>End of day remains {day.medicationWindow.end}.</p>
+      <p>End of day remains {formatTime(day.medicationWindow.end)}.</p>
       <p className="muted">Use this to set a later start for the day. Saving a same-day dose as Given updates the remaining schedule automatically.</p>
       <form className="dialog-form" onSubmit={adjust}>
         <fieldset disabled={generating}>

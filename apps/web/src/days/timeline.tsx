@@ -1,6 +1,7 @@
 import type { Immutable } from '@hookstate/core';
 import type { AdministrationHistory, DayPlan, DoseObligation } from '@medspread/contracts';
 import { useResource } from '../catalog/resource';
+import { formatTime } from '../time';
 import { clinicOccurrences, clinicTimestamp, plannedTime } from './clinic-time';
 import { statusLabels } from './dose-checklist';
 
@@ -41,7 +42,7 @@ export function Timeline({ day }: { day: Immutable<DayPlan> }) {
         key: 'meeting-' + id + (start?.offset ?? ''),
         when: start?.epochMilliseconds ?? Infinity,
         content: <div className="meeting-block">
-          <strong>{rules.startTime} · {rules.name}</strong>
+          <strong>{formatTime(rules.startTime)} · {rules.name}</strong>
           <p>Meeting · {rules.durationMinutes} min
             {occurrences.length > 1 && ' · UTC offset ' + start?.offset}
             {!start && ' · Nonexistent local start'}</p>

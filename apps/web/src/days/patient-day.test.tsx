@@ -108,7 +108,7 @@ it('allows one-click generation of the full day after creating a previously miss
   await screen.findByText('Schedule ready');
   await screen.findByText('Proven optimal schedule');
   const timeline = within(screen.getByRole('region', { name: 'Daily timeline' }));
-  expect(timeline.getByText('Planned 08:00')).toBeTruthy();
+  expect(timeline.getByText('Planned 8:00 AM')).toBeTruthy();
   expect(request.mock.calls.filter(([path]) => path === '/api/days/day/schedule-apply')).toHaveLength(1);
 });
 
@@ -123,7 +123,7 @@ it('orders planned doses by instant and keeps repeated local times distinguishab
   const { open } = setup(() => Response.json(null, { status: 404 }), () => day);
   await open();
   const list = within(await screen.findByRole('region', { name: 'Dose checklist' }));
-  const planned = ['Planned 2026-10-31 23:30 -07:00', 'Planned 01:30 -07:00', 'Planned 01:30 -08:00', 'Planned 02:00'];
+  const planned = ['Planned 2026-10-31 11:30 PM -07:00', 'Planned 1:30 AM -07:00', 'Planned 1:30 AM -08:00', 'Planned 2:00 AM'];
   expect(list.getAllByText(/^(Planned|Unscheduled)/).map(({ textContent }) => textContent))
     .toEqual([...planned, 'Unscheduled']);
   const timeline = within(screen.getByRole('region', { name: 'Daily timeline' }));
@@ -144,8 +144,8 @@ it('offers explicit outcomes and focuses the administration dialog', async () =>
   expect(within(dialog).getByRole('heading', { name: 'Record outcome' })).toBe(document.activeElement);
   expect(await within(dialog).findByLabelText('Given at')).toBeTruthy();
   const time = within(dialog).getByLabelText<HTMLInputElement>('Given at');
-  expect(time.type).toBe('time');
-  expect(time.value).toMatch(/^09:00/);
+  expect(time.type).toBe('text');
+  expect(time.value).toBe('9:00:00 AM');
   expect(within(dialog).queryByLabelText('Staff display name')).toBeNull();
   expect(within(dialog).getByLabelText<HTMLTextAreaElement>('Notes (optional)').required).toBe(false);
   await user.click(within(dialog).getByRole('button', { name: 'Close' }));
@@ -211,16 +211,16 @@ it('keeps the entered adjustment on conflict and displays the saved cutoff after
   await user.click(await screen.findByRole('button', { name: 'Adjust remaining day' }));
   const dialog = within(screen.getByRole('dialog', { name: 'Adjust remaining day' }));
   const time = dialog.getByLabelText<HTMLInputElement>('Resume medications at');
-  expect(time.value).toBe('09:01');
-  expect(dialog.getByText('End of day remains 19:00.')).toBeTruthy();
-  fireEvent.change(time, { target: { value: '09:17' } });
+  expect(time.value).toBe('9:01 AM');
+  expect(dialog.getByText('End of day remains 7:00 PM.')).toBeTruthy();
+  fireEvent.change(time, { target: { value: '9:17 AM' } });
   await user.click(dialog.getByRole('button', { name: 'Update remaining schedule' }));
   await dialog.findByText('Meeting blocks the required slot.');
-  expect(time.value).toBe('09:17');
+  expect(time.value).toBe('9:17 AM');
   expect(request.mock.calls.some(([path]) => String(path).endsWith('/schedule-apply'))).toBe(false);
   feasible = true;
   await user.click(dialog.getByRole('button', { name: 'Update remaining schedule' }));
-  await screen.findByText('Schedule from 09:17');
+  await screen.findByText('Schedule from 9:17 AM');
   expect(screen.queryByRole('dialog')).toBeNull();
   const preview = request.mock.calls.find(([path]) => String(path).endsWith('/schedule-preview'));
   expect(JSON.parse(String(preview?.[1]?.body))).toMatchObject({ scheduleFrom: date + 'T09:17:00-08:00' });
@@ -267,10 +267,10 @@ it.each(['record', 'correct'])('automatically replans after a same-day Given %s'
   await user.click(firstRow.getByRole('button', { name: correcting ? 'Correct' : 'Given' }));
   const dialog = within(await screen.findByRole('dialog'));
   if (correcting) await user.selectOptions(await dialog.findByLabelText('Outcome'), 'given');
-  fireEvent.change(await dialog.findByLabelText('Given at'), { target: { value: actualTime } });
+  fireEvent.change(await dialog.findByLabelText('Given at'), { target: { value: actualTime + (correcting ? ' PM' : ' AM') } });
   await user.click(dialog.getByRole('button', { name: correcting ? 'Save correction' : 'Save outcome' }));
   const timeline = within(screen.getByRole('region', { name: 'Daily timeline' }));
-  await timeline.findByText('Planned ' + (correcting ? '14:00' : '13:30'));
+  await timeline.findByText('Planned ' + (correcting ? '2:00 PM' : '1:30 PM'));
   expect(screen.queryByRole('dialog')).toBeNull();
   const writes = request.mock.calls.filter(([, options]) => options?.method === 'POST')
     .map(([path, options]) => ({ path, body: JSON.parse(String(options?.body)) }));
@@ -316,12 +316,12 @@ it.each(['infeasible', 'stale', 'error', 'unconfirmed'])('keeps a saved Given af
     : 'Dose saved. The remaining schedule could not be updated.');
   if (failure === 'infeasible') await dialog.findByText('Minimum spacing does not fit.');
   expect(dialog.getByText('Example tablet · Dose 1 · Given')).toBeTruthy();
-  expect(dialog.getByText('Actual ' + date + ' 08:03:04.123 -08:00')).toBeTruthy();
+  expect(dialog.getByText('Actual ' + date + ' 8:03:04.123 AM -08:00')).toBeTruthy();
   expect(dialog.queryByText('Administration history')).toBeNull();
   expect(dialog.queryByRole('button', { name: 'Save outcome' })).toBeNull();
   await user.click(dialog.getByRole('button', { name: 'Close' }));
   await first.findByText('Given', { exact: true });
-  expect(list.getByText('Planned 12:00')).toBeTruthy();
+  expect(list.getByText('Planned 12:00 PM')).toBeTruthy();
   expect(request.mock.calls.filter(([url, options]) => url === path && options?.method === 'POST')).toHaveLength(1);
   expect(request.mock.calls.filter(([url]) => String(url).endsWith('/schedule-apply'))).toHaveLength(
     failure === 'stale' || failure === 'unconfirmed' ? 1 : 0,
@@ -348,8 +348,8 @@ it('retains a correction draft on conflict and requires an explicit retry', asyn
   await user.click(await screen.findByRole('button', { name: 'Correct' }));
   const dialog = within(await screen.findByRole('dialog', { name: 'Correct outcome' }));
   const time = await dialog.findByLabelText<HTMLInputElement>('Given at');
-  expect(time.type).toBe('time');
-  expect(time.value).toBe('08:03:04.123');
+  expect(time.type).toBe('text');
+  expect(time.value).toBe('8:03:04.123 AM');
   await user.type(dialog.getByLabelText('Notes (optional)'), 'My draft remains');
   await user.click(dialog.getByRole('button', { name: 'Save correction' }));
   await dialog.findByText('This dose record changed. Your draft is still here. Check the latest entry before saving again.');
@@ -388,9 +388,9 @@ it('records a time on the selected clinic date and keeps other days off the chec
   await user.click(list.getByRole('button', { name: 'Given' }));
   const dialog = within(await screen.findByRole('dialog'));
   const time = await dialog.findByLabelText<HTMLInputElement>('Given at');
-  expect(time.type).toBe('time');
-  expect(time.value).toMatch(/^20:30/);
-  fireEvent.change(time, { target: { value: '23:30' } });
+  expect(time.type).toBe('text');
+  expect(time.value).toBe('8:30:00 PM');
+  fireEvent.change(time, { target: { value: '11:30 PM' } });
   await user.click(dialog.getByRole('button', { name: 'Save outcome' }));
   expect(request.mock.calls.some(([url]) => String(url).endsWith('/schedule-preview'))).toBe(true);
   const writes = request.mock.calls.filter(([path, options]) => path === '/api/doses/dose/events' && options?.method === 'POST');
@@ -419,8 +419,9 @@ it('retains a legacy cross-date actual when correcting its notes', async () => {
   await user.click(await screen.findByRole('button', { name: 'Correct' }));
   const dialog = within(await screen.findByRole('dialog', { name: 'Correct outcome' }));
   const time = await dialog.findByLabelText<HTMLInputElement>('Given at');
-  expect(time.type).toBe('datetime-local');
-  expect(time.value).toBe(previousDate + 'T23:45:37.123');
+  expect(time.type).toBe('text');
+  expect(time.value).toBe('11:45:37.123 PM');
+  expect(dialog.getByLabelText<HTMLInputElement>('Given date').value).toBe(previousDate);
   await user.type(dialog.getByLabelText('Notes (optional)'), 'Corrected notes');
   await user.click(dialog.getByRole('button', { name: 'Save correction' }));
   await dialog.findByText('Dose saved. Automatic replanning applies only to doses given on their scheduled clinic day.');
@@ -433,8 +434,8 @@ it('retains a legacy cross-date actual when correcting its notes', async () => {
 });
 
 it.each([
-  ['2026-03-08', '02:30', null],
-  ['2026-11-01', '01:30:00.123', '-08:00'],
+  ['2026-03-08', '2:30 AM', null],
+  ['2026-11-01', '1:30:00.123 AM', '-08:00'],
 ])('validates a Given time against the selected date in the clinic timezone on %s', async (localDate, value, offset) => {
   const day = { ...initialDay, date: localDate };
   const writes: string[] = [];
@@ -455,7 +456,7 @@ it.each([
   if (!offset) return;
   await user.selectOptions(dialog.getByLabelText('UTC offset for repeated time'), offset);
   await user.click(dialog.getByRole('button', { name: 'Save outcome' }));
-  expect(writes).toEqual([localDate + 'T' + value + offset]);
+  expect(writes).toEqual([localDate + 'T01:30:00.123' + offset]);
 });
 
 it('requires acknowledgement for retrospective outcomes and for reconciliation of a pinned dose', async () => {
@@ -499,13 +500,13 @@ it('pins an unambiguous repeated slot using the chosen offset and unpins using n
   await open();
   await user.click(await screen.findByRole('button', { name: 'Pin slot' }));
   const dialog = within(await screen.findByRole('dialog', { name: 'Pin dose slot' }));
-  fireEvent.change(dialog.getByLabelText('Pinned clinic time'), { target: { value: '01:30' } });
+  fireEvent.change(dialog.getByLabelText('Pinned clinic time'), { target: { value: '1:30 AM' } });
   const offset = dialog.getByLabelText('UTC offset for repeated time');
   await user.click(dialog.getByRole('button', { name: 'Save pin' }));
   expect(writes).toHaveLength(0);
   await user.selectOptions(offset, '-08:00');
   await user.click(dialog.getByRole('button', { name: 'Save pin' }));
-  await screen.findByText('Pinned 2026-11-01 01:30 -08:00');
+  await screen.findByText('Pinned 2026-11-01 1:30 AM -08:00');
   await user.click(screen.getByRole('button', { name: 'Edit pin' }));
   await user.click(await screen.findByRole('button', { name: 'Unpin' }));
   expect(writes).toMatchObject([

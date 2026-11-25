@@ -28,7 +28,7 @@ it('rerenders the Hookstate-backed meeting list after adding, editing and archiv
   await screen.findByText('No meetings yet.');
   await user.click(screen.getByRole('button', { name: 'Add meeting' }));
   await user.type(screen.getByLabelText('Name'), meeting.name);
-  await user.type(screen.getByLabelText('Start time'), meeting.startTime);
+  await user.type(screen.getByLabelText('Start time'), '9:17 AM');
   await user.type(screen.getByLabelText('Duration (minutes)'), String(meeting.durationMinutes));
   await user.click(screen.getByRole('button', { name: 'Save meeting' }));
 
@@ -112,10 +112,10 @@ it('sends manually entered medication rules and keeps the form open for field er
   await user.type(screen.getByLabelText('Required daily count'), '2');
   await user.type(screen.getByLabelText('Daily maximum'), '1');
   await user.click(screen.getByRole('button', { name: 'Add window' }));
-  await user.type(screen.getByLabelText('Window start'), '08:00');
-  await user.type(screen.getByLabelText('Window end'), '10:00');
+  await user.type(screen.getByLabelText('Window start'), '8:00 AM');
+  await user.type(screen.getByLabelText('Window end'), '10:00 AM');
   await user.click(screen.getByRole('button', { name: 'Add fixed time' }));
-  await user.type(screen.getByLabelText('Fixed time'), '09:00');
+  await user.type(screen.getByLabelText('Fixed time'), '9:00 AM');
   await user.click(screen.getByRole('button', { name: 'Add fixed time' }));
   await user.click(screen.getByRole('button', { name: 'Remove fixed time 2' }));
   await user.click(screen.getByRole('button', { name: 'Add separation' }));
@@ -156,8 +156,8 @@ it('starts clinic settings empty and rerenders after an explicit save', async ()
   const end = screen.getByLabelText('Medication window end');
   for (const field of [timezone, start, end]) expect((field as HTMLInputElement).value).toBe('');
   await user.type(timezone, 'UTC');
-  await user.type(start, '07:15');
-  await user.type(end, '18:30');
+  await user.type(start, '7:15 AM');
+  await user.type(end, '6:30 PM');
   await user.click(screen.getByRole('button', { name: 'Save clinic settings' }));
 
   await screen.findByText('Settings saved.');

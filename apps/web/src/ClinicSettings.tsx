@@ -3,6 +3,7 @@ import type { ClinicSettings as Settings } from '@medspread/contracts';
 import type { FormEvent } from 'react';
 import { apiRequest, jsonRequest } from './api';
 import { errorMessage, LoadError, useResource } from './catalog/resource';
+import { TimeField } from './time';
 
 export function ClinicSettings() {
   const resource = useResource<Settings | null>('/clinic-settings', null);
@@ -47,8 +48,8 @@ export function ClinicSettings() {
                 </label>
                 <p className="muted" id="timezone-help">Use a name such as America/Los_Angeles or UTC.</p>
               </div>
-              <label>Medication window start<input name="windowStart" type="time" defaultValue={settings?.medicationWindow.start} required /></label>
-              <label>Medication window end<input name="windowEnd" type="time" defaultValue={settings?.medicationWindow.end} required /></label>
+              <TimeField label="Medication window start" name="windowStart" defaultValue={settings?.medicationWindow.start} required />
+              <TimeField label="Medication window end" name="windowEnd" defaultValue={settings?.medicationWindow.end} required />
             </div>
             {saveError && <p className="error" role="alert">{saveError}</p>}
             <div className="actions">
