@@ -20,7 +20,8 @@ export function compareId(a: string, b: string) {
 }
 
 export function compareDose(a: OwnedDose, b: OwnedDose) {
-  return compareId(a.dose.medication.medicationId, b.dose.medication.medicationId) || compareId(a.dose.id, b.dose.id);
+  return compareId(a.dose.medication.medicationId, b.dose.medication.medicationId)
+    || a.dose.ordinal - b.dose.ordinal || compareId(a.dose.id, b.dose.id);
 }
 
 export function selectedDoses({ day }: ScheduleInput) {
