@@ -20,6 +20,7 @@ function stubCatalogFetch(requests: typeof fetch) {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 it('rerenders the Hookstate-backed meeting list after adding, editing and archiving', async () => {
@@ -149,7 +150,8 @@ it('sends manually entered medication rules and keeps the form open for field er
 
 it('starts clinic settings empty and rerenders after an explicit save', async () => {
   const user = userEvent.setup();
-  const saved = { timezone: 'UTC', medicationWindow: { start: '07:15', end: '18:30' } };
+  const saved = { timezone: 'Europe/Paris', medicationWindow: { start: '07:15', end: '18:30' } };
+  vi.spyOn(Intl, 'supportedValuesOf').mockReturnValue(['America/Los_Angeles', 'UTC', 'Europe/Paris']);
   const requests = vi.fn<typeof fetch>()
     .mockResolvedValueOnce(Response.json(null))
     .mockResolvedValueOnce(Response.json(saved));
@@ -158,15 +160,32 @@ it('starts clinic settings empty and rerenders after an explicit save', async ()
   render(<App />);
   await user.click(screen.getByRole('button', { name: 'Settings' }));
   const timezone = await screen.findByLabelText('IANA timezone');
+  expect(timezone.getAttribute('list')).toBe('timezones');
+  expect([...document.querySelectorAll<HTMLOptionElement>('#timezones option')].map(option => option.value))
+    .toEqual(['America/Los_Angeles', 'UTC', 'Europe/Paris']);
   const start = screen.getByLabelText('Medication window start hour');
   const end = screen.getByLabelText('Medication window end hour');
   for (const field of [timezone, start, end]) expect((field as HTMLInputElement).value).toBe('');
-  await user.type(timezone, 'UTC');
+  fireEvent.change(timezone, { target: { value: 'Europe/Paris' } });
   enterTime('Medication window start', '7', '15', 'AM');
   enterTime('Medication window end', '6', '30', 'PM');
   await user.click(screen.getByRole('button', { name: 'Save clinic settings' }));
 
   await screen.findByText('Settings saved.');
   expect(screen.queryByText('Set the clinic timezone and medication window to configure the clinic.')).toBeNull();
+  expect((screen.getByLabelText('IANA timezone') as HTMLInputElement).value).toBe(saved.timezone);
   expect(JSON.parse(requests.mock.calls[1]![1]!.body as string)).toEqual(saved);
+});
+
+it('keeps a saved legacy timezone suggestion and tolerates missing timezone data', async () => {
+  vi.stubGlobal('Intl', Object.assign(Object.create(Intl), { supportedValuesOf: undefined }));
+  const requests = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ timezone: 'US/Pacific', medicationWindow: { start: '07:00', end: '19:00' } }));
+  stubCatalogFetch(requests);
+
+  render(<App />);
+  await userEvent.setup().click(screen.getByRole('button', { name: 'Settings' }));
+  const timezone = await screen.findByLabelText('IANA timezone');
+  expect([...document.querySelectorAll<HTMLOptionElement>('#timezones option')].map(option => option.value)).toEqual(['UTC', 'US/Pacific']);
+  expect((timezone as HTMLInputElement).value).toBe('US/Pacific');
 });
