@@ -1,7 +1,7 @@
-import type { CatalogRecord } from '@medspread/contracts';
+import type { CatalogRecord, FieldError } from '@medspread/contracts';
 import { type Immutable, useHookstate } from '@hookstate/core';
 import type { FormEvent, ReactNode } from 'react';
-import { apiRequest, jsonRequest } from '../api';
+import { ApiError, apiRequest, jsonRequest } from '../api';
 import { errorMessage, LoadError, useResource } from './resource';
 
 type NamedRecord = CatalogRecord & { name: string };
@@ -10,7 +10,7 @@ interface CatalogProps<T extends NamedRecord, Input> {
   path: string;
   title: string;
   noun: string;
-  renderFields: (row: Immutable<T> | undefined, rows: Immutable<T[]>) => ReactNode;
+  renderFields: (row: Immutable<T> | undefined, rows: Immutable<T[]>, errors: readonly FieldError[]) => ReactNode;
   readForm: (form: FormData) => Input;
   summarize: (row: Immutable<T>) => ReactNode;
 }
@@ -19,7 +19,7 @@ export function Catalog<T extends NamedRecord, Input>({
   path, title, noun, renderFields, readForm, summarize,
 }: CatalogProps<T, Input>) {
   const resource = useResource<T[]>(path, []);
-  const ui = useHookstate({ editing: null as string | null, busy: false, failure: '' });
+  const ui = useHookstate({ editing: null as string | null, busy: false, failure: '', fieldErrors: [] as FieldError[] });
   const loading = resource.loading.get();
   const loadError = resource.failure.get();
   const rows = resource.data.get({ noproxy: true });
@@ -31,8 +31,7 @@ export function Catalog<T extends NamedRecord, Input>({
   const current = active.find((row) => row.id === editing);
 
   function edit(id: string | null) {
-    ui.editing.set(id);
-    ui.failure.set('');
+    ui.merge({ editing: id, failure: '', fieldErrors: [] });
   }
 
   function replace(saved: T) {
@@ -45,15 +44,14 @@ export function Catalog<T extends NamedRecord, Input>({
     event.preventDefault();
     if (ui.busy.get()) return;
     const form = new FormData(event.currentTarget);
-    ui.busy.set(true);
-    ui.failure.set('');
+    ui.merge({ busy: true, failure: '', fieldErrors: [] });
     try {
       const url = current ? path + '/' + current.id : path;
       const saved = await apiRequest<T>(url, jsonRequest(current ? 'PUT' : 'POST', readForm(form)));
       replace(saved);
       edit(null);
     } catch (error) {
-      ui.failure.set(errorMessage(error));
+      ui.merge({ failure: errorMessage(error), fieldErrors: error instanceof ApiError ? error.fields : [] });
     } finally {
       ui.busy.set(false);
     }
@@ -90,7 +88,7 @@ export function Catalog<T extends NamedRecord, Input>({
         <form key={editing} className="card editor" onSubmit={save}>
           <fieldset disabled={busy}>
             <legend>{current ? 'Edit' : 'Add'} {noun}</legend>
-            {renderFields(current, rows)}
+            {renderFields(current, rows, ui.fieldErrors.get({ noproxy: true }))}
             <div className="actions">
               <button className="primary" type="submit">Save {noun}</button>
               <button type="button" onClick={() => edit(null)}>Cancel</button>

@@ -1,7 +1,7 @@
 import type { Immutable } from '@hookstate/core';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import type {
-  AssignedMeeting, DayEdit, DayPlan, DayRefreshChange, DaySource, EditScope, LocalWindow, Medication, Meeting, Patient,
+  AssignedMeeting, DayEdit, DayPlan, DayRefreshChange, DaySource, EditScope, FieldError, LocalWindow, Medication, Meeting, Patient,
   PatientMeetings, PatientRegimen, RegimenMedication,
 } from '@medspread/contracts';
 import { DrugFields, readMedication } from '../catalog/Drugs';
@@ -42,10 +42,11 @@ type Editor =
   | { kind: 'window' }
   | { kind: 'refresh' };
 
-function MedicationFields({ editor, rows, assigned }: {
+function MedicationFields({ editor, rows, assigned, errors }: {
   editor: Extract<Editor, { kind: 'medication' }>;
   rows: Immutable<Medication[]>;
   assigned: Immutable<RegimenMedication[]>;
+  errors?: readonly FieldError[];
 }) {
   const [id, setId] = useState(editor.entry?.medicationId ?? '');
   const initial = editor.entry;
@@ -62,7 +63,7 @@ function MedicationFields({ editor, rows, assigned }: {
         </label>
       )}
       {editor.remove && <p>Remove {initial?.rules.name}?</p>}
-      {selected && !editor.remove && <DrugFields key={id} row={selected} rows={rows} />}
+      {selected && !editor.remove && <DrugFields key={id} row={selected} rows={rows} errors={errors} />}
     </>
   );
 }
@@ -199,7 +200,9 @@ function EditForm({ editor, day, revision, medications, meetings, reload, save, 
   return (
     <form className="card" onSubmit={(event) => void submit(event)}>
       <h3>{action}</h3>
-      {editor.kind === 'medication' && <MedicationFields editor={editor} rows={catalogRows.filter((row): row is Immutable<Medication> => 'requiredCount' in row)} assigned={original.medications} />}
+      {editor.kind === 'medication' && <MedicationFields editor={editor}
+        rows={catalogRows.filter((row): row is Immutable<Medication> => 'requiredCount' in row)}
+        assigned={original.medications} errors={write.error?.status === 400 ? write.error.fields : undefined} />}
       {editor.kind === 'meeting' && <MeetingFields editor={editor} rows={catalogRows.filter((row): row is Immutable<Meeting> => 'startTime' in row)} assigned={original.meetings} />}
       {editor.kind === 'window' && <div className="fields"><WindowFields window={original.day?.medicationWindow ?? null} required /></div>}
       {editor.kind === 'refresh' && (

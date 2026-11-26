@@ -1,6 +1,7 @@
 import { useHookstate, type Immutable } from '@hookstate/core';
-import type { LocalWindow, Medication, MedicationInput, MedicationSeparation } from '@medspread/contracts';
-import { useId, type ReactNode } from 'react';
+import type { FieldError, LocalWindow, Medication, MedicationInput, MedicationSeparation } from '@medspread/contracts';
+import { useEffect, useId, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { TimeField } from '../time';
 import { Catalog } from './Catalog';
 
@@ -57,60 +58,136 @@ function RuleRows<T>({ title, noun, initial, blank, children, canAdd = true }: {
   );
 }
 
-export function DrugFields({ row, rows }: { row: Immutable<Medication> | undefined; rows: Immutable<Medication[]> }) {
-  const dailyCountHelp = useId();
+const tabFields = {
+  Basics: ['name', 'requiredCount', 'dailyMaximum'],
+  Details: ['strengthForm', 'doseInstructions'],
+  Timing: ['minIntervalMinutes', 'maxIntervalMinutes', 'allowedWindows', 'fixedTimes'],
+  Separation: ['separations'],
+} as const;
+type DrugTab = keyof typeof tabFields;
+const tabs = Object.keys(tabFields) as DrugTab[];
+
+export function DrugFields({ row, rows, errors }: {
+  row: Immutable<Medication> | undefined;
+  rows: Immutable<Medication[]>;
+  errors?: readonly FieldError[];
+}) {
+  const [active, setActive] = useState<DrugTab>('Basics');
+  const id = useId();
+  const tabId = (tab: DrugTab) => id + '-tab-' + tab;
+  const panelId = (tab: DrugTab) => id + '-panel-' + tab;
+  const dailyCountHelp = id + '-daily-count-help';
   const targets = rows.filter((target) => target.id !== row?.id && !target.archivedAt);
-  return (
-    <>
+
+  useEffect(() => {
+    for (const { field } of errors ?? []) {
+      const name = field.replace(/^value\./, '').split('.')[0];
+      const tab = tabs.find((section) => tabFields[section].some((key) => key === name));
+      if (tab) {
+        setActive(tab);
+        break;
+      }
+    }
+  }, [errors]);
+
+  const panels: Record<DrugTab, ReactNode> = {
+    Basics: (
       <div className="fields">
-        <label>Name<input name="name" defaultValue={row?.name} required /></label>
-        <label>Strength and form<input name="strengthForm" defaultValue={row?.strengthForm} /></label>
-        <label className="wide">Dose instructions<textarea name="doseInstructions" defaultValue={row?.doseInstructions} /></label>
+        <label className="wide">Name<input name="name" defaultValue={row?.name} required /></label>
         <div>
           <label>Required daily count<input name="requiredCount" type="number" min="0" defaultValue={row?.requiredCount}
             aria-describedby={dailyCountHelp} required /></label>
           <small className="muted" id={dailyCountHelp}>0 means no doses are scheduled unless overridden for a patient or day.</small>
         </div>
         <label>Daily maximum<input name="dailyMaximum" type="number" min="1" defaultValue={row?.dailyMaximum} required /></label>
-        <label>Minimum interval (minutes)<input name="minIntervalMinutes" type="number" min="0" defaultValue={row?.minIntervalMinutes ?? ''} /></label>
-        <label>Maximum interval (minutes)<input name="maxIntervalMinutes" type="number" min="0" defaultValue={row?.maxIntervalMinutes ?? ''} /></label>
       </div>
-      <RuleRows<LocalWindow> title="Allowed windows" noun="window" initial={row?.allowedWindows ?? []} blank={{ start: '', end: '' }}>
-        {(window) => (
-          <>
-            <TimeField label="Window start" name="windowStart" defaultValue={window.start} required />
-            <TimeField label="Window end" name="windowEnd" defaultValue={window.end} required />
-          </>
-        )}
-      </RuleRows>
-      <RuleRows<string> title="Fixed times" noun="fixed time" initial={row?.fixedTimes ?? []} blank="">
-        {(time) => <TimeField label="Fixed time" name="fixedTime" defaultValue={time} step={1800} required />}
-      </RuleRows>
-      <RuleRows<MedicationSeparation>
-        title="Pairwise separation"
-        noun="separation"
-        initial={row?.separations ?? []}
-        blank={{ medicationId: '', minimumMinutes: 0 }}
-        canAdd={targets.length > 0}
-      >
-        {(pair) => {
-          const archivedTarget = rows.find((target) => target.id === pair.medicationId && target.archivedAt);
-          return (
+    ),
+    Details: (
+      <div className="fields">
+        <label className="wide">Strength and form<input name="strengthForm" defaultValue={row?.strengthForm} placeholder="Optional" /></label>
+        <label className="wide">Dose instructions<textarea name="doseInstructions" defaultValue={row?.doseInstructions} placeholder="Optional" /></label>
+      </div>
+    ),
+    Timing: (
+      <>
+        <div className="fields">
+          <label>Minimum interval (minutes)<input name="minIntervalMinutes" type="number" min="0" defaultValue={row?.minIntervalMinutes ?? ''} placeholder="No minimum" /></label>
+          <label>Maximum interval (minutes)<input name="maxIntervalMinutes" type="number" min="0" defaultValue={row?.maxIntervalMinutes ?? ''} placeholder="No maximum" /></label>
+        </div>
+        <RuleRows<LocalWindow> title="Allowed windows" noun="window" initial={row?.allowedWindows ?? []} blank={{ start: '', end: '' }}>
+          {(window) => (
             <>
-              <label>
-                Separate from
-                <select name="separationTarget" defaultValue={pair.medicationId} required>
-                  <option value="">Choose a medication</option>
-                  {archivedTarget && <option value={archivedTarget.id}>{archivedTarget.name} (archived)</option>}
-                  {targets.map((target) => <option key={target.id} value={target.id}>{[target.name, target.strengthForm].filter(Boolean).join(' · ')}</option>)}
-                </select>
-              </label>
-              <label>Minimum separation (minutes)<input name="minimumMinutes" type="number" min="0" defaultValue={pair.medicationId ? pair.minimumMinutes : ''} required /></label>
+              <TimeField label="Window start" name="windowStart" defaultValue={window.start} required />
+              <TimeField label="Window end" name="windowEnd" defaultValue={window.end} required />
             </>
-          );
-        }}
-      </RuleRows>
-      {targets.length === 0 && <p className="muted">Add another active medication to create a separation rule.</p>}
+          )}
+        </RuleRows>
+        <RuleRows<string> title="Fixed times" noun="fixed time" initial={row?.fixedTimes ?? []} blank="">
+          {(time) => <TimeField label="Fixed time" name="fixedTime" defaultValue={time} step={1800} required />}
+        </RuleRows>
+      </>
+    ),
+    Separation: (
+      <>
+        <RuleRows<MedicationSeparation>
+          title="Pairwise separation"
+          noun="separation"
+          initial={row?.separations ?? []}
+          blank={{ medicationId: '', minimumMinutes: 0 }}
+          canAdd={targets.length > 0}
+        >
+          {(pair) => {
+            const archivedTarget = rows.find((target) => target.id === pair.medicationId && target.archivedAt);
+            return (
+              <>
+                <label>
+                  Separate from
+                  <select name="separationTarget" defaultValue={pair.medicationId} required>
+                    <option value="">Choose a medication</option>
+                    {archivedTarget && <option value={archivedTarget.id}>{archivedTarget.name} (archived)</option>}
+                    {targets.map((target) => <option key={target.id} value={target.id}>{[target.name, target.strengthForm].filter(Boolean).join(' · ')}</option>)}
+                  </select>
+                </label>
+                <label>Minimum separation (minutes)<input name="minimumMinutes" type="number" min="0" defaultValue={pair.medicationId ? pair.minimumMinutes : ''} required /></label>
+              </>
+            );
+          }}
+        </RuleRows>
+        {targets.length === 0 && <p className="muted">Add another active medication to create a separation rule.</p>}
+      </>
+    ),
+  };
+
+  return (
+    <>
+      <div className="drug-tabs" role="tablist" aria-label="Medication sections">
+        {tabs.map((tab, index) => <button key={tab} id={tabId(tab)} type="button" role="tab"
+          aria-selected={tab === active} aria-controls={panelId(tab)} tabIndex={tab === active ? 0 : -1}
+          onClick={() => setActive(tab)} onKeyDown={(event) => {
+            let next: number;
+            switch (event.key) {
+              case 'ArrowLeft': next = (index + tabs.length - 1) % tabs.length; break;
+              case 'ArrowRight': next = (index + 1) % tabs.length; break;
+              case 'Home': next = 0; break;
+              case 'End': next = tabs.length - 1; break;
+              default: return;
+            }
+            event.preventDefault();
+            const nextTab = tabs[next]!;
+            setActive(nextTab);
+            document.getElementById(tabId(nextTab))?.focus();
+          }}>{tab}</button>)}
+      </div>
+      {tabs.map((tab) => <div key={tab} id={panelId(tab)} role="tabpanel" aria-labelledby={tabId(tab)}
+        hidden={tab !== active} tabIndex={0} onInvalid={(event) => {
+          if (!event.currentTarget.hidden) return;
+          const firstInvalid = event.currentTarget.closest('form')?.querySelector(':is(input, select, textarea):invalid');
+          // Reveal the first invalid control before the browser tries to focus it.
+          if (event.target === firstInvalid) flushSync(() => setActive(tab));
+          else event.preventDefault();
+        }}>
+        {panels[tab]}
+      </div>)}
     </>
   );
 }
@@ -122,7 +199,7 @@ export function Drugs() {
       title="Drugs"
       noun="medication"
       readForm={readMedication}
-      renderFields={(row, rows) => <DrugFields row={row} rows={rows} />}
+      renderFields={(row, rows, errors) => <DrugFields row={row} rows={rows} errors={errors} />}
       summarize={(row) => [row.strengthForm, `${row.requiredCount} required daily`, `${row.dailyMaximum} maximum`].filter(Boolean).join(' · ')}
     />
   );
