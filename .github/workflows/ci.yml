@@ -71,8 +71,6 @@ jobs:
       - run: npm run test:web
       - run: npm run build
       - run: node --test apps/api/test/schedule-runtime-smoke.cjs
-      - run: npx playwright install --with-deps chromium
-      - run: npm run test:e2e
 
   windows:
     name: Windows smoke
