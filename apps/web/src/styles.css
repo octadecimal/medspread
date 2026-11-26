@@ -156,7 +156,7 @@
   .timeline-dose-number { font-size: 12px; }
   .timeline-dose-row .status-tag { margin-left: auto; font-size: 11px; }
   .meeting-block { @apply rounded-md border-l-4 border-indigo-300 bg-indigo-50 px-2 py-1; }
-  .actual-time { color: #146038; }
+  .actual-time { color: #146038; font-size: 12px; }
   .dose-heading { @apply flex flex-wrap items-center justify-between gap-1; }
   .dose-checklist { min-width: 0; }
   .dose-actions {
