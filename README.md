@@ -44,7 +44,7 @@ Catalog values are entered manually.
 
 ## Checks
 
-GitHub Actions runs on every pull request and on pushes to `master`. The required `ci` check passes only when workflow and whitespace validation, Linux checks, and Windows smoke checks all succeed. Linux runs the full list below and installs Chromium with its system dependencies. Windows runs a clean strict install, type checking, API tests, the build, and the API runtime smoke test.
+GitHub Actions runs on every pull request and on pushes to `master`. The required `ci` check passes only when workflow and whitespace validation, Linux checks, and Windows smoke checks all succeed. CI runs lint, type checking, API and web tests, the build, and the API runtime smoke test. Windows runs a clean strict install, type checking, API tests, the build, and the API runtime smoke test. Run the full local check below, including E2E, before handing off a change.
 
 ```sh
 npm run lint
@@ -56,5 +56,7 @@ node --test apps/api/test/schedule-runtime-smoke.cjs
 npx playwright install chromium
 npm run test:e2e
 ```
+
+The commands above include the browser-based end-to-end checks; CI does not run them to keep its routine checks shorter. To iterate on just E2E tests, run `npm run test:e2e` after installing Chromium once.
 
 Playwright starts and stops its own loopback API and web servers on ports 17301 and 17302, using a fresh in-memory SQLite database. Set `MEDSPREAD_E2E_API_PORT` and `MEDSPREAD_E2E_WEB_PORT` if those ports are occupied. Screenshots and failure traces are written to `test-results/`.
