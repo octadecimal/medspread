@@ -33,9 +33,9 @@ export function Timeline({ day }: { day: Immutable<DayPlan> }) {
         <ul>
           {group.map((dose) => <li key={dose.id}>
             <div className="timeline-dose-row">
-              <span className="timeline-medication">{dose.medication.rules.name}</span>
-              <span className="timeline-dose-number muted">Dose {dose.ordinal}</span>
-              <span className="status-tag" data-status={dose.status}>{statusLabels[dose.status]}</span>
+              <span className="timeline-medication">{dose.medication.rules.name}</span>{' · '}
+              <span className="muted">Dose {dose.ordinal}</span>{' · '}
+              <span className="timeline-status muted" data-status={dose.status}>{statusLabels[dose.status]}</span>
             </div>
             {dose.status === 'given' && <ActualTime key={day.version} id={dose.id} timezone={day.timezone} />}
           </li>)}
