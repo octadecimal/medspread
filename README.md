@@ -13,6 +13,10 @@ npm run dev:api
 
 In a second terminal, run `npm run dev:web`, then open http://127.0.0.1:5173. The development frontend proxies `/api` to the loopback API on port 3000. The API applies migrations at startup and writes to `apps/api/medspread.sqlite` by default. Git ignores SQLite database files. Set `MEDSPREAD_DATABASE` to an absolute path to use a separate database. API health is available at http://127.0.0.1:3000/api/health.
 
+`npm run dev:api` loads `apps/api/development.env` to enable testing mode for fictional data. The API accepts future actual times for administration records and corrections and uses the server clock for the recorded timestamp. The site header shows a **Development mode** indicator when `/api/runtime-config` reports that testing mode is active.
+
+To turn the mode off, set `MEDSPREAD_ALLOW_FUTURE_ADMINISTRATIONS=0` in the shell before running `npm run dev:api` (`$env:MEDSPREAD_ALLOW_FUTURE_ADMINISTRATIONS = '0'` in PowerShell), then reload the web app. Shell values override the development file. Other API starts default to strict validation unless explicitly started with `MEDSPREAD_ALLOW_FUTURE_ADMINISTRATIONS=1`. The API refuses to start when `NODE_ENV=production` and the flag is `1`.
+
 ## Daily workflow
 
 1. In Settings, set the clinic timezone and medication window. Type the hour, press Tab to enter the minutes, then press Tab and choose AM or PM. Add fictional medications in Drugs and meeting templates in Meetings.

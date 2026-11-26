@@ -35,6 +35,7 @@ async function open() {
 }
 
 beforeEach(async () => {
+  vi.stubEnv('MEDSPREAD_ALLOW_FUTURE_ADMINISTRATIONS', undefined);
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date(date + 'T07:00:00Z'));
   directory = await mkdtemp(join(tmpdir(), 'medspread-ledger-'));
@@ -43,6 +44,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
   vi.useRealTimers();
   await app.close();
   await rm(directory, { recursive: true, force: true });
@@ -103,6 +105,7 @@ it('records and corrects outcomes without staff names or reasons, even when a di
 });
 
 it('rejects future actual times on both records and corrections without changing history', async () => {
+  await api.get('/api/runtime-config').expect(200, { allowFutureAdministrations: false });
   const { day } = await setup();
   const path = events(day.obligations[0]!.id);
   const valid = given(day, date + 'T08:00:00Z');
@@ -112,6 +115,37 @@ it('rejects future actual times on both records and corrections without changing
   const recorded = (await api.post(path).send(valid).expect(201)).body;
   await api.post(corrections(recorded.event.id)).send({ ...future, ...write(await current(day)) }).expect(400);
   await api.get(path).expect(200).expect(({ body }) => expect(body.events).toEqual([recorded.event]));
+});
+
+it('allows future records and corrections in testing mode and timestamps both at the server clock', async () => {
+  vi.stubEnv('MEDSPREAD_ALLOW_FUTURE_ADMINISTRATIONS', '1');
+  await app.close();
+  await open();
+
+  const { day } = await setup();
+  const path = events(day.obligations[0]!.id);
+  const occurredAt = date + 'T08:00:00.000Z';
+  const input = { ...write(day), status: 'given', occurredAt };
+  await api.post(path).send({ ...input, occurredAt: 'invalid' }).expect(400);
+  const recorded = (await api.post(path).send(input).expect(201)).body;
+  expect(recorded.event).toMatchObject({ occurredAt, recordedAt: date + 'T07:00:00.000Z' });
+
+  vi.setSystemTime(new Date(date + 'T07:05:00Z'));
+  const correctedTime = date + 'T08:30:00.000Z';
+  const corrected = (await api.post(corrections(recorded.event.id)).send({
+    ...input, ...write(await current(day)), occurredAt: correctedTime,
+  }).expect(201)).body;
+  expect(corrected.event).toMatchObject({
+    occurredAt: correctedTime, recordedAt: date + 'T07:05:00.000Z', supersedesEventId: recorded.event.id,
+  });
+  await api.get('/api/runtime-config').expect(200, { allowFutureAdministrations: true });
+});
+
+it('rejects testing mode at production startup', async () => {
+  vi.stubEnv('NODE_ENV', 'production');
+  vi.stubEnv('MEDSPREAD_ALLOW_FUTURE_ADMINISTRATIONS', '1');
+  await expect(createApp(':memory:').then((productionApp) => productionApp.close()))
+    .rejects.toThrow(/MEDSPREAD_ALLOW_FUTURE_ADMINISTRATIONS.*production/);
 });
 
 it('reconciles a retrospective cancelled outcome without reopening excess obligations', async () => {
