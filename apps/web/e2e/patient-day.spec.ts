@@ -46,7 +46,7 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
 
   await page.goto('/');
   expect(await page.evaluate(() => new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions().hour12)).toBe(false);
-  await page.getByRole('link', { name: 'Settings', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Settings' }).click();
   await page.getByLabel('IANA timezone').fill('UTC');
   await enterTime(page, 'Medication window start', '12', '0', 'AM');
   await page.getByLabel('Medication window start AM/PM').press('Tab');
@@ -394,7 +394,7 @@ test('adjusts the remaining day after a late wake and a late administration', as
   const adjust = page.getByRole('button', { name: 'Adjust remaining day' });
   const resume = dialog.getByLabel('Resume medications at hour');
   const submit = dialog.getByRole('button', { name: 'Update remaining schedule' });
-  await page.goto('/');
+  await page.goto('/patients');
   await openDay();
   await adjust.click();
   await expect(resume).toHaveValue('8');

@@ -1,0 +1,230 @@
+import type { ClinicSettings, DayPlan, DoseObligation, Patient } from '@medspread/contracts';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { App } from './App';
+
+const clinic: ClinicSettings = { timezone: 'America/Los_Angeles', medicationWindow: { start: '08:00', end: '19:00' } };
+const today = '2026-11-24';
+const medication = { medicationId: 'medication', regimenStartAt: null, rules: {
+  name: 'Example medication', strengthForm: '10 mg tablet', doseInstructions: '', requiredCount: 1, dailyMaximum: 1,
+  minIntervalMinutes: 0, maxIntervalMinutes: null, allowedWindows: [], fixedTimes: [], separations: [],
+} };
+
+function patient(name: string): Patient {
+  return { id: name.toLowerCase(), name, version: 1, archivedAt: null, medicationWindow: null };
+}
+
+function dose(id: string, status: DoseObligation['status'], currentPlannedAt: string | null = null): DoseObligation {
+  return { id, status, ordinal: 1, dayMedicationId: 'day-medication', medication,
+    currentPlannedAt, originalScheduledAt: null, pinnedAt: null, cancellationReason: null };
+}
+
+function day(name: string, overrides: Partial<DayPlan> = {}): DayPlan {
+  return {
+    ...clinic, id: name, patientId: name, patientVersion: 1, date: today, version: 1, windowSource: 'clinic',
+    needsRefresh: false, refreshReview: null, medications: [], meetings: [], obligations: [],
+    receivedAdministrations: [], scheduledCarryovers: [], scheduleCarryForward: [],
+    scheduleStatus: 'approved', scheduleFrom: null, ...overrides,
+  };
+}
+
+function setup(patients: Patient[], readDay: (id: string, date: string) => Response | Promise<Response>, settings: ClinicSettings | null = clinic) {
+  const requests = vi.fn<typeof fetch>(async (input) => {
+    const path = String(input);
+    if (path === '/api/runtime-config') return Response.json({ allowFutureAdministrations: false });
+    if (path === '/api/clinic-settings') return Response.json(settings);
+    if (path === '/api/patients') return Response.json(patients);
+    const [, id, date] = /^\/api\/patients\/([^/]+)\/days\/(.+)$/.exec(path) ?? [];
+    return id && date ? readDay(id, date) : new Response(null, { status: 404 });
+  });
+  vi.stubGlobal('fetch', requests);
+  render(<MemoryRouter><App /></MemoryRouter>);
+  return requests;
+}
+
+const attention = () => within(screen.getByRole('region', { name: 'Needs attention' }));
+const upcoming = () => within(screen.getByRole('region', { name: 'Coming up' }));
+const refresh = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Refresh' });
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-11-25T02:00:00Z'));
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+it('lands on Today and returns there with the keyboard using the brand link', async () => {
+  setup([], () => new Response(null, { status: 404 }));
+  const user = userEvent.setup();
+  expect(screen.getByRole('heading', { name: 'Today', level: 1 })).toBeTruthy();
+  await screen.findByText('No active patients.');
+  const nav = within(screen.getByRole('navigation', { name: 'Main navigation' }));
+  expect(nav.getAllByRole('link').map((link) => link.textContent)).toEqual(['Patients', 'Drugs', 'Meetings', 'Settings']);
+  await user.click(nav.getByRole('link', { name: 'Patients' }));
+  expect(screen.getByRole('heading', { name: 'Patients', level: 1 })).toBeTruthy();
+  const brand = screen.getByRole('link', { name: 'medspread' });
+  brand.focus();
+  await user.keyboard('{Enter}');
+  expect(screen.getByRole('heading', { name: 'Today', level: 1 })).toBeTruthy();
+  await screen.findByText('No active patients.');
+});
+
+it('shows effective outcomes and the earliest ten clinic-day slots across active patients', async () => {
+  const at = (minutes: string) => '2026-11-25T02:' + minutes + ':00Z';
+  const delayed = dose('delayed', 'delayed', at('05'));
+  const givenHere = dose('received', 'delayed', at('01'));
+  const alpha = day('alpha', {
+    obligations: [delayed, dose('past', 'pending', '2026-11-25T01:30:00Z'),
+      dose('missed', 'missed'), dose('refused', 'refused'), dose('cancelled', 'cancelled', at('01')),
+      dose('other-day', 'pending', '2026-11-25T08:00:00Z'), dose('yesterday', 'pending', '2026-11-24T07:59:00Z'),
+      ...['11', '12', '13', '14', '15', '16', '17', '18', '19'].map((time) => dose(time, 'pending', at(time)))],
+    scheduledCarryovers: [
+      { ownerDayId: 'prior', obligation: { ...delayed, currentPlannedAt: at('02') } },
+      { ownerDayId: 'prior', obligation: givenHere },
+      { ownerDayId: 'prior', obligation: dose('carried', 'pending', at('04')) },
+    ],
+    receivedAdministrations: [{ ownerDayId: 'prior', obligationId: givenHere.id, eventId: 'event', medication, occurredAt: at('01') }],
+  });
+  const beta = day('beta', { obligations: [dose('first', 'pending', at('00'))] });
+  const requests = setup([patient('Alpha'), patient('Beta'), { ...patient('Archived'), archivedAt: today }],
+    (id) => Response.json(id === 'alpha' ? alpha : beta));
+  await screen.findByText('November 24, 2026');
+  expect(screen.getByText('America/Los_Angeles')).toBeTruthy();
+  expect(screen.getByText('2 active patients')).toBeTruthy();
+  await attention().findByText(/1 delayed.*1 missed.*1 refused/);
+  expect(attention().getByText('Past planned time — no outcome recorded (1)')).toBeTruthy();
+  const rows = upcoming().getAllByRole('listitem');
+  expect(rows.map((row) => within(row).getByText(/6:\d\d PM/).textContent)).toEqual(
+    ['6:00 PM', '6:04 PM', '6:05 PM', '6:11 PM', '6:12 PM', '6:13 PM', '6:14 PM', '6:15 PM', '6:16 PM', '6:17 PM'],
+  );
+  expect(within(rows[0]!).getByRole('link', { name: 'Beta' }).getAttribute('href')).toBe('/patients/beta/schedule?date=' + today);
+  expect(within(rows[1]!).getByText('Example medication · 10 mg tablet')).toBeTruthy();
+  expect(upcoming().getByText('Showing 10 of 12 upcoming doses.')).toBeTruthy();
+  expect(requests.mock.calls.some(([url]) => String(url).includes('/archived/days/'))).toBe(false);
+});
+
+it('names unavailable patients, flags unready schedules and clears partial data after Refresh', async () => {
+  let unavailable = true;
+  const planned = dose('pending', 'pending', '2026-11-25T02:30:00Z');
+  const patients = ['Missing', 'Unavailable', 'Review', 'Inherited', 'Draft'].map(patient);
+  setup(patients, (id) => {
+    switch (id) {
+      case 'missing': return new Response(null, { status: 404 });
+      case 'unavailable': return unavailable ? new Response(null, { status: 503 }) : Response.json(day(id));
+      case 'review': return Response.json(day(id, { scheduleStatus: 'needs-review', obligations: [planned] }));
+      case 'inherited': return Response.json(day(id, { needsRefresh: true, obligations: [planned] }));
+      default: return Response.json(day(id, { scheduleStatus: 'draft', obligations: [planned] }));
+    }
+  });
+  await attention().findByText('No schedule yet');
+  expect(attention().getByText('Schedule needs updating')).toBeTruthy();
+  expect(attention().getByText('Review inherited settings')).toBeTruthy();
+  expect(attention().getByText('Schedule not generated')).toBeTruthy();
+  const unavailableRow = attention().getByRole('link', { name: 'Unavailable' }).closest('li')!;
+  expect(within(unavailableRow).getByText('Schedule unavailable')).toBeTruthy();
+  expect(screen.getByRole('alert').textContent).toMatch(/incomplete/i);
+  expect(upcoming().queryAllByRole('listitem')).toHaveLength(0);
+  expect(upcoming().queryByText('No upcoming doses.')).toBeNull();
+  unavailable = false;
+  fireEvent.click(refresh());
+  expect(refresh().disabled).toBe(true);
+  expect(screen.getByRole('alert').textContent).toMatch(/incomplete/i);
+  expect(upcoming().queryByText('No upcoming doses.')).toBeNull();
+  await upcoming().findByText('No upcoming doses.');
+  expect(attention().queryByRole('link', { name: 'Unavailable' })).toBeNull();
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('flags a saved day in a different timezone instead of implying all-clear', async () => {
+  setup([patient('Alpha')], () => Response.json(day('alpha', {
+    timezone: 'Pacific/Honolulu',
+    obligations: [dose('pending', 'pending', '2026-11-25T08:00:00Z')],
+  })));
+  await attention().findByText('Schedule timezone differs from clinic settings — review schedule');
+  expect(attention().queryByText('Nothing needs attention.')).toBeNull();
+  expect(upcoming().queryAllByRole('listitem')).toHaveLength(0);
+});
+
+it('links to Settings when clinic setup is missing and omits the all-clear', async () => {
+  const requests = setup([patient('Alpha')], () => new Response(null, { status: 404 }), null);
+  const content = within(screen.getByRole('main'));
+  expect((await content.findByRole('link', { name: 'Settings' })).getAttribute('href')).toBe('/settings');
+  expect(attention().queryByText('Nothing needs attention.')).toBeNull();
+  expect(requests.mock.calls.some(([url]) => String(url).includes('/days/'))).toBe(false);
+});
+
+it('clears previous dates at clinic midnight and ignores older in-flight refreshes', async () => {
+  let finishOld!: (response: Response) => void;
+  const oldRefresh = new Promise<Response>((resolve) => { finishOld = resolve; });
+  let dayReads = 0;
+  let pendingNew!: (response: Response) => void;
+  const newDate = new Promise<Response>((resolve) => { pendingNew = resolve; });
+  const requests = setup([patient('Alpha')], (_id, date) => {
+    if (date === '2026-11-25') return newDate;
+    dayReads += 1;
+    if (dayReads > 1) return oldRefresh;
+    return Response.json(day('alpha', { obligations: [dose('pending', 'pending', '2026-11-25T07:30:00Z')] }));
+  });
+  await upcoming().findByText('11:30 PM');
+  const focused = upcoming().getByRole('link', { name: 'Alpha' });
+  focused.focus();
+  fireEvent(window, new Event('focus'));
+  await vi.waitFor(() => expect(dayReads).toBe(2));
+  expect(document.activeElement).toBe(focused);
+  expect(upcoming().getByText('11:30 PM')).toBeTruthy();
+  expect(screen.getByRole('status').textContent).toMatch(/refreshing/i);
+  expect(attention().queryByText('Nothing needs attention.')).toBeNull();
+  vi.setSystemTime(new Date('2026-11-25T08:00:00Z'));
+  fireEvent(window, new Event('focus'));
+  expect(upcoming().queryByText('11:30 PM')).toBeNull();
+  await vi.waitFor(() => expect(requests.mock.calls.some(([url]) => String(url).endsWith('/days/2026-11-25'))).toBe(true));
+  await screen.findByText('November 25, 2026');
+  expect(screen.queryByText('November 24, 2026')).toBeNull();
+  expect(attention().queryByText('Nothing needs attention.')).toBeNull();
+  await act(async () => pendingNew(Response.json(day('alpha', { date: '2026-11-25' }))));
+  await attention().findByText('Nothing needs attention.');
+  await act(async () => finishOld(new Response(null, { status: 404 })));
+  expect(attention().queryByText('No schedule yet')).toBeNull();
+  expect(attention().getByText('Nothing needs attention.')).toBeTruthy();
+});
+
+it('displays the result of a slow read that crosses the refresh interval', async () => {
+  vi.useRealTimers();
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+  vi.setSystemTime(new Date('2026-11-25T02:00:00Z'));
+  let complete!: (response: Response) => void;
+  const slow = new Promise<Response>((resolve) => { complete = resolve; });
+  let reads = 0;
+  await act(async () => {
+    setup([patient('Alpha')], () => ++reads === 1 ? slow : new Promise<Response>(() => {}));
+  });
+  expect(screen.getByRole('status').textContent).toMatch(/loading/i);
+  await act(async () => vi.advanceTimersByTimeAsync(60_000));
+  await act(async () => complete(Response.json(day('alpha', { obligations: [dose('missed', 'missed')] }))));
+  expect(attention().getByText('1 missed')).toBeTruthy();
+});
+
+it('refreshes elapsed slots each minute and switches dates at clinic midnight without focus', async () => {
+  vi.useRealTimers();
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+  vi.setSystemTime(new Date('2026-11-25T07:58:45Z'));
+  await act(async () => {
+    setup([patient('Alpha')], (_id, date) => Response.json(day('alpha', {
+      date,
+      obligations: date === today ? [dose('pending', 'pending', '2026-11-25T07:59:00Z')] : [],
+    })));
+  });
+  expect(upcoming().getByText('11:59 PM')).toBeTruthy();
+  await act(async () => vi.advanceTimersByTimeAsync(60_000));
+  expect(attention().getByText('Past planned time — no outcome recorded (1)')).toBeTruthy();
+  expect(upcoming().getByText('No upcoming doses.')).toBeTruthy();
+  await act(async () => vi.advanceTimersByTimeAsync(15_000));
+  expect(screen.getByText('November 25, 2026')).toBeTruthy();
+  expect(attention().getByText('Nothing needs attention.')).toBeTruthy();
+});

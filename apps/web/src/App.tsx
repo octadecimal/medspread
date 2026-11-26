@@ -1,11 +1,12 @@
 import type { RuntimeConfig } from '@medspread/contracts';
-import { NavLink, Navigate, Route, Routes } from 'react-router';
+import { Link, NavLink, Route, Routes } from 'react-router';
 import { ClinicSettings } from './ClinicSettings';
 import { Drugs } from './catalog/Drugs';
 import { Meetings } from './catalog/Meetings';
 import { useResource } from './catalog/resource';
 import { Patients } from './patients/Patients';
 import { RouteError } from './RouteError';
+import { Today } from './Today';
 
 const pages = ['Patients', 'Drugs', 'Meetings', 'Settings'] as const;
 
@@ -15,7 +16,7 @@ export function App() {
     <>
       <header className="masthead">
         <div className="shell">
-          <span className="brand">medspread</span>
+          <Link className="brand" to="/">medspread</Link>
           <nav className="tabs order-3 w-full sm:order-none sm:w-auto" aria-label="Main navigation">
             {pages.map((label) => (
               <NavLink key={label} className="nav-link" to={'/' + label.toLowerCase()}>{label}</NavLink>
@@ -29,7 +30,7 @@ export function App() {
       </header>
       <main className="shell content">
         <Routes>
-          <Route path="/" element={<Navigate to="/patients" replace />} />
+          <Route path="/" element={<Today />} />
           <Route path="/patients/:patientId?/:tab?" element={<Patients />} />
           <Route path="/drugs" element={<Drugs />} />
           <Route path="/meetings" element={<Meetings />} />

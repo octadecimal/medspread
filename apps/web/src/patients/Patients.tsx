@@ -1,18 +1,15 @@
 import type { Immutable } from '@hookstate/core';
 import { Temporal } from '@js-temporal/polyfill';
-import type { ClinicSettings, DayPlan, DoseStatus, Patient } from '@medspread/contracts';
+import type { ClinicSettings, DayPlan, Patient } from '@medspread/contracts';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
 import { LoadError, useResource } from '../catalog/resource';
 import { DayWorkspace, readWindow, WindowFields } from '../days/day-settings';
 import { clinicDate, useDay, useRecordWrite } from '../days/day-store';
+import { summarizeDoses } from '../days/dose-summary';
 import { formatWindow } from '../time';
 import { RouteError } from '../RouteError';
-import { patientTabs, PatientTabs, type PatientTab } from './patient-tabs';
-
-function patientUrl(id: string, tab: PatientTab, date = '') {
-  return '/patients/' + encodeURIComponent(id) + '/' + tab.toLowerCase() + (date ? '?date=' + date : '');
-}
+import { patientTabs, PatientTabs, patientUrl, type PatientTab } from './patient-tabs';
 
 function validDate(date: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date.startsWith('0000')) return false;
@@ -24,23 +21,8 @@ function validDate(date: string) {
 }
 
 function DoseProgress({ day }: { day: Immutable<DayPlan> }) {
-  const statuses = new Map<string, DoseStatus>();
-  for (const { obligation } of day.scheduledCarryovers) statuses.set(obligation.id, obligation.status);
-  for (const dose of day.obligations) statuses.set(dose.id, dose.status);
-  for (const { obligationId } of day.receivedAdministrations) {
-    if (statuses.get(obligationId) !== 'cancelled') statuses.set(obligationId, 'given');
-  }
-  const relevant = [...statuses.values()].filter((status) => status !== 'cancelled');
-  const count = (status: DoseStatus) => relevant.filter((value) => value === status).length;
-  const given = count('given');
-  const total = relevant.length;
-  const attention = (['delayed', 'missed', 'refused'] as const).flatMap((status) => {
-    const number = count(status);
-    return number ? [number + ' ' + status] : [];
-  });
-  if (day.scheduleStatus === 'needs-review') attention.push('Schedule needs updating');
-  else if (day.needsRefresh) attention.push('Review inherited settings');
-  else if (day.scheduleStatus === 'draft' && (count('pending') || count('delayed'))) attention.push('Schedule not generated');
+  const { doses, given, attention } = summarizeDoses(day);
+  const total = doses.length;
 
   return <>
     <span>{total ? `${given} of ${total} given` : 'No doses'}</span>
