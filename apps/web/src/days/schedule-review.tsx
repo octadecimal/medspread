@@ -39,6 +39,9 @@ export function ScheduleProblems({ day, result }: { day: Immutable<DayPlan>; res
       ? 'Schedule is incomplete' : resultLabels[result.status]}</h2>
     {result.status === 'search-limit' && <p className="muted">The search ended before finding a complete schedule or proving that none exists.</p>}
     <ScheduleIssues day={day} result={result} />
+    {!!result.warnings?.length && <ul className="issue-list" aria-label="Schedule warnings">
+      {result.warnings.map(({ message, medicationIds }) => <li key={medicationIds.join(',') + message}>{message}</li>)}
+    </ul>}
   </>;
 }
 
@@ -111,6 +114,9 @@ export function ScheduleReview({ day, archived, busy, refresh, update }: {
         {day.scheduleStatus === 'needs-review' && <p>Existing slots are shown until you generate an updated schedule.</p>}
         {day.needsRefresh && <p>Inherited settings have changed. Review them in the Settings tab.</p>}
         {saved && <p>{result.optimalityProven ? 'Proven optimal schedule' : 'Best schedule found. The slots satisfy the rules.'}</p>}
+        {saved && !!result.warnings?.length && <ul className="issue-list" aria-label="Schedule warnings">
+          {result.warnings.map(({ message, medicationIds }) => <li key={medicationIds.join(',') + message}>{message}</li>)}
+        </ul>}
       </div>
       {!archived && <div className="actions">
         <button type="button" className="primary" disabled={changing} onClick={() => void generate()}>Generate schedule</button>

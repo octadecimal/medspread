@@ -213,6 +213,8 @@ it('blocks infeasible results and requires another generate after a stale respon
         localTime: '10:30', offset: '-08:00', ownerDayId: 'day' }] : [],
       unresolved: feasible ? [] : ['dose'],
       conflicts: feasible ? [] : [{ ruleId: 'meeting', message: 'Meeting blocks the required slot.', medicationIds: ['med'], obligationIds: ['dose'] }],
+      warnings: feasible ? [{ ruleId: 'medication-window', message: 'Could not place a dose in every allowed medication window.',
+        medicationIds: ['med'], obligationIds: ['dose'] }] : [],
       discrepancies: [], carryForward: [],
     } });
   }, () => day);
@@ -231,6 +233,7 @@ it('blocks infeasible results and requires another generate after a stale respon
   await user.click(screen.getByRole('button', { name: 'Generate schedule' }));
   await screen.findByText('Schedule ready');
   await screen.findByText('Best schedule found. The slots satisfy the rules.');
+  await screen.findByText('Could not place a dose in every allowed medication window.');
   expect(applies).toBe(2);
 });
 

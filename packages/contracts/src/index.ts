@@ -303,6 +303,7 @@ export interface ScheduleResult {
   assignments: ScheduleAssignment[];
   unresolved: string[];
   conflicts: ScheduleIssue[];
+  warnings?: ScheduleIssue[];
   discrepancies: ScheduleIssue[];
   carryForward: ScheduleCarryForward[];
   objective: { spreadSquaredMinutes: number; movementMinutes: number } | null;

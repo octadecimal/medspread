@@ -49,13 +49,15 @@ describe('scheduler', () => {
     fixture.actualAdministrations = [{ obligationId: 'a1', eventId: 'given', occurredAt: date + 'T08:17:01Z' }];
     expect(solve(fixture)).toMatchObject({ status: 'optimal', assignments: [{ localTime: '10:00' }] });
     fixture.day.obligations[1]!.pinnedAt = at('08:30');
-    expect(solve(fixture)).toMatchObject({ status: 'infeasible', conflicts: [expect.objectContaining({ ruleId: 'medication-window' })] });
+    expect(solve(fixture)).toMatchObject({ status: 'optimal', assignments: [{ localTime: '08:30' }],
+      warnings: [expect.objectContaining({ ruleId: 'medication-window' })] });
   });
 
   it('covers as many distinct windows as possible when doses are fewer than windows', () => {
     const a = medication('a', { allowedWindows: [
       { start: '08:00', end: '08:30' }, { start: '08:30', end: '09:00' }, { start: '10:00', end: '10:00' },
     ] });
+    expect(solve(input([a])).warnings).toEqual([expect.objectContaining({ ruleId: 'medication-window' })]);
     expect(solve(input([a]))).toMatchObject({ status: 'optimal', assignments: [{ localTime: '08:30' }] });
   });
 
