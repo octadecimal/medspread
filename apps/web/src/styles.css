@@ -98,7 +98,7 @@
     background: transparent;
   }
   .time-segments :is(input, select):focus { outline: 0; background: #e5efff; }
-  .time-segments input { appearance: textfield; width: 2.75ch; text-align: center; }
+  .time-segments input { appearance: textfield; width: 4ch; text-align: center; }
   .time-segments input::-webkit-inner-spin-button,
   .time-segments input::-webkit-outer-spin-button { appearance: none; margin: 0; }
   .time-segments select { appearance: none; width: auto; }
