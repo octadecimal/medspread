@@ -135,6 +135,27 @@ it.each([['11:30', '14:00'], ['12:00', '14:00'], ['12:30', null]])(
   },
 );
 
+it('keeps automatic regeneration after the actual while allowing a manual full-day retry', async () => {
+  const { day } = await setup([
+    { ...drug, requiredCount: 4, dailyMaximum: 4, minIntervalMinutes: 240 },
+    { ...drug, name: 'Fictional B', requiredCount: 1 },
+  ], { start: '06:00', end: '22:00' });
+  const recorded = day.obligations.find(({ medication }) => medication.rules.name === 'Fictional B')!;
+  const occurredAt = date + 'T11:30:00.000Z';
+  vi.spyOn(Date, 'now').mockReturnValue(Date.parse(occurredAt));
+  const { body: saved } = await api.post('/api/doses/' + recorded.id + '/events')
+    .send({ ...write(day.version), status: 'given', occurredAt }).expect(201);
+  const before: DayPlan = (await api.get(url(day)).expect(200)).body;
+  const automatic = await api.post(url(day) + '/schedule-preview')
+    .send({ ...write(saved.ownerDayVersion), remainingOnly: true }).expect(201);
+  expect(automatic.body.result).toMatchObject({ status: 'infeasible', assignments: [] });
+  const manual = await preview(before);
+  expect(manual.result).toMatchObject({ status: 'optimal', unresolved: [] });
+  expect(Date.parse(manual.result.assignments[0]!.scheduledAt)).toBeLessThan(Date.parse(occurredAt));
+  await api.post(url(day) + '/schedule-apply').send({ ...write(before.version), proposalId: manual.id }).expect(200)
+    .expect(({ body }) => expect(body.scheduleFrom).toBeNull());
+});
+
 it('rejects a full-window proposal created before same-day actuals always bounded remaining slots', async () => {
   const { day } = await setup([{ ...drug, minIntervalMinutes: 120 }], { start: '08:00', end: '14:00' });
   const ready = await approve(day);

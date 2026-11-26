@@ -73,6 +73,36 @@ describe('scheduler', () => {
     expect(solve(fixture).assignments).toMatchObject([{ obligationId: 'a2', scheduledAt: at('14:00') }]);
   });
 
+  it('fits four doses with four-hour spacing around an unrelated actual in an ordinary day', () => {
+    const a = medication('a', { requiredCount: 4, minIntervalMinutes: 240 });
+    const b = medication('b');
+    const fixture = input([a, b], [dose(a), dose(a, 2), dose(a, 3), dose(a, 4), dose(b, 1, { status: 'given' })]);
+    fixture.day.medicationWindow = { start: '06:00', end: '22:00' };
+    fixture.actualAdministrations = [{ obligationId: 'b1', eventId: 'given', occurredAt: at('11:30') }];
+
+    const result = solve(fixture);
+    expect(result.status).toBe('optimal');
+    expect(result.assignments.map(({ obligationId }) => obligationId)).toEqual(['a1', 'a2', 'a3', 'a4']);
+    const times = result.assignments.map(({ scheduledAt }) => Date.parse(scheduledAt));
+    expect(times[0]).toBeLessThan(Date.parse(at('11:30')));
+    expect(times.slice(1).every((time, index) => time - times[index]! >= 4 * 60 * 60_000)).toBe(true);
+    expect(result.objective?.spreadSquaredMinutes).toBe(600);
+  });
+
+  it('finds a full-day plan within the default budget when an unrestricted dose also needs a slot', () => {
+    const a = medication('a');
+    const b = medication('b', { requiredCount: 4, minIntervalMinutes: 240 });
+    const c = medication('c');
+    const fixture = input([a, b, c], [dose(a), dose(b), dose(b, 2), dose(b, 3), dose(b, 4), dose(c, 1, { status: 'given' })]);
+    fixture.day.medicationWindow = { start: '06:00', end: '22:00' };
+    fixture.actualAdministrations = [{ obligationId: 'c1', eventId: 'given', occurredAt: at('11:30') }];
+
+    const result = solve(fixture);
+    expect(['optimal', 'feasible']).toContain(result.status);
+    expect(result.unresolved).toEqual([]);
+    expect(result.assignments.map(({ obligationId }) => obligationId).sort()).toEqual(['a1', 'b1', 'b2', 'b3', 'b4']);
+  });
+
   it.each([['a', 'b'], ['b', 'a']])('matches exhaustive gap scoring after actual doses with medication IDs %s/%s', (firstId, secondId) => {
     const a = medication(firstId, { requiredCount: 4, minIntervalMinutes: 240 });
     const b = medication(secondId, { requiredCount: 4, minIntervalMinutes: 240 });

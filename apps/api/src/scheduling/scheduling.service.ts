@@ -68,7 +68,9 @@ export class SchedulingService {
       badFields([{ field: 'scheduleFrom', message: 'Choose a time on this clinic day.' }]);
     }
     const fingerprint = contextFingerprint(input, scheduleFrom);
-    const solving = this.workerTail.then(() => runScheduler({ ...input, day: { ...input.day, scheduleFrom } }));
+    const solving = this.workerTail.then(() => runScheduler({
+      ...input, day: { ...input.day, scheduleFrom }, remainingOnly: request.remainingOnly,
+    }));
     this.workerTail = solving.catch(() => undefined);
     const computed = await solving;
     return idempotentWrite(this.database, route, request, async (manager) => {
