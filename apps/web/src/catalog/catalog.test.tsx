@@ -221,7 +221,7 @@ it('sends manually entered medication rules and keeps the form open for field er
   });
 });
 
-it('defaults the clinic timezone and rerenders after an explicit save', async () => {
+it('defaults the clinic timezone and medication window and rerenders after an explicit save', async () => {
   const user = userEvent.setup();
   const saved = { timezone: 'Europe/Paris', medicationWindow: { start: '07:15', end: '18:30' } };
   vi.spyOn(Intl, 'supportedValuesOf').mockReturnValue(['America/Los_Angeles', 'UTC', 'Europe/Paris']);
@@ -239,7 +239,12 @@ it('defaults the clinic timezone and rerenders after an explicit save', async ()
   const start = screen.getByLabelText('Medication window start hour');
   const end = screen.getByLabelText('Medication window end hour');
   expect((timezone as HTMLInputElement).value).toBe('America/Los_Angeles');
-  for (const field of [start, end]) expect((field as HTMLInputElement).value).toBe('');
+  expect((start as HTMLInputElement).value).toBe('6');
+  expect((end as HTMLInputElement).value).toBe('10');
+  expect(screen.getByLabelText<HTMLInputElement>('Medication window start minute').value).toBe('00');
+  expect(screen.getByLabelText<HTMLInputElement>('Medication window end minute').value).toBe('00');
+  expect(screen.getByLabelText<HTMLSelectElement>('Medication window start AM/PM').value).toBe('AM');
+  expect(screen.getByLabelText<HTMLSelectElement>('Medication window end AM/PM').value).toBe('PM');
   fireEvent.change(timezone, { target: { value: 'Europe/Paris' } });
   enterTime('Medication window start', '7', '15', 'AM');
   enterTime('Medication window end', '6', '30', 'PM');
