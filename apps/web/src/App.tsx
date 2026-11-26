@@ -1,14 +1,14 @@
 import type { RuntimeConfig } from '@medspread/contracts';
 import { Link, NavLink, Route, Routes } from 'react-router';
 import { ClinicSettings } from './ClinicSettings';
-import { Drugs } from './catalog/Drugs';
+import { Medications } from './catalog/Medications';
 import { Meetings } from './catalog/Meetings';
 import { useResource } from './catalog/resource';
 import { Patients } from './patients/Patients';
 import { RouteError } from './RouteError';
 import { Today } from './Today';
 
-const pages = ['Patients', 'Drugs', 'Meetings', 'Settings'] as const;
+const pages = ['Patients', 'Medications', 'Meetings', 'Settings'] as const;
 
 export function App() {
   const config = useResource<RuntimeConfig | null>('/runtime-config', null);
@@ -32,7 +32,7 @@ export function App() {
         <Routes>
           <Route path="/" element={<Today />} />
           <Route path="/patients/:patientId?/:tab?" element={<Patients />} />
-          <Route path="/drugs" element={<Drugs />} />
+          <Route path="/medications" element={<Medications />} />
           <Route path="/meetings" element={<Meetings />} />
           <Route path="/settings" element={<ClinicSettings />} />
           <Route path="*" element={<RouteError message="Page not found." />} />

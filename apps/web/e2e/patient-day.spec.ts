@@ -64,7 +64,7 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
   await button('Save clinic settings').click();
   await expect(page.getByText('Settings saved.')).toBeVisible();
 
-  await page.getByRole('link', { name: 'Drugs', exact: true }).click();
+  await page.getByRole('link', { name: 'Medications', exact: true }).click();
   await button('Add medication').click();
   await page.getByLabel('Name', { exact: true }).fill('Training medication');
   await page.getByLabel('Required daily count').fill('4');
@@ -325,10 +325,10 @@ test('reveals the first invalid medication field and saves row drafts across tab
   const save = button('Save medication');
   const name = page.getByRole('textbox', { name: 'Name', exact: true });
   await page.goto('/');
-  await page.getByRole('link', { name: 'Drugs', exact: true }).click();
+  await page.getByRole('link', { name: 'Medications', exact: true }).click();
   await button('Add medication').click();
   await expect(page.getByRole('heading', { name: 'Add medication', level: 1 })).toBeFocused();
-  await expect(page.getByRole('region', { name: 'Drugs', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Medications', exact: true })).toHaveCount(0);
   await tab('Timing').click();
   await button('Add window').click();
   await enterTime(page, 'Window start', '8', '0', 'AM');
@@ -360,7 +360,7 @@ test('reveals the first invalid medication field and saves row drafts across tab
   await tab('Basics').click();
   await save.click();
   await expect(page.getByText('Tab validation medication', { exact: true })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Drugs', level: 1 })).toBeFocused();
+  await expect(page.getByRole('heading', { name: 'Medications', level: 1 })).toBeFocused();
   expect(writes).toEqual([{
     name: 'Tab validation medication', strengthForm: 'Example form', doseInstructions: 'Example instructions',
     requiredCount: 1, dailyMaximum: 1, minIntervalMinutes: null, maxIntervalMinutes: null,

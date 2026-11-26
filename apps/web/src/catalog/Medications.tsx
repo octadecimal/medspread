@@ -64,18 +64,18 @@ const tabFields = {
   Timing: ['minIntervalMinutes', 'maxIntervalMinutes', 'allowedWindows', 'fixedTimes'],
   Separation: ['separations'],
 } as const;
-type DrugTab = keyof typeof tabFields;
-const tabs = Object.keys(tabFields) as DrugTab[];
+type MedicationTab = keyof typeof tabFields;
+const tabs = Object.keys(tabFields) as MedicationTab[];
 
-export function DrugFields({ row, rows, errors }: {
+export function MedicationRuleFields({ row, rows, errors }: {
   row: Immutable<Medication> | undefined;
   rows: Immutable<Medication[]>;
   errors?: readonly FieldError[];
 }) {
-  const [active, setActive] = useState<DrugTab>('Basics');
+  const [active, setActive] = useState<MedicationTab>('Basics');
   const id = useId();
-  const tabId = (tab: DrugTab) => id + '-tab-' + tab;
-  const panelId = (tab: DrugTab) => id + '-panel-' + tab;
+  const tabId = (tab: MedicationTab) => id + '-tab-' + tab;
+  const panelId = (tab: MedicationTab) => id + '-panel-' + tab;
   const dailyCountHelp = id + '-daily-count-help';
   const targets = rows.filter((target) => target.id !== row?.id && !target.archivedAt);
 
@@ -90,7 +90,7 @@ export function DrugFields({ row, rows, errors }: {
     }
   }, [errors]);
 
-  const panels: Record<DrugTab, ReactNode> = {
+  const panels: Record<MedicationTab, ReactNode> = {
     Basics: (
       <div className="fields">
         <label className="wide">Name<input name="name" defaultValue={row?.name} required /></label>
@@ -160,7 +160,7 @@ export function DrugFields({ row, rows, errors }: {
 
   return (
     <>
-      <div className="drug-tabs" role="tablist" aria-label="Medication sections">
+      <div className="medication-tabs" role="tablist" aria-label="Medication sections">
         {tabs.map((tab, index) => <button key={tab} id={tabId(tab)} type="button" role="tab"
           aria-selected={tab === active} aria-controls={panelId(tab)} tabIndex={tab === active ? 0 : -1}
           onClick={() => setActive(tab)} onKeyDown={(event) => {
@@ -192,15 +192,15 @@ export function DrugFields({ row, rows, errors }: {
   );
 }
 
-export function Drugs() {
+export function Medications() {
   return (
     <Catalog<Medication, MedicationInput>
       path="/medications"
-      title="Drugs"
+      title="Medications"
       noun="medication"
       standaloneEditor
       readForm={readMedication}
-      renderFields={(row, rows, errors) => <DrugFields row={row} rows={rows} errors={errors} />}
+      renderFields={(row, rows, errors) => <MedicationRuleFields row={row} rows={rows} errors={errors} />}
       summarize={(row) => [row.strengthForm, `${row.requiredCount} required daily`, `${row.dailyMaximum} maximum`].filter(Boolean).join(' · ')}
     />
   );

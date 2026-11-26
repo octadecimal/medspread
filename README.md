@@ -23,7 +23,7 @@ Serve the built web app with an SPA fallback to `index.html` for direct navigati
 
 ## Daily workflow
 
-1. In Settings, set the clinic timezone and medication window. Type the hour, press Tab to enter the minutes, then press Tab and choose AM or PM. Add fictional medications in Drugs and meeting templates in Meetings.
+1. In Settings, set the clinic timezone and medication window. Type the hour, press Tab to enter the minutes, then press Tab and choose AM or PM. Add fictional medications in Medications and meeting templates in Meetings.
 2. In Patients, add a patient, select a date, and create a patient day. Use the Medications and Meetings tabs to assign items. Open the patient Settings tab to change the daily window or patient defaults. Return to Schedule to generate the day. Choose **Today only** or **Also use for future days**. Review and refresh an existing day explicitly when its baseline changes.
 3. Select **Generate schedule**. A complete schedule is saved directly to the timeline and dose checklist. Each day is planned independently, including past dates, using its medication window and any saved resume time. The scheduler favors even gaps between outstanding doses, measured in elapsed time. It favors the available endpoints for multiple doses and uses the latest actual time to anchor the first gap when a dose has already been given. Meetings block administration slots. The result indicates whether optimality was proven. If the search stops without a complete schedule or proof of infeasibility, the result reports that limit.
 

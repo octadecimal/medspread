@@ -9,7 +9,7 @@ import { createApp } from '../src/main';
 import { ScheduleActuals } from '../src/scheduling/schedule-actuals';
 import { SchedulingService } from '../src/scheduling/scheduling.service';
 
-const drug: MedicationInput = {
+const medicationInput: MedicationInput = {
   name: 'Fictional A', strengthForm: 'Example form', doseInstructions: 'Example directions',
   requiredCount: 2, dailyMaximum: 3, allowedWindows: [], fixedTimes: [], minIntervalMinutes: null,
   maxIntervalMinutes: null, separations: [],
@@ -33,7 +33,7 @@ afterEach(async () => {
 });
 
 async function setup(
-  medications: MedicationInput[] = [drug],
+  medications: MedicationInput[] = [medicationInput],
   window = { start: '08:00', end: '10:00' },
   regimenDate = date,
   regimenStartAt?: string,
@@ -62,7 +62,7 @@ async function approve(day: DayPlan): Promise<DayPlan> {
 }
 
 it('previews a late wake, saves the proposal boundary once and leaves the next day at its usual hours', async () => {
-  const { day, path } = await setup([drug], { start: '08:00', end: '18:00' });
+  const { day, path } = await setup([medicationInput], { start: '08:00', end: '18:00' });
   const scheduleFrom = date + 'T09:00:00.000Z';
   const proposal = await preview(day, Object.assign(write(day.version), { scheduleFrom }));
   expect(proposal.result.assignments.map(({ scheduledAt }) => scheduledAt)).toEqual([scheduleFrom, date + 'T18:00:00.000Z']);
@@ -81,7 +81,7 @@ it('previews a late wake, saves the proposal boundary once and leaves the next d
 });
 
 it('keeps a late actual at its exact recorded time and spaces the next dose from it', async () => {
-  const { day } = await setup([{ ...drug, fixedTimes: ['08:00'], minIntervalMinutes: 120 }], { start: '08:00', end: '11:30' });
+  const { day } = await setup([{ ...medicationInput, fixedTimes: ['08:00'], minIntervalMinutes: 120 }], { start: '08:00', end: '11:30' });
   const ready = await approve(day);
   const first = ready.obligations.find(({ currentPlannedAt }) => currentPlannedAt === date + 'T08:00:00.000Z')!;
   const eventPath = '/api/doses/' + first.id + '/events';
@@ -109,7 +109,7 @@ it('rejects malformed, offsetless and off-date resume times', async () => {
 
 it.each([['11:30', '14:00'], ['12:00', '14:00'], ['12:30', null]])(
   'replans after an 11:00 dose is given at %s and retains the schedule if the remaining dose cannot fit', async (actual, next) => {
-    const { day } = await setup([{ ...drug, fixedTimes: ['11:00'], minIntervalMinutes: 120 }], { start: '08:00', end: '14:00' });
+    const { day } = await setup([{ ...medicationInput, fixedTimes: ['11:00'], minIntervalMinutes: 120 }], { start: '08:00', end: '14:00' });
     const ready = await approve(day);
     const first = ready.obligations.find(({ currentPlannedAt }) => currentPlannedAt === date + 'T11:00:00.000Z')!;
     const occurredAt = date + 'T' + actual + ':00.000Z';
@@ -157,7 +157,7 @@ it('keeps automatic regeneration after the actual while allowing a manual full-d
 });
 
 it('rejects a full-window proposal created before same-day actuals always bounded remaining slots', async () => {
-  const { day } = await setup([{ ...drug, minIntervalMinutes: 120 }], { start: '08:00', end: '14:00' });
+  const { day } = await setup([{ ...medicationInput, minIntervalMinutes: 120 }], { start: '08:00', end: '14:00' });
   const ready = await approve(day);
   const occurredAt = date + 'T12:00:00.000Z';
   vi.spyOn(Date, 'now').mockReturnValue(Date.parse(occurredAt));
@@ -180,7 +180,7 @@ it('rejects a full-window proposal created before same-day actuals always bounde
 });
 
 it('generates no required doses at zero and reconciles positive and zero day overrides', async () => {
-  const { day, path } = await setup([{ ...drug, requiredCount: 0 }]);
+  const { day, path } = await setup([{ ...medicationInput, requiredCount: 0 }]);
   const medicationId = day.medications[0]!.medicationId;
   const dayPath = path + '/days/' + date;
   expect(day.medications[0]!.rules.requiredCount).toBe(0);
@@ -188,13 +188,13 @@ it('generates no required doses at zero and reconciles positive and zero day ove
   expect((await preview(day)).result).toMatchObject({ status: 'optimal', assignments: [], unresolved: [] });
 
   const increased: DayPlan = (await api.put(dayPath).send({ ...write(day.version), kind: 'medication', medicationId,
-    value: drug }).expect(200)).body;
+    value: medicationInput }).expect(200)).body;
   expect(increased.obligations.map(({ status }) => status)).toEqual(['pending', 'pending']);
   const approved = await approve(increased);
   const first = approved.obligations[0]!;
   const pinned: DayPlan = (await api.put(url(day) + '/doses/' + first.id + '/pin')
     .send({ ...write(approved.version), pinnedAt: first.currentPlannedAt }).expect(200)).body;
-  const zero = { ...write(pinned.version), kind: 'medication', medicationId, value: { ...drug, requiredCount: 0 } };
+  const zero = { ...write(pinned.version), kind: 'medication', medicationId, value: { ...medicationInput, requiredCount: 0 } };
   await api.put(dayPath).send(zero).expect(409).expect(({ body }) => expect(body.code).toBe('pinned-cancellation'));
   const reduced: DayPlan = (await api.put(dayPath).send({ ...zero, confirmPinnedCancellation: true }).expect(200)).body;
   expect(reduced.obligations).toMatchObject(approved.obligations.map(({ id, currentPlannedAt, originalScheduledAt }) => ({
@@ -204,9 +204,9 @@ it('generates no required doses at zero and reconciles positive and zero day ove
 });
 
 it('preserves catalog rules and day history across the zero-count migration', async () => {
-  const { day, path } = await setup([{ ...drug, fixedTimes: ['08:00'], allowedWindows: [{ start: '08:00', end: '10:00' }] },
-    { ...drug, name: 'Fictional B' }]);
-  const first = day.medications.find(({ rules }) => rules.name === drug.name)!;
+  const { day, path } = await setup([{ ...medicationInput, fixedTimes: ['08:00'], allowedWindows: [{ start: '08:00', end: '10:00' }] },
+    { ...medicationInput, name: 'Fictional B' }]);
+  const first = day.medications.find(({ rules }) => rules.name === medicationInput.name)!;
   const second = day.medications.find(({ medicationId }) => medicationId !== first.medicationId)!;
   const firstPath = '/api/medications/' + first.medicationId;
   const saved = (await api.put(firstPath).send({ ...first.rules,
@@ -235,7 +235,7 @@ it('preserves catalog rules and day history across the zero-count migration', as
   expect(await database.query('PRAGMA foreign_key_check')).toEqual([]);
   await expect(database.query('DELETE FROM medication WHERE id = ?', [first.medicationId])).rejects.toThrow(/FOREIGN KEY/);
 
-  const zero = (await api.post('/api/medications').send({ ...drug, requiredCount: 0 }).expect(201)).body;
+  const zero = (await api.post('/api/medications').send({ ...medicationInput, requiredCount: 0 }).expect(201)).body;
   await database.undoLastMigration();
   await expect(database.undoLastMigration()).rejects.toThrow('CHECK constraint failed');
   await database.runMigrations();
@@ -245,7 +245,7 @@ it('preserves catalog rules and day history across the zero-count migration', as
 });
 
 it('plans four doses for the entire first day with no anchor and enforces same-day spacing', async () => {
-  const { day, path } = await setup([{ ...drug, requiredCount: 4, dailyMaximum: 4,
+  const { day, path } = await setup([{ ...medicationInput, requiredCount: 4, dailyMaximum: 4,
     minIntervalMinutes: 60, maxIntervalMinutes: 60 }], { start: '08:00', end: '11:30' });
   const meeting = (await api.post('/api/meetings').send({
     name: 'Fictional check-in', startTime: '08:00', durationMinutes: 15,
@@ -260,7 +260,7 @@ it('plans four doses for the entire first day with no anchor and enforces same-d
 });
 
 it('keeps an approved midnight slot independent of a meeting assigned to the previous day', async () => {
-  const { day, path } = await setup([{ ...drug, requiredCount: 1 }], { start: '00:00', end: '00:00' });
+  const { day, path } = await setup([{ ...medicationInput, requiredCount: 1 }], { start: '00:00', end: '00:00' });
   const priorPath = path + '/days/2099-01-01';
   const prior: DayPlan = (await api.post(priorPath).send(key()).expect(201)).body;
   const approved = await approve(day);
@@ -335,7 +335,7 @@ it('does not persist a preview when the selected day changes while the worker ru
 });
 
 it('checks the selected day effective event identity across concurrent writes', async () => {
-  const { day, path } = await setup([drug], undefined, '2099-01-01');
+  const { day, path } = await setup([medicationInput], undefined, '2099-01-01');
   const neighbor: DayPlan = (await api.post(path + '/days/2099-01-01').send(key()).expect(201)).body;
   const obligationId = day.obligations[0]!.id;
   const database = app.get(DataSource);
@@ -384,7 +384,7 @@ it('checks the selected day effective event identity across concurrent writes', 
 });
 
 it('keeps delayed obligations on their owner day and ignores its stored overnight bounds', async () => {
-  const { day, path } = await setup([{ ...drug, requiredCount: 1, minIntervalMinutes: 60, maxIntervalMinutes: 60 }],
+  const { day, path } = await setup([{ ...medicationInput, requiredCount: 1, minIntervalMinutes: 60, maxIntervalMinutes: 60 }],
     undefined, '2099-01-01');
   const yesterday: DayPlan = (await api.post(path + '/days/2099-01-01').send(key()).expect(201)).body;
   const pastPlan = '2099-01-01T09:00:00.000Z';
@@ -409,7 +409,7 @@ it('keeps delayed obligations on their owner day and ignores its stored overnigh
 });
 
 it('rejects non-approvable and malformed proposals and resolves legacy given doses without an actual anchor', async () => {
-  const { day } = await setup([{ ...drug, fixedTimes: ['08:00'] }], { start: '08:30', end: '10:00' });
+  const { day } = await setup([{ ...medicationInput, fixedTimes: ['08:00'] }], { start: '08:30', end: '10:00' });
   const invalid = await preview(day);
   expect(invalid.result.status).toBe('infeasible');
   await api.post(url(day) + '/schedule-apply').send({ ...write(day.version), proposalId: invalid.id }).expect(409);
@@ -440,7 +440,7 @@ it('pins and unpins outstanding doses with revision validation and invalidates p
 
 it('benchmarks 20 medications, 60 administrations and 48 slots while serving HTTP health', async () => {
   const { day } = await setup(Array.from({ length: 20 }, (_, index) => ({
-    ...drug, name: 'Fictional ' + index, requiredCount: 3, minIntervalMinutes: 90,
+    ...medicationInput, name: 'Fictional ' + index, requiredCount: 3, minIntervalMinutes: 90,
   })), { start: '00:00', end: '23:30' }, date, date + 'T00:00:00Z');
   const workerStarted = Promise.withResolvers<void>();
   const emit = Worker.prototype.emit;

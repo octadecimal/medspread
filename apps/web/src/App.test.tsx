@@ -20,7 +20,7 @@ it('keeps the development mode indicator in the header when switching tabs', asy
   expect(header.getByRole('status')).toBe(indicator);
   expect(indicator.getAttribute('title')).toBe('Future administrations allowed for testing');
   expect(screen.getByText(indicatorLabel)).toBe(indicator);
-  await userEvent.click(screen.getByRole('link', { name: 'Drugs' }));
+  await userEvent.click(screen.getByRole('link', { name: 'Medications' }));
   expect(header.getByText(indicatorLabel)).toBe(indicator);
   expect(screen.getByText(indicatorLabel)).toBe(indicator);
 });
