@@ -1,7 +1,8 @@
-import { Controller, Get, Module, type DynamicModule } from '@nestjs/common';
+import type { RuntimeConfig } from '@medspread/contracts';
+import { Controller, Get, Header, Inject, Module, type DynamicModule } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AdministrationController } from './administrations/administration.controller';
-import { AdministrationService } from './administrations/administration.service';
+import { ALLOW_FUTURE_ADMINISTRATIONS, AdministrationService } from './administrations/administration.service';
 import { MedicationsController, MeetingsController } from './catalog/catalog.controllers';
 import { MedicationsService } from './catalog/medications.service';
 import { MeetingsService } from './catalog/meetings.service';
@@ -21,13 +22,32 @@ class HealthController {
   }
 }
 
+@Controller('runtime-config')
+class RuntimeConfigController {
+  constructor(@Inject(ALLOW_FUTURE_ADMINISTRATIONS) private readonly allowFutureAdministrations: boolean) {}
+
+  @Get()
+  @Header('Cache-Control', 'no-store')
+  config(): RuntimeConfig {
+    return { allowFutureAdministrations: this.allowFutureAdministrations };
+  }
+}
+
 @Module({
   imports: [SchedulingModule],
-  controllers: [HealthController, ClinicSettingsController, MedicationsController, MeetingsController, PatientsController, DaysController, AdministrationController],
+  controllers: [HealthController, RuntimeConfigController, ClinicSettingsController, MedicationsController, MeetingsController, PatientsController, DaysController, AdministrationController],
   providers: [ClinicSettingsService, MedicationsService, MeetingsService, PatientsService, DaysService, AdministrationService],
 })
 export class AppModule {
   static forDatabase(database: string): DynamicModule {
-    return { module: AppModule, imports: [TypeOrmModule.forRoot(databaseOptions(database))] };
+    const allowFutureAdministrations = process.env.MEDSPREAD_ALLOW_FUTURE_ADMINISTRATIONS === '1';
+    if (allowFutureAdministrations && process.env.NODE_ENV === 'production') {
+      throw new Error('MEDSPREAD_ALLOW_FUTURE_ADMINISTRATIONS=1 cannot be used in production.');
+    }
+    return {
+      module: AppModule,
+      imports: [TypeOrmModule.forRoot(databaseOptions(database))],
+      providers: [{ provide: ALLOW_FUTURE_ADMINISTRATIONS, useValue: allowFutureAdministrations }],
+    };
   }
 }
