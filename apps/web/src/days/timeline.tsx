@@ -27,10 +27,16 @@ export function Timeline({ day }: { day: Immutable<DayPlan> }) {
     ...[...slots].map(([at, group]) => ({
       key: 'slot-' + at, when: at ? Date.parse(at) : Infinity,
       content: <>
-        <strong>{at ? 'Planned ' + plannedTime(at, day.date, day.timezone) : 'Without a planned slot'}</strong>
+        <div className="timeline-slot-heading">
+          {at ? <><span className="muted">Planned</span>{' '}<strong>{plannedTime(at, day.date, day.timezone)}</strong></> : <strong>Without a planned slot</strong>}
+        </div>
         <ul>
           {group.map((dose) => <li key={dose.id}>
-            {dose.medication.rules.name} · Dose {dose.ordinal} · {statusLabels[dose.status]}
+            <div className="timeline-dose-row">
+              <span className="timeline-medication">{dose.medication.rules.name}</span>
+              <span className="timeline-dose-number muted">Dose {dose.ordinal}</span>
+              <span className="status-tag" data-status={dose.status}>{statusLabels[dose.status]}</span>
+            </div>
             {dose.status === 'given' && <ActualTime key={day.version} id={dose.id} timezone={day.timezone} />}
           </li>)}
         </ul>

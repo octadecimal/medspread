@@ -108,7 +108,7 @@ it('allows one-click generation of the full day after creating a previously miss
   await screen.findByText('Schedule ready');
   await screen.findByText('Proven optimal schedule');
   const timeline = within(screen.getByRole('region', { name: 'Daily timeline' }));
-  expect(timeline.getByText('Planned 8:00 AM')).toBeTruthy();
+  expect(timeline.getByText((_, element) => element?.textContent === 'Planned 8:00 AM', { selector: '.timeline-slot-heading' })).toBeTruthy();
   expect(request.mock.calls.filter(([path]) => path === '/api/days/day/schedule-apply')).toHaveLength(1);
 });
 
@@ -127,7 +127,8 @@ it('orders planned doses by instant and keeps repeated local times distinguishab
   expect(list.getAllByText(/^(Planned|Unscheduled)/).map(({ textContent }) => textContent))
     .toEqual([...planned, 'Unscheduled']);
   const timeline = within(screen.getByRole('region', { name: 'Daily timeline' }));
-  expect(timeline.getAllByText(/^Planned/).map(({ textContent }) => textContent)).toEqual(planned);
+  expect(timeline.getAllByText((_, element) => element?.textContent?.startsWith('Planned ') ?? false,
+    { selector: '.timeline-slot-heading' }).map(({ textContent }) => textContent)).toEqual(planned);
 });
 
 it('offers explicit outcomes and focuses the administration dialog', async () => {
@@ -272,7 +273,8 @@ it.each(['record', 'correct'])('automatically replans after a same-day Given %s'
   fireEvent.change(dialog.getByLabelText('Given at AM/PM'), { target: { value: correcting ? 'PM' : 'AM' } });
   await user.click(dialog.getByRole('button', { name: correcting ? 'Save correction' : 'Save outcome' }));
   const timeline = within(screen.getByRole('region', { name: 'Daily timeline' }));
-  await timeline.findByText('Planned ' + (correcting ? '2:00 PM' : '1:30 PM'));
+  await timeline.findByText((_, element) => element?.textContent === 'Planned ' + (correcting ? '2:00 PM' : '1:30 PM'),
+    { selector: '.timeline-slot-heading' });
   expect(screen.queryByRole('dialog')).toBeNull();
   const writes = request.mock.calls.filter(([, options]) => options?.method === 'POST')
     .map(([path, options]) => ({ path, body: JSON.parse(String(options?.body)) }));
