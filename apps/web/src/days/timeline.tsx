@@ -1,19 +1,8 @@
 import type { Immutable } from '@hookstate/core';
-import type { AdministrationHistory, DayPlan, DoseObligation } from '@medspread/contracts';
-import { useResource } from '../catalog/resource';
+import type { DayPlan, DoseObligation } from '@medspread/contracts';
 import { formatTime } from '../time';
-import { clinicOccurrences, clinicTimestamp, plannedTime } from './clinic-time';
+import { clinicOccurrences, plannedTime } from './clinic-time';
 import { statusLabels } from './dose-checklist';
-
-function ActualTime({ id, timezone }: { id: string; timezone: string }) {
-  const history = useResource<AdministrationHistory | null>('/doses/' + id + '/events', null);
-  const record = history.data.get({ noproxy: true });
-  const actual = record?.events.find(({ id }) => id === record.effectiveEventId);
-  if (history.failure.get()) return <p role="alert">Actual time could not be loaded. <button type="button" onClick={history.retry}>Retry</button></p>;
-  if (history.loading.get()) return <p role="status">Loading actual time…</p>;
-  if (!actual?.occurredAt) return <p className="muted">Actual time unavailable. Open the dose record for current history.</p>;
-  return <p className="actual-time">Actual {clinicTimestamp(actual.occurredAt, timezone, true)}</p>;
-}
 
 export function Timeline({ day }: { day: Immutable<DayPlan> }) {
   const slots = new Map<string | null, Immutable<DoseObligation>[]>();
@@ -37,7 +26,6 @@ export function Timeline({ day }: { day: Immutable<DayPlan> }) {
               <span className="timeline-dose-number muted">Dose {dose.ordinal}</span>
               <span className="status-tag" data-status={dose.status}>{statusLabels[dose.status]}</span>
             </div>
-            {dose.status === 'given' && <ActualTime key={day.version} id={dose.id} timezone={day.timezone} />}
           </li>)}
         </ul>
       </>,

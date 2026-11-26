@@ -203,7 +203,9 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
   await expect(patientRow.getByText('1 of 4 given')).toBeVisible();
   await openPatient();
   const actual = 'Actual ' + activeDay + ' 8:12:37.123 AM +00:00';
-  await expect(timeline.getByText(actual)).toBeVisible();
+  const timelineActual = timeline.getByText(/^(?:Loading )?Actual\b/i);
+  await expect(timeline.getByText('Given', { exact: true })).toBeVisible();
+  await expect(timelineActual).toHaveCount(0);
 
   for (const [ordinal, outcome] of [[2, 'Delayed'], [3, 'Missed'], [4, 'Refused']] as const) {
     await dose(ordinal).getByRole('button', { name: outcome, exact: true }).click();
@@ -236,7 +238,7 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
   await dialog.getByLabel('Notes (optional)').fill('Verified time');
   await dialog.getByRole('button', { name: 'Save correction' }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(timeline.getByText(actual)).toBeVisible();
+  await expect(timelineActual).toHaveCount(0);
 
   await page.setViewportSize({ width: 1280, height: 900 });
   expect((await checklist.boundingBox())!.x).toBeGreaterThan((await timeline.boundingBox())!.x);
@@ -421,7 +423,6 @@ test('adjusts the remaining day after a late wake and a late administration', as
   const first = firstSchedule.obligations.find(({ currentPlannedAt }) => currentPlannedAt === date + 'T09:30:00.000Z')!;
   const given = page.getByRole('listitem', { name: 'Adjustment example medication · Dose ' + first.ordinal });
   const timeline = page.getByRole('region', { name: 'Daily timeline' });
-  const actual = timeline.getByText('Actual ' + date + ' 1:17:00 PM +00:00');
   await given.getByRole('button', { name: 'Given', exact: true }).click();
   const record = page.getByRole('dialog', { name: 'Record outcome' });
   await enterTime(record, 'Given at', '1', '17', 'PM');
@@ -438,8 +439,9 @@ test('adjusts the remaining day after a late wake and a late administration', as
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.screenshot({ path: testInfo.outputPath('record-outcome-desktop.png') });
   await record.getByRole('button', { name: 'Save outcome' }).click();
-  await expect(actual).toBeVisible();
   await expect(record).toHaveCount(0);
+  await expect(timeline.getByText('Given', { exact: true })).toBeVisible();
+  await expect(timeline.getByText(/^(?:Loading )?Actual\b/i)).toHaveCount(0);
   await expect(page.getByText('Schedule ready')).toBeVisible();
   await expect(page.getByText('Schedule from 9:17 AM')).toBeVisible();
   await expect(timeline.getByText('6:00 PM planned')).toBeVisible();
@@ -448,5 +450,7 @@ test('adjusts the remaining day after a late wake and a late administration', as
     .toMatchObject({ status: 'given', currentPlannedAt: first.currentPlannedAt, originalScheduledAt: first.originalScheduledAt });
   const pending = replanned.obligations.find(({ id }) => id !== first.id)!;
   expect(pending.currentPlannedAt).toBe(date + 'T18:00:00.000Z');
-  await expect(actual).toBeVisible();
+  await given.getByRole('button', { name: 'View record' }).click();
+  await expect(page.getByRole('dialog', { name: 'Dose record' })
+    .getByText('Actual ' + date + ' 1:17:00 PM +00:00')).toBeVisible();
 });
