@@ -137,8 +137,8 @@ it.each([['11:30', '14:00'], ['12:00', '14:00'], ['12:30', null]])(
 
 it('keeps automatic regeneration after the actual while allowing a manual full-day retry', async () => {
   const { day } = await setup([
-    { ...drug, requiredCount: 4, dailyMaximum: 4, minIntervalMinutes: 240 },
-    { ...drug, name: 'Fictional B', requiredCount: 1 },
+    { ...medicationInput, requiredCount: 4, dailyMaximum: 4, minIntervalMinutes: 240 },
+    { ...medicationInput, name: 'Fictional B', requiredCount: 1 },
   ], { start: '06:00', end: '22:00' });
   const recorded = day.obligations.find(({ medication }) => medication.rules.name === 'Fictional B')!;
   const occurredAt = date + 'T11:30:00.000Z';
