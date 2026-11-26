@@ -10,7 +10,7 @@ import { DaysService } from '../src/days/days.service';
 import { createApp } from '../src/main';
 
 const settings = { timezone: 'America/Los_Angeles', medicationWindow: { start: '08:00', end: '19:00' } };
-const drug: MedicationInput = {
+const medicationInput: MedicationInput = {
   name: 'Example A', strengthForm: 'Test form', doseInstructions: 'Example directions', requiredCount: 2,
   dailyMaximum: 4, allowedWindows: [], fixedTimes: [], minIntervalMinutes: null, maxIntervalMinutes: null,
   separations: [],
@@ -40,8 +40,8 @@ afterEach(async () => {
 
 async function setup() {
   await api.put('/api/clinic-settings').send(settings).expect(200);
-  const medication = (await api.post('/api/medications').send(drug).expect(201)).body;
-  const extra = (await api.post('/api/medications').send({ ...drug, name: 'Example B' }).expect(201)).body;
+  const medication = (await api.post('/api/medications').send(medicationInput).expect(201)).body;
+  const extra = (await api.post('/api/medications').send({ ...medicationInput, name: 'Example B' }).expect(201)).body;
   const catalogMeeting = (await api.post('/api/meetings').send(meeting).expect(201)).body;
   const patient = (await api.post('/api/patients').send({ ...key(), name: 'Example patient', medicationWindow: patientWindow })
     .expect(201)).body;
@@ -68,18 +68,18 @@ it('keeps missing reads inert and creates first and skipped days from independen
   await api.get(days + '2026-02-29').expect(400);
   await api.get(days + '2028-02-29').expect(404);
   expect(await app.get(DataSource).query('SELECT count(*) AS total FROM day_plan')).toEqual([{ total: 0 }]);
-  await api.put('/api/medications/' + medication.id).send({ ...drug, name: 'Catalog rename', requiredCount: 3 }).expect(200);
+  await api.put('/api/medications/' + medication.id).send({ ...medicationInput, name: 'Catalog rename', requiredCount: 3 }).expect(200);
   await api.put('/api/meetings/' + catalogMeeting.id).send({ ...meeting, startTime: '11:00' }).expect(200);
   const day = await createDay(days + first);
   const skipped = await createDay(days + later);
   expect(day).toMatchObject({
     version: 1, timezone: settings.timezone, medicationWindow: patientWindow, windowSource: 'patient',
-    medications: [{ medicationId: medication.id, rules: drug, source: 'patient', regimenStartAt: '2026-11-24T16:00:00.000Z' }],
+    medications: [{ medicationId: medication.id, rules: medicationInput, source: 'patient', regimenStartAt: '2026-11-24T16:00:00.000Z' }],
     meetings: [{ meetingId: catalogMeeting.id, rules: meeting, source: 'patient' }],
   });
   expect(day.obligations).toHaveLength(2);
   expect(day.obligations[0]).toMatchObject({ status: 'pending', originalScheduledAt: null, currentPlannedAt: null });
-  expect(skipped.medications[0].rules).toEqual(drug);
+  expect(skipped.medications[0].rules).toEqual(medicationInput);
   expect(skipped.obligations.map(({ id }: { id: string }) => id)).not.toContain(day.obligations[0].id);
   await api.get('/api/days/' + day.id).expect(200, day);
   await api.get('/api/days/not-a-uuid').expect(400);
@@ -90,31 +90,31 @@ it('expires temporary additions, edits and removals across skipped days', async 
   const url = days + first;
   let day = await createDay(url);
   day = await change(url, day.version, { kind: 'medication', medicationId: extra.id });
-  day = await change(url, day.version, { kind: 'medication', medicationId: medication.id, value: { ...drug, name: 'Temporary name' } });
+  day = await change(url, day.version, { kind: 'medication', medicationId: medication.id, value: { ...medicationInput, name: 'Temporary name' } });
   day = await change(url, day.version, { kind: 'meeting', meetingId: catalogMeeting.id, value: null });
   day = await change(url, day.version, { kind: 'window', value: { start: '10:00', end: '16:00' } });
   expect(day.windowSource).toBe('day');
   expect(day.medications).toContainEqual(expect.objectContaining({ medicationId: extra.id, source: 'day' }));
-  expect(day.medications).toContainEqual(expect.objectContaining({ rules: { ...drug, name: 'Temporary name' } }));
+  expect(day.medications).toContainEqual(expect.objectContaining({ rules: { ...medicationInput, name: 'Temporary name' } }));
   day = await change(url, day.version, { kind: 'medication', medicationId: medication.id, value: null });
   expect(day.medications.map(({ medicationId }: { medicationId: string }) => medicationId)).toEqual([extra.id]);
   expect(day.obligations.filter(({ status }: { status: string }) => status === 'cancelled')).toEqual([
     expect.objectContaining({ cancellationReason: expect.any(String) }), expect.objectContaining({ cancellationReason: expect.any(String) }),
   ]);
   const skipped = await createDay(days + later);
-  expect(skipped).toMatchObject({ medicationWindow: patientWindow, medications: [{ rules: drug }], meetings: [{ rules: meeting }] });
+  expect(skipped).toMatchObject({ medicationWindow: patientWindow, medications: [{ rules: medicationInput }], meetings: [{ rules: meeting }] });
 });
 
 it('refreshes only untouched precreated day settings and applies ongoing changes from the selected date', async () => {
   const { days, medication, extra, catalogMeeting } = await setup();
   const futureUrl = days + later;
   let future = await createDay(futureUrl);
-  const override = { ...drug, name: 'Future day edit' };
+  const override = { ...medicationInput, name: 'Future day edit' };
   future = await change(futureUrl, future.version, { kind: 'medication', medicationId: medication.id, value: override });
   await change(futureUrl, future.version, { kind: 'meeting', meetingId: catalogMeeting.id, value: null });
   const url = days + first;
   let day = await createDay(url);
-  const changed = { ...drug, strengthForm: 'New form', doseInstructions: 'New directions', requiredCount: 3,
+  const changed = { ...medicationInput, strengthForm: 'New form', doseInstructions: 'New directions', requiredCount: 3,
     dailyMaximum: 5, allowedWindows: [{ start: '10:00', end: '16:00' }], fixedTimes: ['11:00'],
     minIntervalMinutes: 30, maxIntervalMinutes: 300, separations: [{ medicationId: extra.id, minimumMinutes: 15 }] };
   day = await change(url, day.version, { kind: 'medication', scope: 'future', medicationId: medication.id, value: changed });
@@ -155,8 +155,8 @@ it('serializes simultaneous SQLite requests, replays original results and reject
   expect(await app.get(DataSource).query('SELECT count(*) AS total FROM dose_obligation')).toEqual([{ total: 2 }]);
   await api.post(days + later).send(creation).expect(409);
 
-  const edit = { ...write(1), kind: 'medication', medicationId: medication.id, value: { ...drug, requiredCount: 3 } };
-  const alternative = { ...edit, ...key(), value: { ...drug, requiredCount: 4 } };
+  const edit = { ...write(1), kind: 'medication', medicationId: medication.id, value: { ...medicationInput, requiredCount: 3 } };
+  const alternative = { ...edit, ...key(), value: { ...medicationInput, requiredCount: 4 } };
   const [firstEdit, secondEdit] = await Promise.all([api.put(url).send(edit), api.put(url).send(alternative)]);
   expect([firstEdit.status, secondEdit.status].sort()).toEqual([200, 409]);
   const firstWon = firstEdit.status === 200;
@@ -164,7 +164,7 @@ it('serializes simultaneous SQLite requests, replays original results and reject
   const successful = firstWon ? edit : alternative;
   await change(url, 2, { kind: 'window', value: patientWindow });
   await api.put(url).send(successful).expect(200, (firstWon ? firstEdit : secondEdit).body);
-  await api.put(url).send({ ...successful, value: drug }).expect(409);
+  await api.put(url).send({ ...successful, value: medicationInput }).expect(409);
   await api.post(url).send(creation).expect(201, day.body);
   expect((await api.get(url).expect(200)).body.version).toBe(3);
 });
@@ -176,11 +176,11 @@ it('keeps surviving IDs through count changes and requires confirmation for a pi
   const [firstDose, secondDose] = day.obligations;
   const db = app.get(DataSource);
   await db.query('UPDATE dose_obligation SET pinned_at = ?', ['2026-11-24T17:00:00.000Z']);
-  const increased = await change(url, 1, { kind: 'medication', medicationId: medication.id, value: { ...drug, requiredCount: 3 } });
+  const increased = await change(url, 1, { kind: 'medication', medicationId: medication.id, value: { ...medicationInput, requiredCount: 3 } });
   expect(increased.obligations.map(({ id }: { id: string }) => id).slice(0, 2)).toEqual([firstDose.id, secondDose.id]);
-  const reduced = await change(url, 2, { kind: 'medication', medicationId: medication.id, value: drug });
+  const reduced = await change(url, 2, { kind: 'medication', medicationId: medication.id, value: medicationInput });
   expect(reduced.obligations[2]).toMatchObject({ id: increased.obligations[2].id, status: 'cancelled' });
-  const reduction = { ...write(3), kind: 'medication', medicationId: medication.id, value: { ...drug, requiredCount: 1 } };
+  const reduction = { ...write(3), kind: 'medication', medicationId: medication.id, value: { ...medicationInput, requiredCount: 1 } };
   await api.put(url).send(reduction).expect(409);
   const confirmed = (await api.put(url).send({ ...reduction, confirmPinnedCancellation: true }).expect(200)).body;
   expect(confirmed.obligations).toMatchObject([
@@ -195,7 +195,7 @@ it('validates overrides and rejects new archived assignments while preserving pa
   const url = days + first;
   const day = await createDay(url);
   const invalid = await api.put(url).send({ ...write(1), kind: 'medication', medicationId: medication.id,
-    value: { ...drug, requiredCount: 8 } }).expect(400);
+    value: { ...medicationInput, requiredCount: 8 } }).expect(400);
   expect(invalid.body.errors[0].field).toBe('value.requiredCount');
   await api.delete('/api/medications/' + extra.id).expect(204);
   await api.delete('/api/meetings/' + catalogMeeting.id).expect(204);
@@ -236,7 +236,7 @@ it('isolates a concurrent write and read from a rolled-back SQLite transaction',
   });
 
   const failedEdit = { ...write(1), kind: 'medication' as const, scope: 'future' as const, expectedPatientVersion: 3,
-    medicationId: medication.id, value: { ...drug, requiredCount: 3 } };
+    medicationId: medication.id, value: { ...medicationInput, requiredCount: 3 } };
   const rolledBack = expect(service.update(patientId, first, failedEdit)).rejects.toThrow('Test-induced rollback');
   await committing.promise;
 
@@ -247,7 +247,7 @@ it('isolates a concurrent write and read from a rolled-back SQLite transaction',
     // These operations enter the service while the first real transaction is still open.
     const verifyRead = expect(concurrentRead).resolves.toEqual(initial);
     const verifyWrite = expect(concurrentWrite).resolves.toMatchObject({
-      version: 2, medicationWindow: temporaryWindow, medications: [{ rules: drug }],
+      version: 2, medicationWindow: temporaryWindow, medications: [{ rules: medicationInput }],
     });
     await new Promise<void>((resolve) => setImmediate(resolve));
     release.resolve();
@@ -257,7 +257,7 @@ it('isolates a concurrent write and read from a rolled-back SQLite transaction',
   }
   const patient = (await api.get(path).expect(200)).body;
   expect(patient.version).toBe(3);
-  expect((await createDay(days + later)).medications[0].rules).toEqual(drug);
+  expect((await createDay(days + later)).medications[0].rules).toEqual(medicationInput);
   const retried = (await api.put(days + first).send({ ...failedEdit, expectedVersion: 2 }).expect(200)).body;
   expect(retried.obligations).toHaveLength(3);
 });
@@ -266,12 +266,12 @@ it('rejects a stale ongoing edit even when the day version has not changed', asy
   const { path, days, medication } = await setup();
   const url = days + first;
   const day = await createDay(url);
-  const newer = { ...drug, name: 'New ongoing rules' };
+  const newer = { ...medicationInput, name: 'New ongoing rules' };
   await api.put(path + '/regimen/' + first).send({ ...write(3), medicationId: medication.id, value: newer }).expect(200);
 
   await api.put(url).send({
     ...write(day.version), kind: 'medication', scope: 'future', expectedPatientVersion: 3,
-    medicationId: medication.id, value: { ...drug, name: 'Stale ongoing rules' },
+    medicationId: medication.id, value: { ...medicationInput, name: 'Stale ongoing rules' },
   }).expect(409).expect(({ body }) => {
     expect(body).toMatchObject({ currentVersion: 1, currentPatientVersion: 4 });
   });
@@ -291,7 +291,7 @@ it('preserves resolved obligation snapshots, original times and receipts when re
     ['given', scheduledAt, scheduledAt, created.medications[0].id],
   );
   await api.put(url).send({ ...write(1), kind: 'medication', medicationId: medication.id,
-    value: { ...drug, requiredCount: 1 } }).expect(409);
+    value: { ...medicationInput, requiredCount: 1 } }).expect(409);
   const removed = await change(url, 1, { kind: 'medication', medicationId: medication.id, value: null });
   expect(removed.medications).toEqual([]);
   expect(removed.obligations).toEqual(created.obligations.map((dose: object) => ({

@@ -54,9 +54,9 @@
   .tabs :is(button, .nav-link) { @apply border-transparent bg-transparent; }
   .tabs :is(.nav-link[aria-current="page"], button[aria-selected="true"]) { @apply border-blue-200 bg-blue-50 text-blue-800; }
   .patient-tabs { @apply mb-3 border-b border-slate-200 pb-2; }
-  .drug-tabs { @apply mb-3 mt-2 flex flex-wrap gap-1 border-b border-slate-200; }
-  .drug-tabs button { @apply rounded-none border-0 border-b-2 border-transparent bg-transparent px-2 py-2 font-medium text-slate-600 sm:px-3; }
-  .drug-tabs button[aria-selected="true"] { @apply border-blue-700 font-semibold text-slate-900; }
+  .medication-tabs { @apply mb-3 mt-2 flex flex-wrap gap-1 border-b border-slate-200; }
+  .medication-tabs button { @apply rounded-none border-0 border-b-2 border-transparent bg-transparent px-2 py-2 font-medium text-slate-600 sm:px-3; }
+  .medication-tabs button[aria-selected="true"] { @apply border-blue-700 font-semibold text-slate-900; }
   .content { @apply py-5; }
   .page-heading { @apply mb-3 flex flex-wrap items-center justify-between gap-2; }
   .page-heading h1 { margin: 0; }

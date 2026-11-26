@@ -13,7 +13,7 @@ vi.setConfig({ testTimeout: 15_000 });
 
 const date = '2099-01-02';
 const next = '2099-01-03';
-const drug: MedicationInput = {
+const medicationInput: MedicationInput = {
   name: 'Fictional A', strengthForm: 'Example form', doseInstructions: 'Example directions',
   requiredCount: 2, dailyMaximum: 2, allowedWindows: [], fixedTimes: [],
   minIntervalMinutes: null, maxIntervalMinutes: null, separations: [],
@@ -50,7 +50,7 @@ afterEach(async () => {
   await rm(directory, { recursive: true, force: true });
 });
 
-async function setup(rules = drug, window = { start: '08:00', end: '10:00' }, timezone = 'UTC', regimenStartAt = date + 'T08:00:00Z') {
+async function setup(rules = medicationInput, window = { start: '08:00', end: '10:00' }, timezone = 'UTC', regimenStartAt = date + 'T08:00:00Z') {
   await api.put('/api/clinic-settings').send({ timezone, medicationWindow: window }).expect(200);
   const patient = (await api.post('/api/patients').send({ ...key(), name: 'Fictional patient', medicationWindow: null }).expect(201)).body;
   const path = '/api/patients/' + patient.id;
@@ -88,7 +88,7 @@ const outcome = (day: DayPlan, status: string) => ({ ...write(day), ...staff, ..
 const context = (...days: DayPlan[]) => ({ expectedReceivingDays: days.map(({ date, version }) => ({ date, version })) });
 
 it('records and corrects outcomes without staff names or reasons, even when a discrepancy is stored', async () => {
-  const { day: draft } = await setup(drug, undefined, 'UTC', date + 'T12:00:00Z');
+  const { day: draft } = await setup(medicationInput, undefined, 'UTC', date + 'T12:00:00Z');
   const day = await apply(draft);
   const path = events(day.obligations[0]!.id);
   const recorded = (await api.post(path).send({ ...write(day), status: 'given', occurredAt: date + 'T06:45:00Z' }).expect(201)).body;
@@ -151,7 +151,7 @@ it('rejects testing mode at production startup', async () => {
 it('reconciles a retrospective cancelled outcome without reopening excess obligations', async () => {
   const { day, path, medication } = await setup();
   let reduced: DayPlan = (await api.put(path + '/days/' + date).send({
-    ...write(day), kind: 'medication', medicationId: medication.id, value: { ...drug, requiredCount: 1 },
+    ...write(day), kind: 'medication', medicationId: medication.id, value: { ...medicationInput, requiredCount: 1 },
   }).expect(200)).body;
   const cancelled = reduced.obligations.find(({ status }) => status === 'cancelled')!;
   const pending = reduced.obligations.find(({ status }) => status === 'pending')!;
@@ -241,7 +241,7 @@ it('serializes concurrent writes and only corrects the current event, including 
   expect(resolved.obligations.map(({ status }) => status)).toEqual(['missed', 'refused']);
   expect((await preview(resolved)).result.assignments).toEqual([]);
 
-  const reduce = { kind: 'medication', value: { ...drug, requiredCount: 1 }, medicationId: medication.id };
+  const reduce = { kind: 'medication', value: { ...medicationInput, requiredCount: 1 }, medicationId: medication.id };
   await api.put(path + '/days/' + date).send({ ...write(resolved), ...reduce }).expect(409);
   const correctionInput = { ...write(resolved), status: 'pending' };
   const corrected = (await api.post(corrections(missed.event.id)).send(correctionInput).expect(201)).body;
@@ -256,11 +256,11 @@ it('serializes concurrent writes and only corrects the current event, including 
 });
 
 it('keeps cross-date actuals in history without changing the receiving day plan', async () => {
-  const { day, path, medication } = await setup({ ...drug, requiredCount: 1, dailyMaximum: 3 }, undefined, 'America/Los_Angeles');
+  const { day, path, medication } = await setup({ ...medicationInput, requiredCount: 1, dailyMaximum: 3 }, undefined, 'America/Los_Angeles');
   const owner = await apply(day);
   const tomorrow = await createDay(path, next);
   const receiving: DayPlan = (await api.put(path + '/days/' + next).send({ ...write(tomorrow),
-    kind: 'medication', medicationId: medication.id, value: { ...drug, requiredCount: 1, dailyMaximum: 1 } }).expect(200)).body;
+    kind: 'medication', medicationId: medication.id, value: { ...medicationInput, requiredCount: 1, dailyMaximum: 1 } }).expect(200)).body;
   const approved = await apply(receiving);
   const stale = await preview(approved);
   const dosePath = events(owner.obligations[0]!.id);
@@ -288,7 +288,7 @@ it('keeps cross-date actuals in history without changing the receiving day plan'
 });
 
 it('uses exact elapsed time for remaining placements and drops the corrected planned anchor', async () => {
-  const { day } = await setup({ ...drug, minIntervalMinutes: 60 }, { start: '08:00', end: '10:00' });
+  const { day } = await setup({ ...medicationInput, minIntervalMinutes: 60 }, { start: '08:00', end: '10:00' });
   const approved = await apply(day);
   const first = approved.obligations.find(({ currentPlannedAt }) => currentPlannedAt === date + 'T08:00:00.000Z')!;
   const recorded = (await api.post(events(first.id)).send({
@@ -306,12 +306,12 @@ it('uses exact elapsed time for remaining placements and drops the corrected pla
 
 it('stores structured discrepancies for exact window, meeting, pin, fixed and spacing violations', async () => {
   const { day, path } = await setup({
-    ...drug, requiredCount: 3, dailyMaximum: 3, fixedTimes: ['08:00'], minIntervalMinutes: 20,
+    ...medicationInput, requiredCount: 3, dailyMaximum: 3, fixedTimes: ['08:00'], minIntervalMinutes: 20,
     maxIntervalMinutes: 80, allowedWindows: [{ start: '08:00', end: '10:00' }],
   }, { start: '08:00', end: '11:00' });
   const first = day.obligations[0]!;
   const other = (await api.post('/api/medications').send({
-    ...drug, name: 'Fictional B', requiredCount: 1, dailyMaximum: 1,
+    ...medicationInput, name: 'Fictional B', requiredCount: 1, dailyMaximum: 1,
     separations: [{ medicationId: first.medication.medicationId, minimumMinutes: 20 }],
   }).expect(201)).body;
   let revision: DayPlan = (await api.put(path + '/days/' + date).send({
@@ -377,7 +377,7 @@ it('requires acknowledgement before recording a cancelled obligation', async () 
 });
 
 it('checks the receiving revision for a cross-date record and preserves independent day edits', async () => {
-  const { day, path } = await setup({ ...drug, requiredCount: 1 }, undefined, 'America/Los_Angeles');
+  const { day, path } = await setup({ ...medicationInput, requiredCount: 1 }, undefined, 'America/Los_Angeles');
   const dosePath = events(day.obligations[0]!.id);
   const input = { ...given(day, next + 'T16:00:00Z'), ...reason };
   await api.post(dosePath).send(input).expect(409).expect(({ body }) => {
@@ -397,7 +397,7 @@ it('checks the receiving revision for a cross-date record and preserves independ
 });
 
 it('keeps approved and historical planned times through the ledger migration and enforces append-only rows', async () => {
-  const { day, path } = await setup({ ...drug, requiredCount: 1 });
+  const { day, path } = await setup({ ...medicationInput, requiredCount: 1 });
   const approved = await apply(day);
   const nextDay = await apply(await createDay(path, next));
   await api.put(path + '/days/' + next).send({

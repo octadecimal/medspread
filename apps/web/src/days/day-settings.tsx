@@ -4,7 +4,7 @@ import type {
   AssignedMeeting, DayEdit, DayPlan, DayRefreshChange, DaySource, EditScope, FieldError, LocalWindow, Medication, Meeting, Patient,
   PatientMeetings, PatientRegimen, RegimenMedication,
 } from '@medspread/contracts';
-import { DrugFields, readMedication } from '../catalog/Drugs';
+import { MedicationRuleFields, readMedication } from '../catalog/Medications';
 import { LoadError, useResource } from '../catalog/resource';
 import { PatientPanel, type PatientTab } from '../patients/patient-tabs';
 import { formatTime, formatWindow, TimeField } from '../time';
@@ -63,7 +63,7 @@ function MedicationFields({ editor, rows, assigned, errors }: {
         </label>
       )}
       {editor.remove && <p>Remove {initial?.rules.name}?</p>}
-      {selected && !editor.remove && <DrugFields key={id} row={selected} rows={rows} errors={errors} />}
+      {selected && !editor.remove && <MedicationRuleFields key={id} row={selected} rows={rows} errors={errors} />}
     </>
   );
 }
