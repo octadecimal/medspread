@@ -11,7 +11,7 @@ export function ClinicSettings() {
   const loadError = resource.failure.get();
   const settings = resource.data.get({ noproxy: true });
   const saveError = status.failure.get();
-  const timezones = new Set(Intl.supportedValuesOf?.('timeZone') ?? []);
+  const timezones = new Set(Intl.supportedValuesOf?.('timeZone') ?? ['America/Los_Angeles']);
   timezones.add('UTC');
   if (settings?.timezone) timezones.add(settings.timezone);
 
@@ -45,9 +45,9 @@ export function ClinicSettings() {
             {!settings && <p className="muted">Set the clinic timezone and medication window to configure the clinic.</p>}
             <div className="fields">
               <div className="wide">
-                <label>
+                <label className="max-w-[28rem]">
                   IANA timezone
-                  <input name="timezone" list="timezones" defaultValue={settings?.timezone} required aria-describedby="timezone-help" />
+                  <input name="timezone" list="timezones" defaultValue={settings?.timezone ?? 'America/Los_Angeles'} required aria-describedby="timezone-help" />
                   <datalist id="timezones">
                     {[...timezones].map(timezone => <option key={timezone} value={timezone} />)}
                   </datalist>

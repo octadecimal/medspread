@@ -148,7 +148,7 @@ it('sends manually entered medication rules and keeps the form open for field er
   });
 });
 
-it('starts clinic settings empty and rerenders after an explicit save', async () => {
+it('defaults the clinic timezone and rerenders after an explicit save', async () => {
   const user = userEvent.setup();
   const saved = { timezone: 'Europe/Paris', medicationWindow: { start: '07:15', end: '18:30' } };
   vi.spyOn(Intl, 'supportedValuesOf').mockReturnValue(['America/Los_Angeles', 'UTC', 'Europe/Paris']);
@@ -165,7 +165,8 @@ it('starts clinic settings empty and rerenders after an explicit save', async ()
     .toEqual(['America/Los_Angeles', 'UTC', 'Europe/Paris']);
   const start = screen.getByLabelText('Medication window start hour');
   const end = screen.getByLabelText('Medication window end hour');
-  for (const field of [timezone, start, end]) expect((field as HTMLInputElement).value).toBe('');
+  expect((timezone as HTMLInputElement).value).toBe('America/Los_Angeles');
+  for (const field of [start, end]) expect((field as HTMLInputElement).value).toBe('');
   fireEvent.change(timezone, { target: { value: 'Europe/Paris' } });
   enterTime('Medication window start', '7', '15', 'AM');
   enterTime('Medication window end', '6', '30', 'PM');
@@ -186,6 +187,6 @@ it('keeps a saved legacy timezone suggestion and tolerates missing timezone data
   render(<App />);
   await userEvent.setup().click(screen.getByRole('button', { name: 'Settings' }));
   const timezone = await screen.findByLabelText('IANA timezone');
-  expect([...document.querySelectorAll<HTMLOptionElement>('#timezones option')].map(option => option.value)).toEqual(['UTC', 'US/Pacific']);
+  expect([...document.querySelectorAll<HTMLOptionElement>('#timezones option')].map(option => option.value)).toEqual(['America/Los_Angeles', 'UTC', 'US/Pacific']);
   expect((timezone as HTMLInputElement).value).toBe('US/Pacific');
 });
