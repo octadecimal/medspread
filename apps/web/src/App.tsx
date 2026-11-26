@@ -17,19 +17,18 @@ export function App() {
       <header className="masthead">
         <div className="shell">
           <span className="brand">medspread</span>
-          <nav className="tabs" aria-label="Main navigation">
+          <nav className="tabs order-3 w-full sm:order-none sm:w-auto" aria-label="Main navigation">
             {pages.map((label) => (
               <button type="button" key={label} aria-current={current === label ? 'page' : undefined}
                 onClick={() => page.set(label)}>{label}</button>
             ))}
           </nav>
+          {config.data.get()?.allowFutureAdministrations === true && (
+            <span className="ml-auto shrink-0 whitespace-nowrap text-xs text-slate-600"
+              role="status" title="Future administrations allowed for testing">Development mode</span>
+          )}
         </div>
       </header>
-      {config.data.get()?.allowFutureAdministrations === true && (
-        <div className="shell pt-5">
-          <p className="day-notice mb-0" role="status">Testing mode — future administrations allowed.</p>
-        </div>
-      )}
       <main className="shell content">
         {current === 'Patients' && <Patients />}
         {current === 'Drugs' && <Drugs />}
