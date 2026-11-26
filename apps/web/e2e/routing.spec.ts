@@ -27,7 +27,19 @@ test('restores the patient, date, and tab across direct loads and browser histor
   }
 
   await page.goto('/');
-  await expect(page).toHaveURL('/patients');
+  await expect(page).toHaveURL('/');
+  await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
+  const nav = page.getByRole('navigation', { name: 'Main navigation' });
+  await expect(nav.getByRole('link')).toHaveText(['Patients', 'Drugs', 'Meetings', 'Settings']);
+  const attention = page.getByRole('region', { name: 'Needs attention' });
+  await attention.getByRole('link', { name: 'Routing First Example' }).click();
+  await expectPatient(first, 'Routing First Example', '2026-11-24', 'Schedule');
+  const home = page.getByRole('link', { name: 'medspread' });
+  await home.focus();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL('/');
+  await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
+  await nav.getByRole('link', { name: 'Patients' }).click();
   await page.getByRole('link', { name: 'Routing First Example' }).click();
   await expectPatient(first, 'Routing First Example', '2026-11-24', 'Schedule');
   await page.getByRole('tab', { name: 'Meetings' }).click();

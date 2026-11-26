@@ -2,6 +2,11 @@ import type { ReactNode } from 'react';
 
 export const patientTabs = ['Schedule', 'Medications', 'Meetings', 'Settings'] as const;
 export type PatientTab = typeof patientTabs[number];
+
+export function patientUrl(id: string, tab: PatientTab, date = '') {
+  return '/patients/' + encodeURIComponent(id) + '/' + tab.toLowerCase() + (date ? '?date=' + date : '');
+}
+
 const tabId = (tab: PatientTab) => 'patient-tab-' + tab.toLowerCase();
 const panelId = (tab: PatientTab) => 'patient-panel-' + tab.toLowerCase();
 
