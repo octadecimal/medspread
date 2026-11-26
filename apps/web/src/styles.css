@@ -117,7 +117,7 @@
   }
   .dose-actions button { flex: 0 0 auto; white-space: nowrap; padding-inline: 7px; scroll-margin: 5px; }
   .dose-utility { border-color: transparent; background: transparent; color: #475872; font-weight: 500; }
-  .dose-actions button + .dose-record { margin-inline-start: 4px; }
+  .dose-actions .dose-record { margin-inline-start: auto; }
   .dose-actions .dose-pin { display: inline-flex; align-items: center; justify-content: center; width: 32px; padding: 0; }
   .status-tag { @apply rounded-full bg-slate-100 px-2 py-0.5 text-slate-800; }
   .status-tag[data-status="given"] { @apply bg-green-100 text-green-900; }
