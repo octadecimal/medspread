@@ -105,7 +105,7 @@
   .daily-list > li:last-child { padding-bottom: 0; border-bottom: 0; }
   .daily-list:empty { display: none; }
   .timeline-slot-heading { margin-bottom: 3px; font-size: 13px; overflow-wrap: anywhere; }
-  .timeline-slot-heading strong { font-size: 15px; font-weight: 700; }
+  .timeline-slot-heading strong { font-size: 13px; font-weight: 700; }
   .timeline-planned { font-size: 11px; font-weight: 400; }
   .timeline .daily-list ul > li { padding-block: 0; }
   .timeline-dose-row { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; row-gap: 2px; font-size: 14px; line-height: 1.65; }
