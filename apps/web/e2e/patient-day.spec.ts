@@ -39,7 +39,7 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
 
   await page.goto('/');
   expect(await page.evaluate(() => new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions().hour12)).toBe(false);
-  await button('Settings').click();
+  await page.getByRole('link', { name: 'Settings', exact: true }).click();
   await page.getByLabel('IANA timezone').fill('UTC');
   await enterTime(page, 'Medication window start', '12', '0', 'AM');
   await page.getByLabel('Medication window start AM/PM').press('Tab');
@@ -49,7 +49,7 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
   await button('Save clinic settings').click();
   await expect(page.getByText('Settings saved.')).toBeVisible();
 
-  await button('Drugs').click();
+  await page.getByRole('link', { name: 'Drugs', exact: true }).click();
   await button('Add medication').click();
   await page.getByLabel('Name', { exact: true }).fill('Training medication');
   await page.getByLabel('Required daily count').fill('4');
@@ -61,7 +61,7 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
   await expect(page.getByText('Training medication', { exact: true })).toBeVisible();
   await expect(page.getByText('4 required daily · 4 maximum', { exact: true })).toBeVisible();
 
-  await button('Meetings').click();
+  await page.getByRole('link', { name: 'Meetings', exact: true }).click();
   await button('Add meeting').click();
   await page.getByLabel('Name', { exact: true }).fill('Care team check-in');
   await enterTime(page, 'Start time', '12', '10', 'PM');
@@ -69,7 +69,7 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
   await button('Save meeting').click();
   await expect(page.getByText('Care team check-in', { exact: true })).toBeVisible();
 
-  await button('Patients').click();
+  await page.getByRole('link', { name: 'Patients', exact: true }).click();
   await button('Add patient').click();
   await page.getByLabel('Patient name').fill('Taylor Example');
   await button('Save patient').click();
@@ -178,8 +178,6 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
   });
   expect(precise.status()).toBe(201);
   await page.reload();
-  await button('Taylor Example').click();
-  await page.getByLabel('Patient day', { exact: true }).fill(activeDay);
   const actual = 'Actual ' + activeDay + ' 8:12:37.123 AM +00:00';
   await expect(timeline.getByText(actual)).toBeVisible();
 
@@ -252,7 +250,7 @@ test('reveals the first invalid medication field and saves row drafts across tab
   const save = button('Save medication');
   const name = page.getByRole('textbox', { name: 'Name', exact: true });
   await page.goto('/');
-  await button('Drugs').click();
+  await page.getByRole('link', { name: 'Drugs', exact: true }).click();
   await button('Add medication').click();
   await expect(page.getByRole('heading', { name: 'Add medication', level: 1 })).toBeFocused();
   await expect(page.getByRole('region', { name: 'Drugs', exact: true })).toHaveCount(0);
@@ -324,7 +322,7 @@ test('adjusts the remaining day after a late wake and a late administration', as
   const created: DayPlan = await create(patientPath + '/days/' + date, key());
   const read = async (): Promise<DayPlan> => (await page.request.get('/api/days/' + created.id)).json();
   const openDay = async () => {
-    await page.getByRole('button', { name: patientName }).click();
+    await page.getByRole('link', { name: patientName }).click();
     await page.getByLabel('Patient day', { exact: true }).fill(date);
   };
   const dialog = page.getByRole('dialog', { name: 'Adjust remaining day' });
@@ -354,7 +352,6 @@ test('adjusts the remaining day after a late wake and a late administration', as
     .toEqual([date + 'T09:30:00.000Z', date + 'T18:00:00.000Z']);
 
   await page.reload();
-  await openDay();
   await expect(page.getByText('Schedule from 9:17 AM')).toBeVisible();
   const first = firstSchedule.obligations.find(({ currentPlannedAt }) => currentPlannedAt === date + 'T09:30:00.000Z')!;
   const given = page.getByRole('listitem', { name: 'Adjustment example medication · Dose ' + first.ordinal });

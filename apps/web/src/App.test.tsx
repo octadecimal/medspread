@@ -1,3 +1,4 @@
+import { MemoryRouter } from 'react-router';
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -13,13 +14,13 @@ afterEach(() => {
 it('keeps the development mode indicator in the header when switching tabs', async () => {
   vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (path) => String(path) === '/api/runtime-config'
     ? Response.json({ allowFutureAdministrations: true }) : Response.json([])));
-  render(<App />);
+  render(<MemoryRouter initialEntries={['/patients']}><App /></MemoryRouter>);
   const header = within(screen.getByRole('banner'));
   const indicator = await header.findByText(indicatorLabel);
   expect(header.getByRole('status')).toBe(indicator);
   expect(indicator.getAttribute('title')).toBe('Future administrations allowed for testing');
   expect(screen.getByText(indicatorLabel)).toBe(indicator);
-  await userEvent.click(screen.getByRole('button', { name: 'Drugs' }));
+  await userEvent.click(screen.getByRole('link', { name: 'Drugs' }));
   expect(header.getByText(indicatorLabel)).toBe(indicator);
   expect(screen.getByText(indicatorLabel)).toBe(indicator);
 });
@@ -31,7 +32,7 @@ it.each([
   const fetch = vi.fn<typeof globalThis.fetch>(async (path) => String(path) === '/api/runtime-config'
     ? configResponse() : Response.json([]));
   vi.stubGlobal('fetch', fetch);
-  await act(async () => { render(<App />); });
+  await act(async () => { render(<MemoryRouter initialEntries={['/patients']}><App /></MemoryRouter>); });
   expect(fetch).toHaveBeenCalledWith('/api/runtime-config', expect.anything());
   expect(screen.queryByText(indicatorLabel)).toBeNull();
 });

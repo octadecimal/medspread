@@ -1,9 +1,25 @@
 import { useState, type FormEvent } from 'react';
+import { Temporal } from '@js-temporal/polyfill';
 import type { ClinicSettings, Patient } from '@medspread/contracts';
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
 import { LoadError, useResource } from '../catalog/resource';
 import { DayWorkspace, readWindow, WindowFields } from '../days/day-settings';
 import { clinicDate, useRecordWrite } from '../days/day-store';
-import { PatientTabs, type PatientTab } from './patient-tabs';
+import { RouteError } from '../RouteError';
+import { patientTabs, PatientTabs, type PatientTab } from './patient-tabs';
+
+function patientUrl(id: string, tab: PatientTab, date = '') {
+  return '/patients/' + encodeURIComponent(id) + '/' + tab.toLowerCase() + (date ? '?date=' + date : '');
+}
+
+function validDate(date: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date.startsWith('0000')) return false;
+  try {
+    return Temporal.PlainDate.from(date).toString() === date;
+  } catch {
+    return false;
+  }
+}
 
 function PatientForm({ patient, reload, onSaved, onCancel }: {
   patient?: Patient;
@@ -18,7 +34,8 @@ function PatientForm({ patient, reload, onSaved, onCancel }: {
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (stale) return;
-    const data = new FormData(event.currentTarget);
+    const form = event.currentTarget;
+    const data = new FormData(form);
     const window = readWindow(data);
     if (Boolean(window.start) !== Boolean(window.end)) {
       setMissingBoundary(true);
@@ -29,7 +46,7 @@ function PatientForm({ patient, reload, onSaved, onCancel }: {
     const saved = original
       ? await write.submit<Patient>('/patients/' + original.id, 'PUT', { ...body, expectedVersion: original.version })
       : await write.submit<Patient>('/patients', 'POST', body);
-    if (saved) onSaved(saved);
+    if (saved && (original || form.isConnected)) onSaved(saved);
   }
   return (
     <form className="card" onSubmit={(event) => void save(event)}>
@@ -50,19 +67,21 @@ function PatientForm({ patient, reload, onSaved, onCancel }: {
   );
 }
 
-function PatientDetails({ patient, reload, onSaved }: {
+function PatientDetails({ patient, active, routeDate, missingTab, reload, onSaved }: {
   patient: Patient;
+  active: PatientTab;
+  routeDate: string | null;
+  missingTab: boolean;
   reload: () => void;
   onSaved: (patient: Patient) => void;
 }) {
   const clinic = useResource<ClinicSettings | null>('/clinic-settings', null);
-  const [selectedDate, setSelectedDate] = useState<string | null>(null);
-  const [active, setActive] = useState<PatientTab>('Schedule');
+  const navigate = useNavigate();
   const [editing, setEditing] = useState(false);
   const [archiving, setArchiving] = useState(false);
   const write = useRecordWrite(reload);
   const settings = clinic.data.get({ noproxy: true });
-  const date = selectedDate ?? (settings ? clinicDate(settings.timezone) : '');
+  const date = routeDate ?? (settings ? clinicDate(settings.timezone) : '');
   const clinicMessage = clinic.failure.get() ? <LoadError message={clinic.failure.get()} retry={clinic.retry} />
     : clinic.loading.get() ? <p role="status">Loading clinic settings...</p>
       : !settings && <p className="card muted">Set the clinic timezone and medication window in the main Settings to create a patient day.</p>;
@@ -91,51 +110,76 @@ function PatientDetails({ patient, reload, onSaved }: {
       )}
   </>;
   return <>
+    {date && (missingTab || routeDate === null) && <Navigate to={patientUrl(patient.id, active, date)} replace />}
     <div className="card patient-day-header">
       <div>
         <h2 className="patient-heading">{patient.name}</h2>
         {settings && <p className="muted">{settings.timezone}</p>}
         {patient.archivedAt && <p className="muted">Archived</p>}
       </div>
-      <label>Patient day<input type="date" value={date} onChange={(event) => setSelectedDate(event.target.value)} /></label>
+      <label>Patient day<input type="date" value={date} onChange={(event) => {
+        const next = event.target.value;
+        if (next !== date && validDate(next)) void navigate(patientUrl(patient.id, active, next));
+      }} /></label>
     </div>
-    <PatientTabs active={active} select={setActive} />
+    <PatientTabs active={active} select={(next) => {
+      if (next !== active) void navigate(patientUrl(patient.id, next, date));
+    }} />
     <DayWorkspace key={date} patient={patient} date={date} active={active} canCreate={Boolean(settings)}
       clinicMessage={clinicMessage} patientSettings={defaults} onPatientChanged={reload} />
   </>;
 }
 
 export function Patients() {
+  const { patientId, tab } = useParams();
+  const [query] = useSearchParams();
+  const navigate = useNavigate();
   const patients = useResource<Patient[]>('/patients', []);
-  const [selectedId, setSelectedId] = useState('');
   const [adding, setAdding] = useState(false);
   const rows = patients.data.get({ noproxy: true });
-  const selected = rows.find((patient) => patient.id === selectedId);
-  function saved(patient: Patient) {
+  const selected = rows.find((patient) => patient.id === patientId);
+  const active = patientTabs.find((label) => label.toLowerCase() === (tab ?? 'schedule'));
+  const routeDate = query.get('date');
+  let routeError = '';
+  if (patientId) {
+    if (!active) routeError = 'Patient tab not found. Select a patient to open their schedule.';
+    else if (routeDate !== null && (!validDate(routeDate) || query.getAll('date').length > 1)) {
+      routeError = 'Invalid patient day. Use a valid date in YYYY-MM-DD format.';
+    } else if (!selected && !patients.loading.get() && !patients.failure.get()) {
+      routeError = 'Patient not found. Select a patient from the list.';
+    }
+  }
+
+  function updatePatient(patient: Patient) {
     patients.data.set((current) => [...current.filter((row) => row.id !== patient.id), patient]
       .sort((a, b) => a.name.localeCompare(b.name)));
-    setSelectedId(patient.id);
-    setAdding(false);
   }
   return (
     <>
       <div className="page-heading">
         <h1>Patients</h1>
-        <button type="button" className="primary" disabled={patients.loading.get() || !!patients.failure.get() || adding}
+        <button type="button" className="primary" disabled={patients.loading.get() || !!patients.failure.get() || !!routeError || adding}
           onClick={() => setAdding(true)}>Add patient</button>
       </div>
-      {adding && <PatientForm reload={patients.retry} onSaved={saved} onCancel={() => setAdding(false)} />}
+      {adding && !routeError && <PatientForm reload={patients.retry} onSaved={(patient) => {
+        updatePatient(patient);
+        setAdding(false);
+        void navigate(patientUrl(patient.id, 'Schedule'));
+      }} onCancel={() => setAdding(false)} />}
       {patients.failure.get() && <LoadError message={patients.failure.get()} retry={patients.retry} />}
       {patients.loading.get() && rows.length === 0 && <p role="status">Loading patients…</p>}
       {!patients.loading.get() && !patients.failure.get() && rows.length === 0 && <p className="card muted">No patients yet.</p>}
       {rows.length > 0 && <ul className="card patient-list" aria-label="Patients">
         {rows.map((row) => <li key={row.id}>
-          <button type="button" aria-pressed={selectedId === row.id} onClick={() => setSelectedId(row.id)}>
+          <Link className="nav-link" aria-current={patientId === row.id ? 'true' : undefined}
+            to={patientUrl(row.id, 'Schedule')}>
             {row.name}{row.archivedAt ? ' (archived)' : ''}
-          </button>
+          </Link>
         </li>)}
       </ul>}
-      {selected && <PatientDetails key={selected.id} patient={selected} reload={patients.retry} onSaved={saved} />}
+      {routeError ? <RouteError message={routeError} />
+        : selected && active && <PatientDetails key={selected.id} patient={selected} active={active}
+          routeDate={routeDate} missingTab={!tab} reload={patients.retry} onSaved={updatePatient} />}
     </>
   );
 }
