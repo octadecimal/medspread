@@ -198,6 +198,7 @@ export function Drugs() {
       path="/medications"
       title="Drugs"
       noun="medication"
+      standaloneEditor
       readForm={readMedication}
       renderFields={(row, rows, errors) => <DrugFields row={row} rows={rows} errors={errors} />}
       summarize={(row) => [row.strengthForm, `${row.requiredCount} required daily`, `${row.dailyMaximum} maximum`].filter(Boolean).join(' · ')}

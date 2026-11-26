@@ -1,5 +1,5 @@
 import type { Immutable } from '@hookstate/core';
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type {
   AssignedMeeting, DayEdit, DayPlan, DayRefreshChange, DaySource, EditScope, FieldError, LocalWindow, Medication, Meeting, Patient,
   PatientMeetings, PatientRegimen, RegimenMedication,
@@ -164,7 +164,7 @@ function RefreshDetails({ change, medications }: {
   </li>;
 }
 
-function EditForm({ editor, day, revision, medications, meetings, reload, save, close }: {
+function EditForm({ editor, day, revision, medications, meetings, reload, save, close, embedded }: {
   editor: Editor;
   day: Immutable<DayPlan> | null;
   revision: string;
@@ -173,6 +173,7 @@ function EditForm({ editor, day, revision, medications, meetings, reload, save, 
   reload: () => void;
   save: (edit: DayEdit, submit: ReturnType<typeof useRecordWrite>['submit']) => Promise<boolean>;
   close: () => void;
+  embedded: boolean;
 }) {
   const catalogPath = editor.kind === 'medication' ? '/medications' : '/meetings';
   const needsCatalog = (editor.kind === 'medication' && !editor.remove) || (editor.kind === 'meeting' && !editor.entry);
@@ -191,15 +192,15 @@ function EditForm({ editor, day, revision, medications, meetings, reload, save, 
   }
 
   if (needsCatalog && (catalog.loading.get() || catalog.failure.get())) {
-    return <div className="card">
+    return <div className={embedded ? undefined : 'card'}>
       {catalog.failure.get() ? <LoadError message={catalog.failure.get()} retry={catalog.retry} />
         : <p role="status">Loading catalog…</p>}
       <button type="button" onClick={close}>Cancel</button>
     </div>;
   }
   return (
-    <form className="card" onSubmit={(event) => void submit(event)}>
-      <h3>{action}</h3>
+    <form className={embedded ? undefined : 'card'} onSubmit={(event) => void submit(event)}>
+      {!embedded && <h3>{action}</h3>}
       {editor.kind === 'medication' && <MedicationFields editor={editor}
         rows={catalogRows.filter((row): row is Immutable<Medication> => 'requiredCount' in row)}
         assigned={original.medications} errors={write.error?.status === 400 ? write.error.fields : undefined} />}
@@ -217,7 +218,7 @@ function EditForm({ editor, day, revision, medications, meetings, reload, save, 
       {write.failure && <p className="error" role="alert">{write.failure}</p>}
       {stale && <p className="error" role="alert">Current settings have changed. Your draft is preserved here. Cancel and reopen the editor to review the latest values before reapplying your changes.</p>}
       {write.pinned && <label className="inline-check"><input type="checkbox" name="confirmPinnedCancellation" required /> Confirm cancellation of pinned doses</label>}
-      <div className="actions">
+      <div className={embedded ? 'actions mt-2' : 'actions'}>
         <button className="primary" disabled={write.busy || stale}>{action}</button>
         <button type="button" disabled={write.busy} onClick={close}>Cancel</button>
       </div>
@@ -238,6 +239,19 @@ export function DaySettings({ section, day, revision, medications, meetings, arc
   save: Parameters<typeof EditForm>[0]['save'];
 }) {
   const [editor, setEditor] = useState<Editor | null>(null);
+  const medicationScreen = !archived && editor?.kind === 'medication' && !editor.remove;
+  const medicationHeading = useRef<HTMLHeadingElement>(null);
+  const wasMedicationScreen = useRef(false);
+  useLayoutEffect(() => {
+    if (wasMedicationScreen.current !== medicationScreen) {
+      wasMedicationScreen.current = medicationScreen;
+      medicationHeading.current?.focus();
+    }
+  }, [medicationScreen]);
+  const editForm = !archived && editor && (
+    <EditForm key={JSON.stringify(editor)} editor={editor} day={day} revision={revision} medications={medications} meetings={meetings}
+      reload={reload} save={save} close={() => setEditor(null)} embedded={medicationScreen} />
+  );
   return (
     <>
       {section === 'Settings' && day && <section className="card">
@@ -256,25 +270,29 @@ export function DaySettings({ section, day, revision, medications, meetings, arc
       )}
       {section === 'Medications' && <section className="card">
         <div className="page-heading">
-          <h3>{day ? 'Day regimen' : 'Ongoing regimen from this date'}</h3>
-          {!archived && <button type="button" onClick={() => setEditor({ kind: 'medication' })}>Add medication</button>}
+          <h3 ref={medicationHeading} tabIndex={-1}>{medicationScreen
+            ? (editor.entry ? 'Edit medication' : 'Add medication')
+            : (day ? 'Day regimen' : 'Ongoing regimen from this date')}</h3>
+          {!archived && !medicationScreen && <button type="button" onClick={() => setEditor({ kind: 'medication' })}>Add medication</button>}
         </div>
-        {medications.length === 0 && <p className="muted">No medications assigned.</p>}
-        <ul className="catalog-list">
-          {medications.map((entry) => <li key={entry.medicationId}>
-            <div>
-              <strong>{entry.rules.name}</strong>
-              <p>{[entry.rules.strengthForm, `${entry.rules.requiredCount} required daily`, entry.rules.doseInstructions].filter(Boolean).join(' · ')}</p>
-              {entry.source && <span className="muted">{sourceLabels[entry.source]}</span>}
-            </div>
-            {!archived && <div className="actions">
-              <button type="button" aria-label={'Edit ' + entry.rules.name}
-                onClick={() => setEditor({ kind: 'medication', entry })}>Edit</button>
-              <button type="button" aria-label={'Remove ' + entry.rules.name}
-                onClick={() => setEditor({ kind: 'medication', entry, remove: true })}>Remove</button>
-            </div>}
-          </li>)}
-        </ul>
+        {medicationScreen ? editForm : <>
+          {medications.length === 0 && <p className="muted">No medications assigned.</p>}
+          <ul className="catalog-list">
+            {medications.map((entry) => <li key={entry.medicationId}>
+              <div>
+                <strong>{entry.rules.name}</strong>
+                <p>{[entry.rules.strengthForm, `${entry.rules.requiredCount} required daily`, entry.rules.doseInstructions].filter(Boolean).join(' · ')}</p>
+                {entry.source && <span className="muted">{sourceLabels[entry.source]}</span>}
+              </div>
+              {!archived && <div className="actions">
+                <button type="button" aria-label={'Edit ' + entry.rules.name}
+                  onClick={() => setEditor({ kind: 'medication', entry })}>Edit</button>
+                <button type="button" aria-label={'Remove ' + entry.rules.name}
+                  onClick={() => setEditor({ kind: 'medication', entry, remove: true })}>Remove</button>
+              </div>}
+            </li>)}
+          </ul>
+        </>}
       </section>}
       {section === 'Meetings' && <section className="card">
         <div className="page-heading">
@@ -298,10 +316,7 @@ export function DaySettings({ section, day, revision, medications, meetings, arc
           </li>)}
         </ul>
       </section>}
-      {!archived && editor && (
-        <EditForm key={JSON.stringify(editor)} editor={editor} day={day} revision={revision} medications={medications} meetings={meetings}
-          reload={reload} save={save} close={() => setEditor(null)} />
-      )}
+      {!medicationScreen && editForm}
     </>
   );
 }
