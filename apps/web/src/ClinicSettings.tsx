@@ -11,6 +11,9 @@ export function ClinicSettings() {
   const loadError = resource.failure.get();
   const settings = resource.data.get({ noproxy: true });
   const saveError = status.failure.get();
+  const timezones = new Set(Intl.supportedValuesOf?.('timeZone') ?? ['America/Los_Angeles']);
+  timezones.add('UTC');
+  if (settings?.timezone) timezones.add(settings.timezone);
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -42,11 +45,14 @@ export function ClinicSettings() {
             {!settings && <p className="muted">Set the clinic timezone and medication window to configure the clinic.</p>}
             <div className="fields">
               <div className="wide">
-                <label>
+                <label className="max-w-[28rem]">
                   IANA timezone
-                  <input name="timezone" defaultValue={settings?.timezone} required aria-describedby="timezone-help" />
+                  <input name="timezone" list="timezones" defaultValue={settings?.timezone ?? 'America/Los_Angeles'} required aria-describedby="timezone-help" />
+                  <datalist id="timezones">
+                    {[...timezones].map(timezone => <option key={timezone} value={timezone} />)}
+                  </datalist>
                 </label>
-                <p className="muted" id="timezone-help">Use a name such as America/Los_Angeles or UTC.</p>
+                <p className="muted" id="timezone-help">Type a timezone or choose a suggestion, such as America/Los_Angeles or UTC.</p>
               </div>
               <TimeField label="Medication window start" name="windowStart" defaultValue={settings?.medicationWindow.start} required />
               <TimeField label="Medication window end" name="windowEnd" defaultValue={settings?.medicationWindow.end} required />
