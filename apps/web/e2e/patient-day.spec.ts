@@ -54,6 +54,7 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
   await page.getByLabel('Name', { exact: true }).fill('Training medication');
   await page.getByLabel('Required daily count').fill('4');
   await page.getByLabel('Daily maximum').fill('4');
+  await tab('Timing').click();
   await page.getByLabel('Minimum interval (minutes)').fill('120');
   await page.getByLabel('Maximum interval (minutes)').fill('240');
   await button('Save medication').click();
@@ -88,6 +89,10 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
 
   await tab('Medications').click();
   await button('Add medication').click();
+  const medications = page.getByRole('tabpanel', { name: 'Medications' });
+  await expect(medications.getByRole('heading', { name: 'Add medication', exact: true })).toBeFocused();
+  await expect(medications.getByRole('heading', { name: 'Day regimen' })).toHaveCount(0);
+  await expect(button('Add medication')).toHaveCount(0);
   await page.getByLabel('Catalog medication').selectOption({ label: 'Training medication' });
   await expect(page.getByLabel(/Regimen start/)).toHaveCount(0);
   await expect(page.getByRole('radio', { name: 'Today only' })).toBeChecked();
@@ -95,16 +100,31 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
   await button('Save medication').click();
   await expect(page.getByText('4 required daily', { exact: true })).toBeVisible();
   await button('Edit Training medication').click();
-  const medications = page.getByRole('tabpanel', { name: 'Medications' });
+  await expect(medications.getByRole('heading', { name: 'Edit medication', exact: true })).toBeFocused();
+  await expect(button('Edit Training medication')).toHaveCount(0);
+  await medications.getByRole('tab', { name: 'Details' }).click();
   await medications.getByLabel('Dose instructions').fill('Draft instructions');
+  await medications.getByRole('tab', { name: 'Timing' }).click();
+  await expect(medications.getByLabel('Minimum interval (minutes)')).toHaveValue('120');
   await tab('Meetings').click();
   await expect(button('Edit Training medication')).toHaveCount(0);
   await button('Assign meeting').click();
   const meetings = page.getByRole('tabpanel', { name: 'Meetings' });
   await meetings.getByLabel('Catalog meeting').selectOption({ label: 'Care team check-in' });
   await tab('Medications').click();
+  await expect(medications.getByRole('tab', { name: 'Timing', selected: true })).toBeVisible();
+  await medications.getByLabel('Maximum interval (minutes)').fill('10');
+  await medications.getByRole('tab', { name: 'Details' }).click();
+  await medications.getByRole('button', { name: 'Save medication' }).click();
+  await expect(medications.getByRole('alert')).toContainText('value.minIntervalMinutes');
+  await expect(medications.getByRole('heading', { name: 'Day regimen' })).toHaveCount(0);
+  await expect(medications.getByRole('tab', { name: 'Timing', selected: true })).toBeVisible();
+  await expect(medications.getByLabel('Maximum interval (minutes)')).toHaveValue('10');
+  await medications.getByRole('tab', { name: 'Details' }).click();
   await expect(medications.getByLabel('Dose instructions')).toHaveValue('Draft instructions');
   await medications.getByRole('button', { name: 'Cancel' }).click();
+  await expect(button('Edit Training medication')).toBeVisible();
+  await expect(medications.getByRole('heading', { name: 'Day regimen' })).toBeFocused();
   await tab('Meetings').click();
   await expect(meetings.getByLabel('Start time hour')).toHaveValue('12');
   await expect(meetings.getByLabel('Start time AM/PM')).toHaveValue('PM');
@@ -209,6 +229,72 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
   await expect(dialog.getByText(/Correction/)).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(dose(1).getByRole('button', { name: 'View record' })).toBeFocused();
+});
+
+test('reveals the first invalid medication field and saves row drafts across tabs', async ({ page }) => {
+  const target = await page.request.post('/api/medications', { data: {
+    name: 'Tab validation target', strengthForm: '', doseInstructions: '', requiredCount: 0, dailyMaximum: 1,
+    allowedWindows: [], fixedTimes: [], minIntervalMinutes: null, maxIntervalMinutes: null, separations: [],
+  } });
+  expect(target.status()).toBe(201);
+  const { id: targetId } = await target.json();
+  const focusErrors: string[] = [];
+  const writes: object[] = [];
+  page.on('console', (message) => {
+    if (message.text().includes('not focusable')) focusErrors.push(message.text());
+  });
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && request.url().endsWith('/api/medications')) writes.push(request.postDataJSON());
+  });
+
+  const tab = (name: string) => page.getByRole('tab', { name, exact: true });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const save = button('Save medication');
+  const name = page.getByRole('textbox', { name: 'Name', exact: true });
+  await page.goto('/');
+  await button('Drugs').click();
+  await button('Add medication').click();
+  await expect(page.getByRole('heading', { name: 'Add medication', level: 1 })).toBeFocused();
+  await expect(page.getByRole('region', { name: 'Drugs', exact: true })).toHaveCount(0);
+  await tab('Timing').click();
+  await button('Add window').click();
+  await enterTime(page, 'Window start', '8', '0', 'AM');
+  await tab('Separation').click();
+  await button('Add separation').click();
+  await tab('Details').click();
+  await page.getByLabel('Strength and form').fill('Example form');
+  await page.getByLabel('Dose instructions').fill('Example instructions');
+  await save.click();
+  await expect(tab('Basics')).toHaveAttribute('aria-selected', 'true');
+  await expect(name).toBeFocused();
+  await name.fill('Tab validation medication');
+  await page.getByLabel('Required daily count').fill('1');
+  await page.getByLabel('Daily maximum').fill('1');
+  await save.click();
+  await expect(tab('Timing')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByLabel('Window end hour')).toBeFocused();
+  await expect(page.getByLabel('Window start hour')).toHaveValue('8');
+  await enterTime(page, 'Window end', '10', '0', 'AM');
+  await button('Add fixed time').click();
+  await enterTime(page, 'Fixed time', '9', '30', 'AM');
+  await save.click();
+  await expect(tab('Separation')).toHaveAttribute('aria-selected', 'true');
+  const targetSelect = page.getByRole('combobox', { name: 'Separate from' });
+  await expect(targetSelect).toBeFocused();
+  expect(writes).toEqual([]);
+  await targetSelect.selectOption(targetId);
+  await page.getByLabel('Minimum separation (minutes)').fill('30');
+  await tab('Basics').click();
+  await save.click();
+  await expect(page.getByText('Tab validation medication', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Drugs', level: 1 })).toBeFocused();
+  expect(writes).toEqual([{
+    name: 'Tab validation medication', strengthForm: 'Example form', doseInstructions: 'Example instructions',
+    requiredCount: 1, dailyMaximum: 1, minIntervalMinutes: null, maxIntervalMinutes: null,
+    allowedWindows: [{ start: '08:00', end: '10:00' }], fixedTimes: ['09:30'],
+    separations: [{ medicationId: targetId, minimumMinutes: 30 }],
+  }]);
+  expect(focusErrors).toEqual([]);
 });
 
 test('adjusts the remaining day after a late wake and a late administration', async ({ page }, testInfo) => {
