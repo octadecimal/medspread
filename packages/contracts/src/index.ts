@@ -269,6 +269,7 @@ export interface ScheduleInput {
   neighbors: ScheduleDay[];
   actualAdministrations: ScheduleActualAdministration[];
   blockedIntervals?: { id: string; startAt: string; endAt: string }[];
+  remainingOnly?: boolean;
   /** Server clock for live planning. Null is useful for evaluating a historical fixture. */
   now: string | null;
   /** Deterministic limit on candidate evaluations. The worker also enforces a wall-clock deadline. */
@@ -307,7 +308,7 @@ export interface ScheduleResult {
   objective: { spreadSquaredMinutes: number; movementMinutes: number } | null;
 }
 
-export type SchedulePreviewInput = VersionedWrite & { scheduleFrom?: string };
+export type SchedulePreviewInput = VersionedWrite & { scheduleFrom?: string; remainingOnly?: boolean };
 export type ScheduleApplyInput = VersionedWrite & { proposalId: string };
 export type SchedulePinInput = VersionedWrite & { pinnedAt: string | null };
 

@@ -219,7 +219,9 @@ it('blocks infeasible results and requires another generate after a stale respon
   await open();
   await user.click(await screen.findByRole('button', { name: 'Generate schedule' }));
   await screen.findByText('Meeting blocks the required slot.');
-  expect(within(screen.getByRole('region', { name: 'Schedule results' })).getByRole('heading', { name: 'Example tablet' })).toBeTruthy();
+  const results = within(screen.getByRole('region', { name: 'Schedule results' }));
+  expect(results.getByRole('heading', { name: 'Example tablet' })).toBeTruthy();
+  expect(results.queryByRole('heading', { name: /no feasible schedule/i })).toBeNull();
   expect(request.mock.calls.some(([path]) => String(path).endsWith('/schedule-apply'))).toBe(false);
   feasible = true;
   await user.click(screen.getByRole('button', { name: 'Generate schedule' }));
@@ -321,7 +323,7 @@ it.each(['record', 'correct'])('automatically replans after a same-day Given %s'
   expect(writes).toMatchObject([
     { path: correcting ? '/api/events/event/corrections' : eventPath,
       body: { occurredAt: date + 'T' + actualTime + ':00-08:00', expectedVersion: 1 } },
-    { path: '/api/days/day/schedule-preview', body: { expectedVersion: 2 } },
+    { path: '/api/days/day/schedule-preview', body: { expectedVersion: 2, remainingOnly: true } },
     { path: '/api/days/day/schedule-apply', body: { expectedVersion: 2, proposalId: 'proposal' } },
   ]);
   expect(writes[1]?.body).not.toHaveProperty('scheduleFrom');
