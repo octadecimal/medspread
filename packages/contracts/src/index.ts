@@ -1,3 +1,7 @@
+export interface RuntimeConfig {
+  allowFutureAdministrations: boolean;
+}
+
 export interface LocalWindow {
   start: string;
   end: string;

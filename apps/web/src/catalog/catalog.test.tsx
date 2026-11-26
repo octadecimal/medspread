@@ -9,6 +9,14 @@ function enterTime(label: string, hour: string, minute: string, period: 'AM' | '
   fireEvent.change(screen.getByLabelText(label + ' AM/PM'), { target: { value: period } });
 }
 
+function stubCatalogFetch(requests: typeof fetch) {
+  vi.stubGlobal('fetch', (async (input, options) => {
+    if (String(input) === '/api/runtime-config') return Response.json({ allowFutureAdministrations: false });
+    if (String(input) === '/api/patients') return Response.json([]);
+    return requests(input, options);
+  }) satisfies typeof fetch);
+}
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -25,9 +33,7 @@ it('rerenders the Hookstate-backed meeting list after adding, editing and archiv
     .mockResolvedValueOnce(Response.json({
       ...meeting, name: 'Revised example meeting', archivedAt: '2026-11-24T12:00:00.000Z',
     }));
-  vi.stubGlobal('fetch', ((input, options) => String(input) === '/api/patients'
-    ? Promise.resolve(Response.json([]))
-    : requests(input, options)) satisfies typeof fetch);
+  stubCatalogFetch(requests);
 
   render(<App />);
   await user.click(screen.getByRole('button', { name: 'Meetings' }));
@@ -65,9 +71,7 @@ it('saves a medication with zero required doses and blank descriptions', async (
   const requests = vi.fn<typeof fetch>()
     .mockResolvedValueOnce(Response.json([]))
     .mockResolvedValueOnce(Response.json({ ...medication, id: 'test', archivedAt: null }, { status: 201 }));
-  vi.stubGlobal('fetch', ((input, options) => String(input) === '/api/patients'
-    ? Promise.resolve(Response.json([]))
-    : requests(input, options)) satisfies typeof fetch);
+  stubCatalogFetch(requests);
 
   render(<App />);
   await user.click(screen.getByRole('button', { name: 'Drugs' }));
@@ -104,9 +108,7 @@ it('sends manually entered medication rules and keeps the form open for field er
       statusCode: 400,
       errors: [{ field: 'requiredCount', message: 'Required count cannot exceed the daily maximum.' }],
     }, { status: 400 }));
-  vi.stubGlobal('fetch', ((input, options) => String(input) === '/api/patients'
-    ? Promise.resolve(Response.json([]))
-    : requests(input, options)) satisfies typeof fetch);
+  stubCatalogFetch(requests);
 
   render(<App />);
   await user.click(screen.getByRole('button', { name: 'Drugs' }));
@@ -151,9 +153,7 @@ it('starts clinic settings empty and rerenders after an explicit save', async ()
   const requests = vi.fn<typeof fetch>()
     .mockResolvedValueOnce(Response.json(null))
     .mockResolvedValueOnce(Response.json(saved));
-  vi.stubGlobal('fetch', ((input, options) => String(input) === '/api/patients'
-    ? Promise.resolve(Response.json([]))
-    : requests(input, options)) satisfies typeof fetch);
+  stubCatalogFetch(requests);
 
   render(<App />);
   await user.click(screen.getByRole('button', { name: 'Settings' }));
