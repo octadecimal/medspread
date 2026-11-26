@@ -66,7 +66,7 @@ it('rerenders the Hookstate-backed meeting list after adding, editing and archiv
   expect(screen.queryByRole('button', { name: 'Edit Revised example meeting' })).toBeNull();
 });
 
-it('replaces the Drugs list with the add and edit screens until Cancel or Save', async () => {
+it('replaces the Medications list with the add and edit screens until Cancel or Save', async () => {
   const user = userEvent.setup();
   const medication = {
     id: 'existing', name: 'Active example', archivedAt: null, strengthForm: '', doseInstructions: '',
@@ -82,19 +82,19 @@ it('replaces the Drugs list with the add and edit screens until Cancel or Save',
   function expectEditor(title: string) {
     expect(document.activeElement).toBe(screen.getByRole('heading', { name: title, level: 1 }));
     expect(screen.getByRole('group', { name: title })).toBeTruthy();
-    expect(screen.queryByRole('region', { name: 'Drugs' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Medications' })).toBeNull();
     expect(screen.queryByRole('region', { name: 'Archived medications' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Add medication' })).toBeNull();
   }
 
   render(<MemoryRouter initialEntries={['/patients']}><App /></MemoryRouter>);
-  await user.click(screen.getByRole('link', { name: 'Drugs' }));
+  await user.click(screen.getByRole('link', { name: 'Medications' }));
   await screen.findByText(archived.name);
   await user.click(screen.getByRole('button', { name: 'Add medication' }));
   expectEditor('Add medication');
   await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Discard this draft');
   await user.click(screen.getByRole('button', { name: 'Cancel' }));
-  expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Drugs', level: 1 }));
+  expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Medications', level: 1 }));
   expect(screen.getByText(archived.name)).toBeTruthy();
   expect(requests).toHaveBeenCalledTimes(1);
 
@@ -107,7 +107,7 @@ it('replaces the Drugs list with the add and edit screens until Cancel or Save',
   await user.click(screen.getByRole('button', { name: 'Save medication' }));
   expect(await screen.findByText('Revised example')).toBeTruthy();
   expect(screen.getByText(archived.name)).toBeTruthy();
-  expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Drugs', level: 1 }));
+  expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Medications', level: 1 }));
   expect(screen.queryByRole('button', { name: 'Save medication' })).toBeNull();
   expect(requests).toHaveBeenNthCalledWith(2, '/api/medications/existing', expect.objectContaining({ method: 'PUT' }));
   expect(JSON.parse(String(requests.mock.calls[1]?.[1]?.body)).name).toBe('Revised example');
@@ -125,7 +125,7 @@ it('saves a medication with zero required doses and blank descriptions', async (
   stubCatalogFetch(requests);
 
   render(<MemoryRouter initialEntries={['/patients']}><App /></MemoryRouter>);
-  await user.click(screen.getByRole('link', { name: 'Drugs' }));
+  await user.click(screen.getByRole('link', { name: 'Medications' }));
   await screen.findByText('No medications yet.');
   await user.click(screen.getByRole('button', { name: 'Add medication' }));
   const basics = screen.getByRole('tab', { name: 'Basics', selected: true });
@@ -179,7 +179,7 @@ it('sends manually entered medication rules and keeps the form open for field er
   stubCatalogFetch(requests);
 
   render(<MemoryRouter initialEntries={['/patients']}><App /></MemoryRouter>);
-  await user.click(screen.getByRole('link', { name: 'Drugs' }));
+  await user.click(screen.getByRole('link', { name: 'Medications' }));
   await screen.findByText('Example B');
   await user.click(screen.getByRole('button', { name: 'Add medication' }));
   await user.type(screen.getByLabelText('Name'), 'Example A');
@@ -204,7 +204,7 @@ it('sends manually entered medication rules and keeps the form open for field er
 
   expect((await screen.findByRole('alert')).textContent).toContain('requiredCount');
   expect(screen.getByRole('heading', { name: 'Add medication', level: 1 })).toBeTruthy();
-  expect(screen.queryByRole('region', { name: 'Drugs' })).toBeNull();
+  expect(screen.queryByRole('region', { name: 'Medications' })).toBeNull();
   expect(screen.getByRole('tab', { name: 'Basics', selected: true })).toBeTruthy();
   expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Example A');
   expect(JSON.parse(requests.mock.calls[1]![1]!.body as string)).toEqual({

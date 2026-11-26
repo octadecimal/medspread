@@ -133,12 +133,12 @@ it('keeps the current page when a patient creation finishes after leaving the fo
   await user.type(screen.getByRole('textbox', { name: 'Patient name' }), 'Late Save Example');
   await user.click(screen.getByRole('button', { name: 'Save patient' }));
   expect(fetch).toHaveBeenCalledWith('/api/patients', expect.objectContaining({ method: 'POST' }));
-  await user.click(screen.getByRole('link', { name: 'Drugs' }));
+  await user.click(screen.getByRole('link', { name: 'Medications' }));
   expect(screen.queryByRole('textbox', { name: 'Patient name' })).toBeNull();
   await act(async () => {
     finishCreation(Response.json({ id: 'late-save', name: 'Late Save Example', version: 1, archivedAt: null, medicationWindow: null }));
   });
-  expect(screen.getByLabelText('Current URL').textContent).toBe('/drugs');
+  expect(screen.getByLabelText('Current URL').textContent).toBe('/medications');
 });
 
 it('updates patient defaults when a save finishes after changing the date', async () => {
