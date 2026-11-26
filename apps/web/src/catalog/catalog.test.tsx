@@ -50,6 +50,8 @@ it('rerenders the Hookstate-backed meeting list after adding, editing and archiv
   });
 
   await user.click(screen.getByRole('button', { name: 'Edit Example meeting' }));
+  expect(screen.getByRole('heading', { name: 'Meetings', level: 1 })).toBeTruthy();
+  expect(screen.getByRole('region', { name: 'Meetings' }).textContent).toContain(meeting.name);
   await user.clear(screen.getByLabelText('Name'));
   await user.type(screen.getByLabelText('Name'), 'Revised example meeting');
   await user.click(screen.getByRole('button', { name: 'Save meeting' }));
@@ -60,6 +62,53 @@ it('rerenders the Hookstate-backed meeting list after adding, editing and archiv
   await screen.findByText('No active meetings.');
   expect(screen.getByText('Revised example meeting')).toBeDefined();
   expect(screen.queryByRole('button', { name: 'Edit Revised example meeting' })).toBeNull();
+});
+
+it('replaces the Drugs list with the add and edit screens until Cancel or Save', async () => {
+  const user = userEvent.setup();
+  const medication = {
+    id: 'existing', name: 'Active example', archivedAt: null, strengthForm: '', doseInstructions: '',
+    requiredCount: 0, dailyMaximum: 1, allowedWindows: [], fixedTimes: [],
+    minIntervalMinutes: null, maxIntervalMinutes: null, separations: [],
+  };
+  const archived = { ...medication, id: 'archived', name: 'Archived example', archivedAt: '2026-11-24T12:00:00Z' };
+  const requests = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json([medication, archived]))
+    .mockResolvedValueOnce(Response.json({ ...medication, name: 'Revised example' }));
+  stubCatalogFetch(requests);
+
+  function expectEditor(title: string) {
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: title, level: 1 }));
+    expect(screen.getByRole('group', { name: title })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Drugs' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Archived medications' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add medication' })).toBeNull();
+  }
+
+  render(<App />);
+  await user.click(screen.getByRole('button', { name: 'Drugs' }));
+  await screen.findByText(archived.name);
+  await user.click(screen.getByRole('button', { name: 'Add medication' }));
+  expectEditor('Add medication');
+  await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Discard this draft');
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Drugs', level: 1 }));
+  expect(screen.getByText(archived.name)).toBeTruthy();
+  expect(requests).toHaveBeenCalledTimes(1);
+
+  await user.click(screen.getByRole('button', { name: 'Edit Active example' }));
+  expectEditor('Edit medication');
+  const name = screen.getByRole<HTMLInputElement>('textbox', { name: 'Name' });
+  expect(name.value).toBe(medication.name);
+  await user.clear(name);
+  await user.type(name, 'Revised example');
+  await user.click(screen.getByRole('button', { name: 'Save medication' }));
+  expect(await screen.findByText('Revised example')).toBeTruthy();
+  expect(screen.getByText(archived.name)).toBeTruthy();
+  expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Drugs', level: 1 }));
+  expect(screen.queryByRole('button', { name: 'Save medication' })).toBeNull();
+  expect(requests).toHaveBeenNthCalledWith(2, '/api/medications/existing', expect.objectContaining({ method: 'PUT' }));
+  expect(JSON.parse(String(requests.mock.calls[1]?.[1]?.body)).name).toBe('Revised example');
 });
 
 it('saves a medication with zero required doses and blank descriptions', async () => {
@@ -77,6 +126,23 @@ it('saves a medication with zero required doses and blank descriptions', async (
   await user.click(screen.getByRole('button', { name: 'Drugs' }));
   await screen.findByText('No medications yet.');
   await user.click(screen.getByRole('button', { name: 'Add medication' }));
+  const basics = screen.getByRole('tab', { name: 'Basics', selected: true });
+  const details = screen.getByRole('tab', { name: 'Details' });
+  const separation = screen.getByRole('tab', { name: 'Separation' });
+  expect(screen.getByRole('tabpanel', { name: 'Basics' }).id).toBe(basics.getAttribute('aria-controls'));
+  expect(screen.getAllByRole('tabpanel')).toHaveLength(1);
+  await user.click(basics);
+  await user.keyboard('{ArrowRight}');
+  expect(document.activeElement).toBe(details);
+  expect(details.tabIndex).toBe(0);
+  expect(basics.tabIndex).toBe(-1);
+  await user.keyboard('{End}');
+  expect(document.activeElement).toBe(separation);
+  await user.keyboard('{ArrowRight}{ArrowLeft}');
+  expect(document.activeElement).toBe(separation);
+  await user.keyboard('{Home}');
+  expect(document.activeElement).toBe(basics);
+  expect(screen.getByRole('tab', { name: 'Basics', selected: true })).toBe(basics);
   await user.type(screen.getByLabelText('Name'), medication.name);
   await user.type(screen.getByLabelText('Required daily count'), '0');
   await user.type(screen.getByLabelText('Daily maximum'), '2');
@@ -115,10 +181,12 @@ it('sends manually entered medication rules and keeps the form open for field er
   await screen.findByText('Example B');
   await user.click(screen.getByRole('button', { name: 'Add medication' }));
   await user.type(screen.getByLabelText('Name'), 'Example A');
-  await user.type(screen.getByLabelText('Strength and form'), 'Test form');
-  await user.type(screen.getByLabelText('Dose instructions'), 'Fictional instructions');
   await user.type(screen.getByLabelText('Required daily count'), '2');
   await user.type(screen.getByLabelText('Daily maximum'), '1');
+  await user.click(screen.getByRole('tab', { name: 'Details' }));
+  await user.type(screen.getByLabelText('Strength and form'), 'Test form');
+  await user.type(screen.getByLabelText('Dose instructions'), 'Fictional instructions');
+  await user.click(screen.getByRole('tab', { name: 'Timing' }));
   await user.click(screen.getByRole('button', { name: 'Add window' }));
   enterTime('Window start', '8', '00', 'AM');
   enterTime('Window end', '10', '00', 'AM');
@@ -126,12 +194,16 @@ it('sends manually entered medication rules and keeps the form open for field er
   enterTime('Fixed time', '9', '00', 'AM');
   await user.click(screen.getByRole('button', { name: 'Add fixed time' }));
   await user.click(screen.getByRole('button', { name: 'Remove fixed time 2' }));
+  await user.click(screen.getByRole('tab', { name: 'Separation' }));
   await user.click(screen.getByRole('button', { name: 'Add separation' }));
   await user.selectOptions(screen.getByLabelText('Separate from'), target.id);
   await user.type(screen.getByLabelText('Minimum separation (minutes)'), '12');
   await user.click(screen.getByRole('button', { name: 'Save medication' }));
 
   expect((await screen.findByRole('alert')).textContent).toContain('requiredCount');
+  expect(screen.getByRole('heading', { name: 'Add medication', level: 1 })).toBeTruthy();
+  expect(screen.queryByRole('region', { name: 'Drugs' })).toBeNull();
+  expect(screen.getByRole('tab', { name: 'Basics', selected: true })).toBeTruthy();
   expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Example A');
   expect(JSON.parse(requests.mock.calls[1]![1]!.body as string)).toEqual({
     name: 'Example A',
