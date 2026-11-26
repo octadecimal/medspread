@@ -29,6 +29,36 @@ function input(medications = [medication('a')], obligations = medications.map((m
 }
 
 describe('scheduler', () => {
+  it('places a dose in each allowed window before optimizing spread', () => {
+    const a = medication('a', { requiredCount: 2, allowedWindows: [
+      { start: '08:00', end: '12:00' }, { start: '14:00', end: '16:00' },
+    ] });
+    const b = medication('b');
+    const fixture = input([a, b], [dose(a), dose(a, 2), dose(b, 1, { pinnedAt: at('16:00') })]);
+    fixture.day.medicationWindow.end = '16:00';
+    const result = solve(fixture);
+    expect(result.status).toBe('optimal');
+    expect(result.assignments.filter(({ medicationId }) => medicationId === 'a').map(({ localTime }) => localTime))
+      .toEqual(['09:00', '14:00']);
+  });
+
+  it('counts an off-grid administration toward distinct allowed windows and reports missing coverage', () => {
+    const morning = { start: '08:00', end: '09:00' };
+    const a = medication('a', { requiredCount: 2, allowedWindows: [morning, { ...morning }, { start: '09:30', end: '10:00' }] });
+    const fixture = input([a], [dose(a, 1, { status: 'given' }), dose(a, 2)]);
+    fixture.actualAdministrations = [{ obligationId: 'a1', eventId: 'given', occurredAt: date + 'T08:17:01Z' }];
+    expect(solve(fixture)).toMatchObject({ status: 'optimal', assignments: [{ localTime: '10:00' }] });
+    fixture.day.obligations[1]!.pinnedAt = at('08:30');
+    expect(solve(fixture)).toMatchObject({ status: 'infeasible', conflicts: [expect.objectContaining({ ruleId: 'medication-window' })] });
+  });
+
+  it('covers as many distinct windows as possible when doses are fewer than windows', () => {
+    const a = medication('a', { allowedWindows: [
+      { start: '08:00', end: '08:30' }, { start: '08:30', end: '09:00' }, { start: '10:00', end: '10:00' },
+    ] });
+    expect(solve(input([a]))).toMatchObject({ status: 'optimal', assignments: [{ localTime: '08:30' }] });
+  });
+
   it('clips remaining slots and spread to the resume time without shortening the usual end', () => {
     const a = medication('a', { requiredCount: 2 });
     const fixture = input([a], [dose(a), dose(a, 2, { status: 'delayed' })]);
