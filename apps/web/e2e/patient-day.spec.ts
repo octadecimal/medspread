@@ -10,6 +10,14 @@ function utcDate(offset: number) {
   return date.toISOString().slice(0, 10);
 }
 
+const key = () => ({ idempotencyKey: randomUUID() });
+
+async function create(page: Page, path: string, data: object) {
+  const response = await page.request.post('/api' + path, { data });
+  expect(response.status()).toBe(201);
+  return response.json();
+}
+
 async function enterTime(scope: Page | Locator, label: string, hours: string, minutes: string, meridiem: 'AM' | 'PM') {
   const hour = scope.getByRole('spinbutton', { name: label + ' hour' });
   const minute = scope.getByRole('spinbutton', { name: label + ' minute' });
@@ -364,19 +372,13 @@ test('reveals the first invalid medication field and saves row drafts across tab
 
 test('adjusts the remaining day after a late wake and a late administration', async ({ page }, testInfo) => {
   const date = utcDate(-1);
-  const key = () => ({ idempotencyKey: randomUUID() });
-  async function create(path: string, data: object) {
-    const response = await page.request.post('/api' + path, { data });
-    expect(response.status()).toBe(201);
-    return response.json();
-  }
   const clinic = await page.request.put('/api/clinic-settings', {
     data: { timezone: 'UTC', medicationWindow: { start: '08:00', end: '18:00' } },
   });
   expect(clinic.ok()).toBe(true);
   const patientName = 'Day Adjustment Example';
-  const { id: patientId } = await create('/patients', { ...key(), name: patientName, medicationWindow: null });
-  const { id: medicationId } = await create('/medications', {
+  const { id: patientId } = await create(page, '/patients', { ...key(), name: patientName, medicationWindow: null });
+  const { id: medicationId } = await create(page, '/medications', {
     name: 'Adjustment example medication', strengthForm: '', doseInstructions: '',
     requiredCount: 2, dailyMaximum: 2, minIntervalMinutes: 120, maxIntervalMinutes: null,
     allowedWindows: [], fixedTimes: [], separations: [],
@@ -386,7 +388,7 @@ test('adjusts the remaining day after a late wake and a late administration', as
     data: { ...key(), expectedVersion: 1, medicationId },
   });
   expect(regimen.ok()).toBe(true);
-  const created: DayPlan = await create(patientPath + '/days/' + date, key());
+  const created: DayPlan = await create(page, patientPath + '/days/' + date, key());
   const read = async (): Promise<DayPlan> => (await page.request.get('/api/days/' + created.id)).json();
   const openDay = async () => {
     await page.getByRole('link', { name: patientName }).click();
@@ -453,4 +455,56 @@ test('adjusts the remaining day after a late wake and a late administration', as
   await given.getByRole('button', { name: 'View record' }).click();
   await expect(page.getByRole('dialog', { name: 'Dose record' })
     .getByText('Actual ' + date + ' 1:17:00 PM +00:00')).toBeVisible();
+});
+
+test('generates a full-day schedule around an unrelated recorded dose', async ({ page }) => {
+  const date = utcDate(-1);
+  const recordedAt = date + 'T11:30:00.000Z';
+  const patientName = 'Full Day Example';
+  const spacedName = 'Spaced example medication';
+  const recordedName = 'Given example medication';
+  const clinic = await page.request.put('/api/clinic-settings', {
+    data: { timezone: 'UTC', medicationWindow: { start: '06:00', end: '22:00' } },
+  });
+  expect(clinic.ok()).toBe(true);
+  const { id: patientId } = await create(page, '/patients', { ...key(), name: patientName, medicationWindow: null });
+  const patientPath = '/patients/' + patientId;
+  for (const [name, requiredCount, minIntervalMinutes, expectedVersion] of [
+    [spacedName, 4, 240, 1], [recordedName, 1, null, 2],
+  ] as const) {
+    const { id: medicationId } = await create(page, '/medications', {
+      name, strengthForm: '', doseInstructions: '', requiredCount, dailyMaximum: requiredCount,
+      minIntervalMinutes, maxIntervalMinutes: null, allowedWindows: [], fixedTimes: [], separations: [],
+    });
+    const regimen = await page.request.put('/api' + patientPath + '/regimen/' + date, {
+      data: { ...key(), medicationId, expectedVersion },
+    });
+    expect(regimen.ok()).toBe(true);
+  }
+  const day: DayPlan = await create(page, patientPath + '/days/' + date, key());
+  const recorded = day.obligations.find(({ medication }) => medication.rules.name === recordedName)!;
+  await create(page, '/doses/' + recorded.id + '/events', {
+    ...key(), expectedVersion: day.version, status: 'given', occurredAt: recordedAt,
+  });
+
+  await page.goto('/patients');
+  await page.getByRole('link', { name: patientName, exact: true }).click();
+  await page.getByLabel('Patient day', { exact: true }).fill(date);
+  await page.getByRole('button', { name: 'Generate schedule', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Schedule status' }).getByText('Schedule ready', { exact: true })).toBeVisible();
+  const checklist = page.getByRole('region', { name: 'Dose checklist' });
+  for (const ordinal of [1, 2, 3, 4]) {
+    const dose = checklist.getByRole('listitem', { name: spacedName + ' · Dose ' + ordinal });
+    await expect(dose.getByText(/^Planned /)).toBeVisible();
+  }
+  const response = await page.request.get('/api/days/' + day.id);
+  expect(response.ok()).toBe(true);
+  const saved: DayPlan = await response.json();
+  const times = saved.obligations.filter(({ medication }) => medication.rules.name === spacedName)
+    .map(({ currentPlannedAt }) => Date.parse(currentPlannedAt!)).sort((a, b) => a - b);
+  expect(times).toHaveLength(4);
+  expect(times[0]).toBeLessThan(Date.parse(recordedAt));
+  for (let index = 1; index < times.length; index += 1) {
+    expect(times[index]! - times[index - 1]!).toBeGreaterThanOrEqual(4 * 60 * 60_000);
+  }
 });
