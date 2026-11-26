@@ -11,7 +11,7 @@ const explanations = {
   'daily-maximum': 'The daily maximum is too low for these doses.',
   'clinic-window': 'No half-hour times are available in this day’s time window.',
   'past-slot': 'Slots before the resume time or latest recorded dose cannot be used.',
-  'medication-window': 'These doses do not fit the medication’s allowed times.',
+  'medication-window': 'These doses cannot meet the medication’s allowed window rules.',
   meeting: 'A meeting blocks the slot or its local start cannot be resolved.',
   'fixed-time': 'The required fixed times cannot fit this schedule.',
   'pinned-time': 'A pinned time conflicts with the other rules.',
@@ -269,12 +269,24 @@ function optimize(
       || (previous === null ? 0 : Math.abs(a.time - previous) - Math.abs(b.time - previous)) || a.time - b.time);
   }
 
+  const windowRules = new Map([...groups].flatMap(([id, group]) => {
+    const configured = group[0]!.dose.medication.rules.allowedWindows;
+    const windows = [...new Map(configured.map((window) => [window.start + '-' + window.end, window])).values()];
+    if (windows.length < 2) return [];
+    const recorded = anchors.get(id) ?? [];
+    // Track uncovered windows and the last variable that could still cover each one.
+    const missing = new Map(windows.filter((window) => !recorded.some(({ time }) => actualWithin(time, group[0]!.day.timezone, window)))
+      .map((window) => [window, variables.findLastIndex(({ dose, domain }) =>
+        dose.medication.medicationId === id && domain.some(({ localTime }) => within(localTime, window)))] as const));
+    return [[id, { missing }]] as const;
+  }));
+  const partialWindows = [...windowRules.values()];
   const chosen = new Map<string, Slot>();
   const placed: Anchor[] = [];
   const remaining = new Map([...groups].map(([id, group]) => [id, group.length]));
   const conflicts = new Map<string, ScheduleIssue>();
   let exhausted = false;
-  let best: { spread: bigint; movement: number; plan: Anchor[]; slots: Map<string, Slot> } | undefined;
+  let best: { coverage: number; spread: bigint; movement: number; plan: Anchor[]; slots: Map<string, Slot> } | undefined;
 
   function completed(status: 'optimal' | 'feasible', incumbent: NonNullable<typeof best>): ScheduleResult {
     const assignments: ScheduleAssignment[] = incumbent.plan.map(({ day: owner, dose, time }) => {
@@ -284,8 +296,22 @@ function optimize(
     });
     const issues = new Map<string, ScheduleIssue>();
     if (status === 'feasible') report(issues, 'search-budget');
+    const warnings: ScheduleResult['warnings'] = [...windowRules.keys()].flatMap((id) => {
+      const group = groups.get(id)!;
+      const windows = [...new Map(group[0]!.dose.medication.rules.allowedWindows
+        .map((window) => [window.start + '-' + window.end, window])).values()];
+      const timezone = group[0]!.day.timezone;
+      const recorded = anchors.get(id) ?? [];
+      const uncovered = windows.some((window) => !recorded.some(({ time }) => actualWithin(time, timezone, window))
+        && !incumbent.plan.some(({ dose }) => dose.medication.medicationId === id
+          && within(incumbent.slots.get(dose.id)!.localTime, window)));
+      return uncovered ? [{ ruleId: 'medication-window' as const,
+        message: 'Could not place at least one dose in every allowed medication window.',
+        medicationIds: [id], obligationIds: group.map(({ dose }) => dose.id) }] : [];
+    });
     return {
       ...result(status, issues), assignments, unresolved: [],
+      ...(warnings.length ? { warnings } : {}),
       objective: { spreadSquaredMinutes: Number(incumbent.spread) / (denominator * minute) ** 2,
         movementMinutes: incumbent.movement / minute },
     };
@@ -326,17 +352,18 @@ function optimize(
     return spread + splitGapBound((end - plan.at(-1)!.time) * denominator + span, maxParts);
   }
 
-  function record(movement: number) {
+  function record(coverage: number, movement: number) {
     const plan = placed.toSorted(byTime);
     const spread = score(plan);
-    if (best && (spread > best.spread || (spread === best.spread && movement > best.movement))) return;
-    if (best && spread === best.spread && movement === best.movement) {
+    if (best && coverage < best.coverage) return;
+    if (best && coverage === best.coverage && (spread > best.spread || (spread === best.spread && movement > best.movement))) return;
+    if (best && coverage === best.coverage && spread === best.spread && movement === best.movement) {
       const previous = best.plan;
       const different = plan.findIndex((entry, index) => byTime(entry, previous[index]!) !== 0);
       if (different < 0 || byTime(plan[different]!, previous[different]!) > 0) return;
     }
-    const improved = !best || spread < best.spread || movement < best.movement;
-    best = { spread, movement, plan, slots: new Map(chosen) };
+    const improved = !best || coverage > best.coverage || spread < best.spread || movement < best.movement;
+    best = { coverage, spread, movement, plan, slots: new Map(chosen) };
     if (improved) onIncumbent?.(completed('feasible', best));
   }
 
@@ -370,11 +397,16 @@ function optimize(
     return false;
   }
 
-  function visit(index: number, movement: number) {
-    if (index === total) return record(movement);
-    if (best && gapBound(total - index + 1) > best.spread) return;
+  function visit(index: number, coverage: number, movement: number) {
+    if (index === total) return record(coverage, movement);
+    if (best) {
+      const upperCoverage = partialWindows.reduce((total, { missing }) =>
+        total + [...missing.values()].filter((last) => last >= index).length, coverage);
+      if (upperCoverage < best.coverage || (upperCoverage === best.coverage && gapBound(total - index + 1) > best.spread)) return;
+    }
     const variable = variables[index]!;
     const id = variable.dose.medication.medicationId;
+    const windowRule = windowRules.get(id);
     const earliest = variable.equivalent === undefined ? -Infinity : chosen.get(variable.equivalent)!.time;
     for (const slot of variable.domain) {
       if (!takeCandidate()) {
@@ -392,9 +424,13 @@ function optimize(
       remaining.set(id, left);
       placed.push(anchor);
       chosen.set(variable.dose.id, slot);
+      const covered = windowRule && [...windowRule.missing].filter(([window]) => within(slot.localTime, window));
+      covered?.forEach(([window]) => windowRule!.missing.delete(window));
       if (canCoverFixed(id, index) && (left > 0 || finishMedication(id))) {
-        visit(index + 1, movement + (variable.previous === null ? 0 : Math.abs(slot.time - variable.previous)));
+        visit(index + 1, coverage + (covered?.length ?? 0),
+          movement + (variable.previous === null ? 0 : Math.abs(slot.time - variable.previous)));
       }
+      covered?.forEach(([window, last]) => windowRule!.missing.set(window, last));
       chosen.delete(variable.dose.id);
       placed.pop();
       remaining.set(id, left + 1);
@@ -402,7 +438,7 @@ function optimize(
     }
   }
 
-  visit(0, 0);
+  visit(0, 0, 0);
   if (best) return completed(exhausted ? 'feasible' : 'optimal', best);
   if (exhausted) report(conflicts, 'search-budget');
   return result(exhausted ? 'search-limit' : 'infeasible', conflicts);
