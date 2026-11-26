@@ -52,8 +52,7 @@
   }
   .nav-link:hover { background: #eef3fa; }
   .tabs :is(button, .nav-link) { @apply border-transparent bg-transparent; }
-  .tabs :is(.nav-link[aria-current="page"], button[aria-selected="true"]),
-  .patient-list .nav-link[aria-current="true"] { @apply border-blue-200 bg-blue-50 text-blue-800; }
+  .tabs :is(.nav-link[aria-current="page"], button[aria-selected="true"]) { @apply border-blue-200 bg-blue-50 text-blue-800; }
   .patient-tabs { @apply mb-3 border-b border-slate-200 pb-2; }
   .drug-tabs { @apply mb-3 mt-2 flex flex-wrap gap-1 border-b border-slate-200; }
   .drug-tabs button { @apply rounded-none border-0 border-b-2 border-transparent bg-transparent px-2 py-2 font-medium text-slate-600 sm:px-3; }
@@ -103,8 +102,38 @@
   .time-segments input::-webkit-inner-spin-button,
   .time-segments input::-webkit-outer-spin-button { appearance: none; margin: 0; }
   .time-segments select { appearance: none; width: auto; }
-  .patient-heading { font-size: 23px; line-height: 1.25; }
-  .patient-list { @apply flex flex-wrap gap-2; }
+  .patient-heading { margin: 0; }
+  .patient-list { padding: 0; }
+  .patient-list h2 { @apply px-3 py-2; }
+  .patient-list-labels, .patient-row {
+    @apply grid w-full items-center gap-x-3 px-3 text-right;
+    grid-template-columns: minmax(0, 1fr) 155px 170px;
+  }
+  .patient-list-labels { @apply border-l-4 border-transparent py-1 text-xs font-semibold; }
+  .patient-list-labels > :first-child, .patient-name { text-align: left; }
+  .patient-row { @apply rounded-none border-0 border-l-4 border-transparent px-3 py-2 font-normal; }
+  .patient-row:hover { background: #eef3fa; }
+  .patient-row:focus-visible { outline-offset: -2px; }
+  .patient-list li { @apply border-t border-slate-200; }
+  .patient-name { @apply font-semibold; overflow-wrap: anywhere; }
+  .patient-progress { @apply grid justify-items-end gap-1; }
+  .patient-progress progress {
+    @apply h-1 w-[110px] max-w-full appearance-none overflow-hidden rounded-full bg-slate-200;
+    --progress-color: #2563eb;
+    border: 0;
+  }
+  .patient-progress progress[data-complete="true"] { --progress-color: #15803d; }
+  .patient-progress progress::-webkit-progress-bar { background: transparent; }
+  .patient-progress progress::-webkit-progress-value { background: var(--progress-color); }
+  .patient-progress progress::-moz-progress-bar { background: var(--progress-color); }
+  .patient-attention { @apply text-xs text-amber-800; }
+  .patient-retry { @apply px-3 pb-2 text-right; }
+  @media (max-width: 540px) {
+    .patient-list-labels { display: none; }
+    .patient-row { grid-template-columns: minmax(0, 1fr) minmax(0, 155px); row-gap: 4px; }
+    .patient-name { grid-row: span 2; }
+    .patient-window, .patient-progress { grid-column: 2; }
+  }
   .scope label, .inline-check { @apply flex items-center gap-2; min-height: 32px; }
   .scope input, .inline-check input { width: auto; min-height: auto; }
   .card > .actions, .card > p + button { margin-top: 8px; }

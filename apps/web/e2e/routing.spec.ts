@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Request } from '@playwright/test';
 
 test('restores the patient, date, and tab across direct loads and browser history', async ({ page, context }) => {
   const clinic = await page.request.put('/api/clinic-settings', {
@@ -46,8 +46,14 @@ test('restores the patient, date, and tab across direct loads and browser histor
   await expect(newTab.getByRole('tab', { name: 'Meetings', selected: true })).toBeVisible();
   await newTab.close();
 
+  await page.getByRole('link', { name: 'Back to patients' }).click();
+  await expect(page).toHaveURL('/patients');
+  await expect(page.getByRole('link', { name: 'Routing First Example' })).toBeFocused();
   await page.getByRole('link', { name: 'Routing Second Example' }).click();
   await expectPatient(second, 'Routing Second Example', '2026-11-25', 'Schedule');
+  await page.goBack();
+  await expect(page).toHaveURL('/patients');
+  await expect(page.getByRole('link', { name: 'Routing Second Example' })).toBeFocused();
   await page.goBack();
   await expectPatient(first, 'Routing First Example', '2024-02-29', 'Meetings');
   await page.goBack();
@@ -63,14 +69,18 @@ test('restores the patient, date, and tab across direct loads and browser histor
   await page.goForward();
   await expectPatient(first, 'Routing First Example', '2024-02-29', 'Meetings');
   await page.goForward();
+  await expect(page).toHaveURL('/patients');
+  await page.goForward();
   await expectPatient(second, 'Routing Second Example', '2026-11-25', 'Schedule');
+  await expect(page.getByText('No plan exists for this date.')).toBeVisible();
 
   const dayRequests: string[] = [];
-  page.on('request', (request) => {
+  const captureInvalidRoute = (request: Request) => {
     if (request.url().includes('/api/') && (request.url().includes('/days/') || request.method() !== 'GET')) {
       dayRequests.push(request.url());
     }
-  });
+  };
+  page.on('request', captureInvalidRoute);
   for (const [path, message] of [
     ['/patients/' + randomUUID() + '/schedule?date=2024-02-29', 'Patient not found.'],
     [first + '/schedule?date=2025-02-29', 'Invalid patient day.'],
@@ -78,8 +88,12 @@ test('restores the patient, date, and tab across direct loads and browser histor
     await page.goto(path);
     await expect(page.getByRole('alert')).toContainText(message);
     await expect(page).toHaveURL(path);
-    await page.getByRole('link', { name: 'Back to patients' }).click();
-    await expect(page).toHaveURL('/patients');
+    await expect(page.getByRole('list', { name: 'Patients' })).toHaveCount(0);
+    await expect(date).toHaveCount(0);
   }
   expect(dayRequests).toEqual([]);
+  page.off('request', captureInvalidRoute);
+  await page.getByRole('link', { name: 'Back to patients' }).click();
+  await expect(page).toHaveURL('/patients');
+  await expect(page.getByRole('link', { name: 'Routing First Example' }).getByText('No schedule yet')).toBeVisible();
 });

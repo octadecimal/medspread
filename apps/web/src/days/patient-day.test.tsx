@@ -187,7 +187,7 @@ it('blocks infeasible results and requires another generate after a stale respon
   feasible = true;
   await user.click(screen.getByRole('button', { name: 'Generate schedule' }));
   await screen.findByText('This day changed. Generate again using the refreshed settings.');
-  await screen.findByText('Schedule needs updating');
+  await within(screen.getByRole('region', { name: 'Schedule status' })).findByText('Schedule needs updating');
   expect(applies).toBe(1);
   await user.click(screen.getByRole('button', { name: 'Generate schedule' }));
   await screen.findByText('Schedule ready');

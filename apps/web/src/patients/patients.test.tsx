@@ -1,4 +1,5 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { DayPlan, DoseObligation } from '@medspread/contracts';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -59,6 +60,7 @@ it.each([
 it.each([
   ['/patients/first/schedule?date=2025-02-29', 'Invalid patient day'],
   ['/patients/first/settings?date=', 'Invalid patient day'],
+  ['/patients/first/schedule?date=2024-02-29&date=2024-03-01', 'Invalid patient day'],
   ['/patients/missing/schedule?date=2024-02-29', 'Patient not found'],
   ['/patients/first/unknown?date=2024-02-29', 'Patient tab not found'],
   ['/unknown', 'Page not found'],
@@ -66,6 +68,7 @@ it.each([
   const fetch = renderPatientRoute(path);
   expect((await screen.findByRole('alert')).textContent).toContain(message);
   expect(screen.getByLabelText('Current URL').textContent).toBe(path);
+  expect(screen.queryByRole('list', { name: 'Patients' })).toBeNull();
   expect(fetch.mock.calls.every(([input, options]) => !String(input).includes('/days/') && !options?.method)).toBe(true);
   await userEvent.click(screen.getByRole('link', { name: 'Back to patients' }));
   await screen.findByRole('link', { name: 'First Example' });
@@ -117,6 +120,120 @@ it('updates patient defaults when a save finishes after changing the date', asyn
   expect(screen.getByRole('heading', { name: 'Updated Example' })).toBeTruthy();
   expect(screen.queryByRole('textbox', { name: 'Patient name' })).toBeNull();
   expect(screen.getByLabelText('Current URL').textContent).toBe('/patients/first/settings?date=2026-11-25');
+});
+
+const clinic = { timezone: 'America/Los_Angeles', medicationWindow: { start: '08:00', end: '19:00' } };
+const examplePatient = { id: 'patient', name: 'Example patient', version: 1, archivedAt: null, medicationWindow: null };
+const medication = { medicationId: 'medication', regimenStartAt: null, rules: {
+  name: 'Example medication', strengthForm: '', doseInstructions: '', requiredCount: 1, dailyMaximum: 1,
+  minIntervalMinutes: 0, maxIntervalMinutes: null, allowedWindows: [], fixedTimes: [], separations: [],
+} };
+
+function obligation(id: string, status: DoseObligation['status']): DoseObligation {
+  return { id, status, ordinal: 1, dayMedicationId: 'day-medication', medication,
+    originalScheduledAt: null, currentPlannedAt: null, pinnedAt: null, cancellationReason: null };
+}
+
+const todayPlan: DayPlan = {
+  ...clinic, id: 'day', patientId: 'patient', patientVersion: 1, date: '2026-11-24', version: 1,
+  windowSource: 'clinic', needsRefresh: false, refreshReview: null, medications: [], meetings: [],
+  obligations: [], receivedAdministrations: [], scheduledCarryovers: [], scheduleCarryForward: [],
+  scheduleStatus: 'draft', scheduleFrom: null,
+};
+
+it('summarizes the clinic date, effective outcomes and overlapping carryovers', async () => {
+  vi.setSystemTime(new Date('2026-11-25T02:00:00Z'));
+  const requests = vi.fn<typeof fetch>(async (input) => {
+    const path = String(input);
+    if (path === '/api/patients') return Response.json([{ ...examplePatient, medicationWindow: clinic.medicationWindow },
+      { ...examplePatient, id: 'archived', name: 'Archived example', archivedAt: '2026-11-20T00:00:00Z' }]);
+    if (path === '/api/clinic-settings') return Response.json(clinic);
+    if (path === '/api/patients/patient/days/2026-11-24') return Response.json({ ...todayPlan, scheduleStatus: 'needs-review',
+      obligations: [obligation('given', 'given'), obligation('delayed', 'delayed'), obligation('missed', 'missed'),
+        obligation('refused', 'refused'), obligation('cancelled', 'cancelled')],
+      scheduledCarryovers: [{ ownerDayId: 'prior', obligation: obligation('carried', 'delayed') }],
+      receivedAdministrations: [{ ownerDayId: 'prior', obligationId: 'carried', eventId: 'event', medication,
+        occurredAt: '2026-11-24T15:00:00Z' }],
+    } satisfies DayPlan);
+    return new Response(null, { status: 404 });
+  });
+  vi.stubGlobal('fetch', requests);
+  render(<MemoryRouter initialEntries={['/patients']}><App /></MemoryRouter>);
+  await screen.findByRole('heading', { name: 'Today, November 24, 2026' });
+  const row = within(screen.getByRole('link', { name: 'Example patient' }));
+  expect(await row.findByText('2 of 5 given')).toBeTruthy();
+  expect(row.getByText('8:00 AM – 7:00 PM')).toBeTruthy();
+  expect(row.getByText('1 delayed · 1 missed · 1 refused · Schedule needs updating')).toBeTruthy();
+  expect(within(screen.getByRole('link', { name: 'Archived example' })).getByText('Archived')).toBeTruthy();
+  expect(requests.mock.calls.some(([url]) => String(url).includes('/archived/days/'))).toBe(false);
+});
+
+it('distinguishes missing schedules, no doses and failed reads, and retries the failed summary', async () => {
+  vi.setSystemTime(new Date('2026-11-25T02:00:00Z'));
+  const user = userEvent.setup();
+  let unavailable = true;
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input) => {
+    const path = String(input);
+    if (path === '/api/patients') return Response.json([examplePatient,
+      { ...examplePatient, id: 'empty', name: 'Empty patient' }, { ...examplePatient, id: 'failed', name: 'Failed patient' }]);
+    if (path === '/api/clinic-settings') return Response.json(clinic);
+    if (path.includes('/empty/days/')) return Response.json({ ...todayPlan, patientId: 'empty' });
+    if (path.includes('/failed/days/')) return unavailable ? new Response(null, { status: 503 })
+      : Response.json({ ...todayPlan, patientId: 'failed', obligations: [obligation('given', 'given')] });
+    return new Response(null, { status: 404 });
+  }));
+  render(<MemoryRouter initialEntries={['/patients']}><App /></MemoryRouter>);
+  await screen.findByText('No schedule yet');
+  await screen.findByText('No doses');
+  const failed = within(screen.getByRole('link', { name: 'Failed patient' }));
+  await failed.findByText('Dose summary unavailable');
+  unavailable = false;
+  await user.click(screen.getByRole('button', { name: 'Retry dose summary for Failed patient' }));
+  await failed.findByText('1 of 1 given');
+});
+
+it('refreshes after creating a day across Back navigation and clears the summary at clinic midnight', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-11-25T07:59:59Z'));
+  const user = userEvent.setup();
+  let finishCreation!: () => void;
+  const creation = new Promise<void>((resolve) => { finishCreation = resolve; });
+  let created = false;
+  const requests = vi.fn<typeof fetch>(async (input, options) => {
+    const path = String(input);
+    if (path === '/api/patients') return Response.json([examplePatient]);
+    if (path === '/api/clinic-settings') return Response.json(clinic);
+    if (path === '/api/patients/patient/days/2026-11-24') {
+      if (options?.method === 'POST') {
+        await creation;
+        created = true;
+      }
+      if (created) return Response.json({ ...todayPlan, obligations: [obligation('pending', 'pending')] });
+    }
+    return new Response(null, { status: 404 });
+  });
+  vi.stubGlobal('fetch', requests);
+  render(<MemoryRouter initialEntries={['/patients']}><App /></MemoryRouter>);
+  await screen.findByText('No schedule yet');
+  expect(requests.mock.calls.every(([, options]) => !options?.method || options.method === 'GET')).toBe(true);
+  await user.click(screen.getByRole('link', { name: 'Example patient' }));
+  await user.click(await screen.findByRole('button', { name: 'Create patient day' }));
+  expect(requests.mock.calls.some(([, options]) => options?.method === 'POST')).toBe(true);
+  await user.click(screen.getByRole('link', { name: 'Back to patients' }));
+  await screen.findByText('No schedule yet');
+  finishCreation();
+  await screen.findByText('0 of 1 given');
+  await user.click(screen.getByRole('link', { name: 'Example patient' }));
+  const date = screen.getByLabelText<HTMLInputElement>('Patient day');
+  expect(date.value).toBe('2026-11-24');
+  vi.setSystemTime(new Date('2026-11-25T08:00:00Z'));
+  act(() => window.dispatchEvent(new Event('focus')));
+  expect(date.value).toBe('2026-11-24');
+  await user.click(screen.getByRole('link', { name: 'Back to patients' }));
+  await screen.findByRole('heading', { name: 'Today, November 25, 2026' });
+  const row = within(screen.getByRole('link', { name: 'Example patient' }));
+  await row.findByText('No schedule yet');
+  expect(row.queryByText('0 of 1 given')).toBeNull();
 });
 
 it('preserves an ongoing meeting draft when the conflict reload fails', async () => {
@@ -182,22 +299,63 @@ it('keeps patient settings available before clinic setup and resets tabs for ano
   vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input) => String(input) === '/api/patients'
     ? Response.json([patient, { ...patient, id: 'other', name: 'Other patient' }]) : Response.json(null)));
   render(<MemoryRouter initialEntries={['/patients']}><App /></MemoryRouter>);
-  await user.click(await screen.findByRole('link', { name: 'Example patient' }));
+  const row = within(await screen.findByRole('link', { name: 'Example patient' }));
+  await row.findByText('Clinic setup required');
+  await user.click(screen.getByRole('button', { name: 'Add patient' }));
+  expect(screen.getByRole('textbox', { name: 'Patient name' })).toBeTruthy();
+  await user.click(screen.getByRole('link', { name: 'Example patient' }));
+  expect(screen.queryByRole('list', { name: 'Patients' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Add patient' })).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: 'Example patient' }));
+  expect(screen.getByText(/Set the clinic timezone/)).toBeTruthy();
   await user.click(await screen.findByRole('tab', { name: 'Settings' }));
   const panel = screen.getByRole('tabpanel', { name: 'Settings' });
   expect(panel.textContent).toContain('Patient defaults');
   expect(screen.queryByRole('button', { name: 'Edit daily window' })).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Edit patient defaults' }));
   expect(screen.getByRole('textbox', { name: 'Patient name' })).toBeTruthy();
+  await user.click(screen.getByRole('link', { name: 'Back to patients' }));
+  const openingRow = screen.getByRole('link', { name: 'Example patient' });
+  expect(document.activeElement).toBe(openingRow);
+  expect(openingRow.hasAttribute('aria-pressed')).toBe(false);
+  expect(screen.getByRole('heading', { level: 1, name: 'Patients' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Add patient' })).toBeTruthy();
+  expect(screen.queryByRole('textbox', { name: 'Patient name' })).toBeNull();
   await user.click(screen.getByRole('link', { name: 'Other patient' }));
   expect(screen.getByRole('tab', { name: 'Schedule', selected: true })).toBeTruthy();
+});
+
+it('opens the dedicated screen for today after saving a new patient across clinic midnight', async () => {
+  vi.setSystemTime(new Date('2026-11-25T07:59:00Z'));
+  const user = userEvent.setup();
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input, options) => {
+    if (String(input) === '/api/patients') {
+      if (options?.method !== 'POST') return Response.json([{ ...examplePatient, id: 'existing', name: 'Existing patient' }]);
+      vi.setSystemTime(new Date('2026-11-25T08:00:00Z'));
+      return Response.json(examplePatient, { status: 201 });
+    }
+    if (String(input) === '/api/clinic-settings') return Response.json(clinic);
+    return new Response(null, { status: 404 });
+  }));
+  render(<MemoryRouter initialEntries={['/patients']}><App /><CurrentUrl /></MemoryRouter>);
+  await screen.findByRole('heading', { name: 'Today, November 24, 2026' });
+  await user.click(screen.getByRole('button', { name: 'Add patient' }));
+  await user.type(screen.getByRole('textbox', { name: 'Patient name' }), examplePatient.name);
+  await user.click(screen.getByRole('button', { name: 'Save patient' }));
+  await screen.findByRole('tab', { name: 'Schedule', selected: true });
+  await waitFor(() => expect(screen.getByLabelText('Current URL').textContent)
+    .toBe('/patients/patient/schedule?date=2026-11-25'));
+  expect(screen.queryByRole('button', { name: 'Add patient' })).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: examplePatient.name }));
+  await user.click(screen.getByRole('link', { name: 'Back to patients' }));
+  expect(screen.getByRole('link', { name: examplePatient.name })).toBeTruthy();
 });
 
 it.each(['today', 'future'])('preserves a %s draft after conflict and requires reopening current values', async (scope) => {
   vi.setSystemTime(new Date('2026-11-25T02:00:00Z'));
   const user = userEvent.setup();
   let patient = { id: 'patient', name: 'Example patient', version: 1, archivedAt: null, medicationWindow: null };
-  let day = {
+  let day = { ...todayPlan,
     id: 'day', patientId: 'patient', patientVersion: 1, date: '2026-11-24', version: 1,
     timezone: 'America/Los_Angeles', medicationWindow: { start: '08:00', end: '19:00' },
     windowSource: 'clinic', needsRefresh: false, medications: [], meetings: [], obligations: [],
@@ -245,7 +403,7 @@ it('defaults to Today only and sends future scope only when selected', async () 
   vi.setSystemTime(new Date('2026-11-25T02:00:00Z'));
   const user = userEvent.setup();
   const patient = { id: 'patient', name: 'Example patient', version: 1, archivedAt: null, medicationWindow: null };
-  let day = {
+  let day = { ...todayPlan,
     id: 'day', patientId: patient.id, patientVersion: 1, date: '2026-11-24', version: 1, timezone: 'America/Los_Angeles',
     medicationWindow: { start: '08:00', end: '19:00' }, windowSource: 'clinic',
     needsRefresh: false, medications: [], meetings: [], obligations: [],
