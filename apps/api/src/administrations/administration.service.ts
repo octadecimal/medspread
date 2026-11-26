@@ -17,6 +17,8 @@ import { readEffectiveGiven } from './administration.reads';
 import { discrepancy, givenDiscrepancies, ledgerAnchors } from './administration.rules';
 import { badFields } from '../validation';
 
+export const ALLOW_FUTURE_ADMINISTRATIONS = Symbol('ALLOW_FUTURE_ADMINISTRATIONS');
+
 async function loadDose(manager: EntityManager, id: string) {
   const dose = await manager.findOneBy(DoseObligationEntity, { id });
   if (!dose) throw new NotFoundException('Dose obligation not found.');
@@ -63,7 +65,10 @@ async function readReceiving(
 
 @Injectable()
 export class AdministrationService {
-  constructor(@Inject(DataSource) private readonly database: DataSource) {}
+  constructor(
+    @Inject(DataSource) private readonly database: DataSource,
+    @Inject(ALLOW_FUTURE_ADMINISTRATIONS) private readonly allowFutureAdministrations: boolean,
+  ) {}
 
   history(id: string): Promise<AdministrationHistory> {
     return onConnection(this.database, async () => {
@@ -123,7 +128,7 @@ export class AdministrationService {
 
     const occurredAt = input.occurredAt ?? null;
     const time = occurredAt === null ? null : Date.parse(occurredAt);
-    if (time !== null && time > Date.now()) {
+    if (time !== null && time > Date.now() && !this.allowFutureAdministrations) {
       badFields([{ field: 'occurredAt', message: 'An actual administration cannot be in the future.' }]);
     }
     const date = time === null ? null : localDateAt(time, owner.timezone);
