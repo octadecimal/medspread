@@ -1,11 +1,12 @@
 import type { Immutable } from '@hookstate/core';
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import type {
   AssignedMeeting, DayEdit, DayPlan, DayRefreshChange, DaySource, EditScope, LocalWindow, Medication, Meeting, Patient,
   PatientMeetings, PatientRegimen, RegimenMedication,
 } from '@medspread/contracts';
 import { DrugFields, readMedication } from '../catalog/Drugs';
 import { LoadError, useResource } from '../catalog/resource';
+import { PatientPanel, type PatientTab } from '../patients/patient-tabs';
 import { useDay, useRecordWrite } from './day-store';
 import { PatientDay } from './patient-day';
 
@@ -220,7 +221,10 @@ function EditForm({ editor, day, revision, medications, meetings, reload, save, 
   );
 }
 
-export function DaySettings({ day, revision, medications, meetings, archived, reload, save }: {
+type SettingsSection = Exclude<PatientTab, 'Schedule'>;
+
+export function DaySettings({ section, day, revision, medications, meetings, archived, reload, save }: {
+  section: SettingsSection;
   day: Immutable<DayPlan> | null;
   revision: string;
   medications: Immutable<(RegimenMedication & { source?: DaySource })[]>;
@@ -232,7 +236,7 @@ export function DaySettings({ day, revision, medications, meetings, archived, re
   const [editor, setEditor] = useState<Editor | null>(null);
   return (
     <>
-      {day && <section className="card">
+      {section === 'Settings' && day && <section className="card">
         <div className="page-heading">
           <h3>Daily medication window</h3>
           {!archived && <button type="button" onClick={() => setEditor({ kind: 'window' })}>Edit daily window</button>}
@@ -240,13 +244,13 @@ export function DaySettings({ day, revision, medications, meetings, archived, re
         <p>{day.medicationWindow.start}–{day.medicationWindow.end} · {day.timezone}</p>
         <p className="muted">{sourceLabels[day.windowSource]}</p>
       </section>}
-      {day?.needsRefresh && !archived && (
+      {section === 'Settings' && day?.needsRefresh && !archived && (
         <div className="card">
           <p>Inherited settings have changed for this date.</p>
           <button type="button" onClick={() => setEditor({ kind: 'refresh' })}>Review refresh</button>
         </div>
       )}
-      <section className="card">
+      {section === 'Medications' && <section className="card">
         <div className="page-heading">
           <h3>{day ? 'Day regimen' : 'Ongoing regimen from this date'}</h3>
           {!archived && <button type="button" onClick={() => setEditor({ kind: 'medication' })}>Add medication</button>}
@@ -267,8 +271,8 @@ export function DaySettings({ day, revision, medications, meetings, archived, re
             </div>}
           </li>)}
         </ul>
-      </section>
-      <section className="card">
+      </section>}
+      {section === 'Meetings' && <section className="card">
         <div className="page-heading">
           <h3>{day ? 'Day meetings' : 'Ongoing meetings from this date'}</h3>
           {!archived && <button type="button" onClick={() => setEditor({ kind: 'meeting' })}>Assign meeting</button>}
@@ -289,7 +293,7 @@ export function DaySettings({ day, revision, medications, meetings, archived, re
             </div>}
           </li>)}
         </ul>
-      </section>
+      </section>}
       {!archived && editor && (
         <EditForm key={JSON.stringify(editor)} editor={editor} day={day} revision={revision} medications={medications} meetings={meetings}
           reload={reload} save={save} close={() => setEditor(null)} />
@@ -298,13 +302,11 @@ export function DaySettings({ day, revision, medications, meetings, archived, re
   );
 }
 
-function OngoingSettings({ path, date, archived, onPatientChanged }: {
-  path: string; date: string; archived: boolean; onPatientChanged: () => void;
-}) {
+function useOngoingSettings(path: string, date: string, enabled: boolean, onPatientChanged: () => void) {
   const regimenPath = path + '/regimen/' + date;
   const meetingsPath = path + '/meetings/' + date;
-  const regimen = useResource<PatientRegimen | null>(regimenPath, null);
-  const meetings = useResource<PatientMeetings | null>(meetingsPath, null);
+  const regimen = useResource<PatientRegimen | null>(regimenPath, null, enabled);
+  const meetings = useResource<PatientMeetings | null>(meetingsPath, null, enabled);
   const regimenValue = regimen.data.get({ noproxy: true });
   const meetingsValue = meetings.data.get({ noproxy: true });
   const failure = regimen.failure.get() || meetings.failure.get();
@@ -313,90 +315,113 @@ function OngoingSettings({ path, date, archived, onPatientChanged }: {
     meetings.retry();
     onPatientChanged();
   }
-  if (!regimenValue || !meetingsValue) {
-    return failure ? <LoadError message={failure} retry={reload} /> : <p role="status">Loading ongoing settings…</p>;
+
+  async function save(edit: DayEdit, submit: ReturnType<typeof useRecordWrite>['submit']) {
+    if (!regimenValue || !meetingsValue) return false;
+    if (edit.kind === 'medication') {
+      const result = await submit<PatientRegimen>(regimenPath, 'PUT', {
+        medicationId: edit.medicationId, value: edit.value, regimenStartAt: edit.regimenStartAt, expectedVersion: regimenValue.version,
+      });
+      if (!result) return false;
+      regimen.data.set(result);
+      meetings.data.set({ ...meetingsValue, version: result.version });
+    } else if (edit.kind === 'meeting') {
+      const result = await submit<PatientMeetings>(meetingsPath, 'PUT', {
+        meetingId: edit.meetingId, value: edit.value, expectedVersion: meetingsValue.version,
+      });
+      if (!result) return false;
+      meetings.data.set(result);
+      regimen.data.set({ ...regimenValue, version: result.version });
+    }
+    reload();
+    return true;
   }
 
-  return (
-    <>
-    {failure && <LoadError message={failure} retry={reload} />}
-    <DaySettings day={null} revision={regimenValue.version + ':' + meetingsValue.version + ':' + failure} medications={regimenValue.medications} meetings={meetingsValue.meetings} archived={archived}
-      reload={reload} save={async (edit, submit) => {
-        if (edit.kind === 'medication') {
-          const result = await submit<PatientRegimen>(regimenPath, 'PUT', {
-            medicationId: edit.medicationId, value: edit.value, regimenStartAt: edit.regimenStartAt, expectedVersion: regimenValue.version,
-          });
-          if (!result) return false;
-          regimen.data.set(result);
-          meetings.data.set({ ...meetingsValue, version: result.version });
-        } else if (edit.kind === 'meeting') {
-          const result = await submit<PatientMeetings>(meetingsPath, 'PUT', {
-            meetingId: edit.meetingId, value: edit.value, expectedVersion: meetingsValue.version,
-          });
-          if (!result) return false;
-          meetings.data.set(result);
-          regimen.data.set({ ...regimenValue, version: result.version });
-        }
-        reload();
-        return true;
-      }} />
-    </>
-  );
+  return {
+    failure, reload,
+    settings: regimenValue && meetingsValue && {
+      day: null, revision: regimenValue.version + ':' + meetingsValue.version + ':' + failure,
+      medications: regimenValue.medications, meetings: meetingsValue.meetings, reload, save,
+    },
+  };
 }
 
-export function DayWorkspace({ patient, date, canCreate, onPatientChanged }: {
-  patient: Patient; date: string; canCreate: boolean; onPatientChanged: () => void;
+export function DayWorkspace({ patient, date, canCreate, active, patientSettings, clinicMessage, onPatientChanged }: {
+  patient: Patient; date: string; canCreate: boolean; active: PatientTab;
+  patientSettings?: ReactNode; clinicMessage?: ReactNode; onPatientChanged: () => void;
 }) {
   const patientPath = '/patients/' + patient.id;
   const path = patientPath + '/days/' + date;
-  const resource = useDay(path);
+  const resource = useDay(path, Boolean(date));
   const write = useRecordWrite(resource.retry);
   const day = resource.data.get({ noproxy: true });
   const failure = resource.failure.get();
   const missing = resource.status.get() === 404;
+  const loading = resource.loading.get();
   const archived = Boolean(patient.archivedAt);
-
-  if (resource.loading.get() && !day) return <p role="status">Loading patient day…</p>;
-  if (failure && !missing && !day) return <LoadError message={failure} retry={resource.retry} />;
-  if (!day) {
-    return (
-      <>
-        <div className="card">
-          <p>No plan exists for this date.</p>
-          {!archived && canCreate && <button type="button" className="primary" disabled={write.busy} onClick={async () => {
-            const created = await write.submit<DayPlan>(path, 'POST', {});
-            if (created) {
-              resource.failure.set('');
-              resource.status.set(0);
-              resource.data.set(created);
-            }
-          }}>Create patient day</button>}
-          {write.failure && <p className="error" role="alert">{write.failure}</p>}
-        </div>
-        <OngoingSettings path={patientPath} date={date} archived={archived} onPatientChanged={onPatientChanged} />
-      </>
-    );
-  }
+  const ongoing = useOngoingSettings(patientPath, date, missing && !day, onPatientChanged);
 
   function update(updated: DayPlan) {
     resource.data.set(updated);
     resource.retry();
   }
+
+  async function save(edit: DayEdit, submit: ReturnType<typeof useRecordWrite>['submit']) {
+    if (!day) return false;
+    const ongoingChange = 'scope' in edit && edit.scope === 'future';
+    const updated = await submit<DayPlan>(path, 'PUT', {
+      ...edit, expectedVersion: day.version, expectedPatientVersion: ongoingChange ? day.patientVersion : undefined,
+    });
+    if (!updated) return false;
+    update(updated);
+    if (ongoingChange) onPatientChanged();
+    return true;
+  }
+
+  const daySettings = day && {
+    day, revision: day.version + ':' + day.patientVersion + ':' + (day.refreshReview?.token ?? ''),
+    medications: day.medications, meetings: day.meetings, save,
+    reload: () => { resource.retry(); onPatientChanged(); },
+  };
+  const settings = daySettings ?? ongoing.settings;
+  const dayError = failure && !missing ? <LoadError message={failure} retry={resource.retry} /> : null;
+  const selectDate = <p className="card muted">Select a date to view the patient day.</p>;
+
+  function editSection(section: 'Medications' | 'Meetings') {
+    return <PatientPanel tab={section} active={active}>
+      {active === section && (dayError || (ongoing.failure && <LoadError message={ongoing.failure} retry={ongoing.reload} />))}
+      {settings && <DaySettings section={section} archived={archived} {...settings} />}
+      {!date && selectDate}
+      {date && !settings && !dayError && !ongoing.failure && <p role="status">Loading {section.toLowerCase()}...</p>}
+    </PatientPanel>;
+  }
+
   return <>
-    {failure && <LoadError message={failure} retry={resource.retry} />}
-    <PatientDay day={day} archived={archived} loading={resource.loading.get() || Boolean(failure)} refresh={resource.retry} update={update}
-      settings={<DaySettings day={day} revision={day.version + ':' + day.patientVersion + ':' + (day.refreshReview?.token ?? '')}
-        medications={day.medications} meetings={day.meetings} archived={archived}
-        reload={() => { resource.retry(); onPatientChanged(); }}
-        save={async (edit, submit) => {
-          const ongoing = 'scope' in edit && edit.scope === 'future';
-          const updated = await submit<DayPlan>(path, 'PUT', {
-            ...edit, expectedVersion: day.version, expectedPatientVersion: ongoing ? day.patientVersion : undefined,
-          });
-          if (!updated) return false;
-          update(updated);
-          if (ongoing) onPatientChanged();
-          return true;
-        }} />} />
+    <PatientPanel tab="Schedule" active={active}>
+      {clinicMessage}
+      {dayError}
+      {!date && canCreate && selectDate}
+      {date && loading && !day && <p role="status">Loading patient day...</p>}
+      {missing && !day && <div className="card">
+        <p>No plan exists for this date.</p>
+        {!archived && canCreate && <button type="button" className="primary" disabled={write.busy} onClick={async () => {
+          const created = await write.submit<DayPlan>(path, 'POST', {});
+          if (created) {
+            resource.failure.set('');
+            resource.status.set(0);
+            resource.data.set(created);
+          }
+        }}>Create patient day</button>}
+        {write.failure && <p className="error" role="alert">{write.failure}</p>}
+      </div>}
+      {day && <PatientDay day={day} archived={archived} loading={loading || Boolean(failure)} refresh={resource.retry} update={update} />}
+    </PatientPanel>
+    {editSection('Medications')}
+    {editSection('Meetings')}
+    <PatientPanel tab="Settings" active={active}>
+      {active === 'Settings' && dayError}
+      {daySettings && <DaySettings section="Settings" archived={archived} {...daySettings} />}
+      {patientSettings}
+    </PatientPanel>
   </>;
 }

@@ -11,6 +11,7 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
   const followingDay = utcDate(0);
   const actualDay = utcDate(-2);
   const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const tab = (name: string) => page.getByRole('tab', { name, exact: true });
   const checklist = page.getByRole('region', { name: 'Dose checklist' });
   const timeline = page.getByRole('region', { name: 'Daily timeline' });
   const dose = (ordinal: number) => checklist.getByRole('listitem', { name: 'Training medication · Dose ' + ordinal });
@@ -47,7 +48,7 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
   await button('Add patient').click();
   await page.getByLabel('Patient name').fill('Taylor Example');
   await button('Save patient').click();
-  await page.getByLabel('Patient day').fill(activeDay);
+  await page.getByLabel('Patient day', { exact: true }).fill(activeDay);
   await expect(page.getByText('No plan exists for this date.')).toBeVisible();
   const creatingDay = page.waitForResponse((response) => response.request().method() === 'POST'
     && response.url().endsWith('/days/' + activeDay));
@@ -61,7 +62,7 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
   expect(readDay.status()).toBe(200);
   expect(await readDay.json()).toMatchObject({ id: (await createdDay.json()).id, date: activeDay });
 
-  await page.getByText('Daily settings', { exact: true }).click();
+  await tab('Medications').click();
   await button('Add medication').click();
   await page.getByLabel('Catalog medication').selectOption({ label: 'Training medication' });
   await expect(page.getByLabel(/Regimen start/)).toHaveCount(0);
@@ -69,17 +70,31 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
   await page.getByRole('radio', { name: 'Also use for future days' }).check();
   await button('Save medication').click();
   await expect(page.getByText('4 required daily', { exact: true })).toBeVisible();
-  await expect(checklist.getByRole('listitem')).toHaveCount(4);
+  await button('Edit Training medication').click();
+  const medications = page.getByRole('tabpanel', { name: 'Medications' });
+  await medications.getByLabel('Dose instructions').fill('Draft instructions');
+  await tab('Meetings').click();
+  await expect(button('Edit Training medication')).toHaveCount(0);
   await button('Assign meeting').click();
-  await page.getByLabel('Catalog meeting').selectOption({ label: 'Care team check-in' });
+  const meetings = page.getByRole('tabpanel', { name: 'Meetings' });
+  await meetings.getByLabel('Catalog meeting').selectOption({ label: 'Care team check-in' });
+  await tab('Medications').click();
+  await expect(medications.getByLabel('Dose instructions')).toHaveValue('Draft instructions');
+  await medications.getByRole('button', { name: 'Cancel' }).click();
+  await tab('Meetings').click();
+  await expect(meetings.getByLabel('Start time')).toHaveValue('12:10');
   await page.getByRole('radio', { name: 'Also use for future days' }).check();
   await button('Save meeting').click();
+  await tab('Schedule').click();
+  await expect(checklist.getByRole('listitem')).toHaveCount(4);
   await expect(timeline.getByText('12:10 · Care team check-in')).toBeVisible();
+  await tab('Settings').click();
+  await expect(button('Edit patient defaults')).toBeVisible();
   await button('Edit daily window').click();
   await page.getByLabel('Medication window start').fill('08:30');
   await button('Save window').click();
   await expect(page.getByText('08:30–18:00 · UTC')).toBeVisible();
-  await page.getByText('Daily settings', { exact: true }).click();
+  await tab('Schedule').click();
 
   await dose(1).getByRole('button', { name: 'Pin slot' }).click();
   await dialog.getByLabel('Pinned clinic time').fill('09:00');
@@ -123,14 +138,17 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   await page.screenshot({ path: testInfo.outputPath('daily-mobile.png'), fullPage: true });
 
-  await page.getByLabel('Patient day').fill(followingDay);
+  await page.getByLabel('Patient day', { exact: true }).fill(followingDay);
   await button('Create patient day').click();
   await expect(timeline.getByText('12:10 · Care team check-in')).toBeVisible();
   await expect(checklist.getByRole('listitem')).toHaveCount(4);
-  await page.getByText('Daily settings', { exact: true }).click();
+  await tab('Settings').click();
   await expect(page.getByText('08:00–18:00 · UTC')).toBeVisible();
 
-  await page.getByLabel('Patient day').fill(activeDay);
+  await page.getByLabel('Patient day', { exact: true }).fill(activeDay);
+  await expect(tab('Settings')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByText(/^08:30/)).toBeVisible();
+  await tab('Schedule').click();
   await dose(1).getByRole('button', { name: 'View record' }).click();
   await expect(dialog.getByText('Actual ' + actualDay + ' 08:12:37 +00:00')).toBeVisible();
   await expect(dialog.getByText('Actual ' + actualDay + ' 08:13:49 +00:00')).toBeVisible();

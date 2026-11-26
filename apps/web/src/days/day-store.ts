@@ -3,8 +3,8 @@ import type { DayPlan } from '@medspread/contracts';
 import { ApiError, apiRequest, jsonRequest } from '../api';
 import { errorMessage, useResource } from '../catalog/resource';
 
-export function useDay(path: string) {
-  return useResource<DayPlan | null>(path, null);
+export function useDay(path: string, enabled: boolean) {
+  return useResource<DayPlan | null>(path, null, enabled);
 }
 
 export function clinicDate(timezone: string) {

@@ -3,6 +3,7 @@ import type { ClinicSettings, Patient } from '@medspread/contracts';
 import { LoadError, useResource } from '../catalog/resource';
 import { DayWorkspace, readWindow, WindowFields } from '../days/day-settings';
 import { clinicDate, useRecordWrite } from '../days/day-store';
+import { PatientTabs, type PatientTab } from './patient-tabs';
 
 function PatientForm({ patient, reload, onSaved, onCancel }: {
   patient?: Patient;
@@ -49,51 +50,30 @@ function PatientForm({ patient, reload, onSaved, onCancel }: {
   );
 }
 
-function PatientDates({ patient, clinic, onPatientChanged }: {
-  patient: Patient;
-  clinic: ClinicSettings | null;
-  onPatientChanged: () => void;
-}) {
-  const [date, setDate] = useState(() => clinic ? clinicDate(clinic.timezone) : '');
-  return (
-    <>
-      <div className="card patient-day-header">
-        <div>
-          <h2 className="patient-heading">{patient.name}</h2>
-          {clinic && <p className="muted">{clinic.timezone}</p>}
-          {patient.archivedAt && <p className="muted">Archived</p>}
-        </div>
-        <label>Patient day<input type="date" value={date} onChange={(event) => setDate(event.target.value)} /></label>
-      </div>
-      {!clinic && <p className="card muted">Set the clinic timezone and medication window in Settings to create a patient day.</p>}
-      {clinic && !date && <p className="card muted">Select a date to view the patient day.</p>}
-      {date && <DayWorkspace key={date} patient={patient} date={date} canCreate={Boolean(clinic)} onPatientChanged={onPatientChanged} />}
-    </>
-  );
-}
-
 function PatientDetails({ patient, reload, onSaved }: {
   patient: Patient;
   reload: () => void;
   onSaved: (patient: Patient) => void;
 }) {
   const clinic = useResource<ClinicSettings | null>('/clinic-settings', null);
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const [active, setActive] = useState<PatientTab>('Schedule');
   const [editing, setEditing] = useState(false);
   const [archiving, setArchiving] = useState(false);
   const write = useRecordWrite(reload);
   const settings = clinic.data.get({ noproxy: true });
-  return (
-    <>
-      {clinic.failure.get() ? <LoadError message={clinic.failure.get()} retry={clinic.retry} />
-        : clinic.loading.get() ? <p role="status">Loading clinic settings…</p>
-          : <PatientDates patient={patient} clinic={settings} onPatientChanged={reload} />}
-      {!patient.archivedAt && <details className="card disclosure">
-        <summary>Patient defaults</summary>
-        <div className="actions">
-          <button type="button" onClick={() => setEditing(true)}>Edit patient defaults</button>
-          <button type="button" onClick={() => setArchiving(true)}>Archive patient</button>
-        </div>
-      </details>}
+  const date = selectedDate ?? (settings ? clinicDate(settings.timezone) : '');
+  const clinicMessage = clinic.failure.get() ? <LoadError message={clinic.failure.get()} retry={clinic.retry} />
+    : clinic.loading.get() ? <p role="status">Loading clinic settings...</p>
+      : !settings && <p className="card muted">Set the clinic timezone and medication window in the main Settings to create a patient day.</p>;
+  const defaults = <>
+    <section className="card">
+      <h3>Patient defaults</h3>
+      {!patient.archivedAt && <div className="actions">
+        <button type="button" onClick={() => setEditing(true)}>Edit patient defaults</button>
+        <button type="button" onClick={() => setArchiving(true)}>Archive patient</button>
+      </div>}
+    </section>
       {editing && <PatientForm patient={patient} reload={reload} onSaved={(saved) => { onSaved(saved); setEditing(false); }}
         onCancel={() => setEditing(false)} />}
       {archiving && !patient.archivedAt && (
@@ -109,8 +89,20 @@ function PatientDetails({ patient, reload, onSaved }: {
           {write.failure && <p role="alert" className="error">{write.failure}</p>}
         </div>
       )}
-    </>
-  );
+  </>;
+  return <>
+    <div className="card patient-day-header">
+      <div>
+        <h2 className="patient-heading">{patient.name}</h2>
+        {settings && <p className="muted">{settings.timezone}</p>}
+        {patient.archivedAt && <p className="muted">Archived</p>}
+      </div>
+      <label>Patient day<input type="date" value={date} onChange={(event) => setSelectedDate(event.target.value)} /></label>
+    </div>
+    <PatientTabs active={active} select={setActive} />
+    <DayWorkspace key={date} patient={patient} date={date} active={active} canCreate={Boolean(settings)}
+      clinicMessage={clinicMessage} patientSettings={defaults} onPatientChanged={reload} />
+  </>;
 }
 
 export function Patients() {
