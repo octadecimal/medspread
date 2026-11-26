@@ -1,9 +1,68 @@
-import { useState, type FormEvent } from 'react';
-import type { ClinicSettings, Patient } from '@medspread/contracts';
+import type { Immutable } from '@hookstate/core';
+import { Temporal } from '@js-temporal/polyfill';
+import type { ClinicSettings, DayPlan, DoseStatus, Patient } from '@medspread/contracts';
+import { useEffect, useId, useState, type FormEvent } from 'react';
 import { LoadError, useResource } from '../catalog/resource';
 import { DayWorkspace, readWindow, WindowFields } from '../days/day-settings';
-import { clinicDate, useRecordWrite } from '../days/day-store';
+import { clinicDate, useDay, useRecordWrite } from '../days/day-store';
+import { formatWindow } from '../time';
 import { PatientTabs, type PatientTab } from './patient-tabs';
+
+function DoseProgress({ day }: { day: Immutable<DayPlan> }) {
+  const statuses = new Map<string, DoseStatus>();
+  for (const { obligation } of day.scheduledCarryovers) statuses.set(obligation.id, obligation.status);
+  for (const dose of day.obligations) statuses.set(dose.id, dose.status);
+  for (const { obligationId } of day.receivedAdministrations) {
+    if (statuses.get(obligationId) !== 'cancelled') statuses.set(obligationId, 'given');
+  }
+  const relevant = [...statuses.values()].filter((status) => status !== 'cancelled');
+  const count = (status: DoseStatus) => relevant.filter((value) => value === status).length;
+  const given = count('given');
+  const total = relevant.length;
+  const attention = (['delayed', 'missed', 'refused'] as const).flatMap((status) => {
+    const number = count(status);
+    return number ? [number + ' ' + status] : [];
+  });
+  if (day.scheduleStatus === 'needs-review') attention.push('Schedule needs updating');
+  else if (day.needsRefresh) attention.push('Review inherited settings');
+  else if (day.scheduleStatus === 'draft' && (count('pending') || count('delayed'))) attention.push('Schedule not generated');
+
+  return <>
+    <span>{total ? `${given} of ${total} given` : 'No doses'}</span>
+    {total > 0 && <progress aria-hidden="true" data-complete={given === total} value={given} max={total} />}
+    {attention.length > 0 && <span className="patient-attention">{attention.join(' · ')}</span>}
+  </>;
+}
+
+function PatientRow({ patient, today, clinicStatus, revision, selected, select }: {
+  patient: Patient; today: string; clinicStatus: string; revision: number; selected: boolean; select: () => void;
+}) {
+  const archived = Boolean(patient.archivedAt);
+  const path = `/patients/${patient.id}/days/${today}`;
+  const resource = useDay(path, Boolean(today) && !archived, revision);
+  const day = resource.data.get({ noproxy: true });
+  const loading = resource.requestPath.get() !== path || resource.loading.get();
+  const missing = resource.status.get() === 404;
+  const unavailable = Boolean(today && !archived && !loading && !missing && (resource.failure.get() || !day));
+  const descriptionId = useId();
+
+  return <li>
+    <button className="patient-row" type="button" aria-label={patient.name} aria-pressed={selected}
+      aria-describedby={`${descriptionId}-window ${descriptionId}-summary`} onClick={select}>
+      <span className="patient-name">{patient.name}</span>
+      <span className="patient-window muted" id={descriptionId + '-window'}>
+        {patient.medicationWindow ? formatWindow(patient.medicationWindow) : 'Uses clinic window'}
+      </span>
+      <span className="patient-progress" id={descriptionId + '-summary'}>
+        {archived ? 'Archived' : !today ? clinicStatus : loading ? 'Loading doses…' : missing ? 'No schedule yet'
+          : unavailable ? 'Dose summary unavailable' : day && <DoseProgress day={day} />}
+      </span>
+    </button>
+    {unavailable && <div className="patient-retry">
+      <button type="button" aria-label={'Retry dose summary for ' + patient.name} onClick={resource.retry}>Retry</button>
+    </div>}
+  </li>;
+}
 
 function PatientForm({ patient, reload, onSaved, onCancel }: {
   patient?: Patient;
@@ -50,22 +109,20 @@ function PatientForm({ patient, reload, onSaved, onCancel }: {
   );
 }
 
-function PatientDetails({ patient, reload, onSaved }: {
+function PatientDetails({ patient, reload, onSaved, today, clinic, onDayChanged }: {
   patient: Patient;
   reload: () => void;
   onSaved: (patient: Patient) => void;
+  today: string;
+  clinic: ClinicSettings | null;
+  onDayChanged: () => void;
 }) {
-  const clinic = useResource<ClinicSettings | null>('/clinic-settings', null);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [active, setActive] = useState<PatientTab>('Schedule');
   const [editing, setEditing] = useState(false);
   const [archiving, setArchiving] = useState(false);
   const write = useRecordWrite(reload);
-  const settings = clinic.data.get({ noproxy: true });
-  const date = selectedDate ?? (settings ? clinicDate(settings.timezone) : '');
-  const clinicMessage = clinic.failure.get() ? <LoadError message={clinic.failure.get()} retry={clinic.retry} />
-    : clinic.loading.get() ? <p role="status">Loading clinic settings...</p>
-      : !settings && <p className="card muted">Set the clinic timezone and medication window in the main Settings to create a patient day.</p>;
+  const date = selectedDate ?? today;
   const defaults = <>
     <section className="card">
       <h3>Patient defaults</h3>
@@ -94,26 +151,51 @@ function PatientDetails({ patient, reload, onSaved }: {
     <div className="card patient-day-header">
       <div>
         <h2 className="patient-heading">{patient.name}</h2>
-        {settings && <p className="muted">{settings.timezone}</p>}
+        {clinic && <p className="muted">{clinic.timezone}</p>}
         {patient.archivedAt && <p className="muted">Archived</p>}
       </div>
       <label>Patient day<input type="date" value={date} onChange={(event) => setSelectedDate(event.target.value)} /></label>
     </div>
     <PatientTabs active={active} select={setActive} />
-    <DayWorkspace key={date} patient={patient} date={date} active={active} canCreate={Boolean(settings)}
-      clinicMessage={clinicMessage} patientSettings={defaults} onPatientChanged={reload} />
+    <DayWorkspace key={date} patient={patient} date={date} active={active} canCreate={Boolean(clinic)}
+      patientSettings={defaults} onPatientChanged={reload} onDayChanged={onDayChanged} />
   </>;
 }
 
 export function Patients() {
   const patients = useResource<Patient[]>('/patients', []);
+  const rows = patients.data.get({ noproxy: true });
+  const clinic = useResource<ClinicSettings | null>('/clinic-settings', null, rows.length > 0);
   const [selectedId, setSelectedId] = useState('');
   const [adding, setAdding] = useState(false);
-  const rows = patients.data.get({ noproxy: true });
+  const [dayRevisions, setDayRevisions] = useState<Record<string, number>>({});
+  const [now, setNow] = useState(() => new Date());
   const selected = rows.find((patient) => patient.id === selectedId);
+  const clinicFailure = clinic.failure.get();
+  const settings = clinic.data.get({ noproxy: true });
+  const timezone = settings?.timezone;
+  const today = timezone ? clinicDate(timezone, now) : '';
+  const clinicStatus = clinicFailure ? 'Clinic settings unavailable' : clinic.loading.get() ? 'Loading clinic settings…' : 'Clinic setup required';
+  useEffect(() => {
+    if (!timezone) return;
+    const updateClock = () => setNow(new Date());
+    const midnight = Temporal.Instant.fromEpochMilliseconds(now.getTime()).toZonedDateTimeISO(timezone)
+      .add({ days: 1 }).startOfDay();
+    const timer = window.setTimeout(updateClock, midnight.epochMilliseconds - Date.now());
+    window.addEventListener('focus', updateClock);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('focus', updateClock);
+    };
+  }, [now, timezone]);
+
+  function refreshSummary(id: string) {
+    setDayRevisions((current) => ({ ...current, [id]: (current[id] ?? 0) + 1 }));
+  }
   function saved(patient: Patient) {
     patients.data.set((current) => [...current.filter((row) => row.id !== patient.id), patient]
       .sort((a, b) => a.name.localeCompare(b.name)));
+    if (!patient.archivedAt) refreshSummary(patient.id);
     setSelectedId(patient.id);
     setAdding(false);
   }
@@ -128,14 +210,27 @@ export function Patients() {
       {patients.failure.get() && <LoadError message={patients.failure.get()} retry={patients.retry} />}
       {patients.loading.get() && rows.length === 0 && <p role="status">Loading patients…</p>}
       {!patients.loading.get() && !patients.failure.get() && rows.length === 0 && <p className="card muted">No patients yet.</p>}
-      {rows.length > 0 && <ul className="card patient-list" aria-label="Patients">
-        {rows.map((row) => <li key={row.id}>
-          <button type="button" aria-pressed={selectedId === row.id} onClick={() => setSelectedId(row.id)}>
-            {row.name}{row.archivedAt ? ' (archived)' : ''}
-          </button>
-        </li>)}
-      </ul>}
-      {selected && <PatientDetails key={selected.id} patient={selected} reload={patients.retry} onSaved={saved} />}
+      {rows.length > 0 && <>
+        {clinicFailure && <LoadError message={clinicFailure} retry={clinic.retry} />}
+        {!today && !clinicFailure && !clinic.loading.get() && <p className="muted mb-3">
+          Set the clinic timezone and medication window in the main Settings to view today's doses.
+        </p>}
+        <section className="card patient-list">
+          {today && <h2>Today, <time dateTime={today}>{new Intl.DateTimeFormat('en-US', {
+            dateStyle: 'long', timeZone: timezone,
+          }).format(now)}</time></h2>}
+          <div className="patient-list-labels muted" aria-hidden="true">
+            <span>Patient</span><span>Default window</span><span>Today's doses</span>
+          </div>
+          <ul aria-label="Patients">
+            {rows.map((row) => <PatientRow key={row.id} patient={row} today={today}
+              clinicStatus={clinicStatus} revision={dayRevisions[row.id] ?? 0} selected={selectedId === row.id}
+              select={() => setSelectedId(row.id)} />)}
+          </ul>
+        </section>
+      </>}
+      {selected && <PatientDetails key={selected.id} patient={selected} reload={patients.retry} onSaved={saved}
+        today={today} clinic={settings} onDayChanged={() => refreshSummary(selected.id)} />}
     </>
   );
 }

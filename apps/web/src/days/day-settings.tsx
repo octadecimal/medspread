@@ -347,24 +347,33 @@ function useOngoingSettings(path: string, date: string, enabled: boolean, onPati
   };
 }
 
-export function DayWorkspace({ patient, date, canCreate, active, patientSettings, clinicMessage, onPatientChanged }: {
+export function DayWorkspace({ patient, date, canCreate, active, patientSettings, onPatientChanged, onDayChanged }: {
   patient: Patient; date: string; canCreate: boolean; active: PatientTab;
-  patientSettings?: ReactNode; clinicMessage?: ReactNode; onPatientChanged: () => void;
+  patientSettings?: ReactNode; onPatientChanged: () => void;
+  onDayChanged?: () => void;
 }) {
   const patientPath = '/patients/' + patient.id;
   const path = patientPath + '/days/' + date;
   const resource = useDay(path, Boolean(date));
-  const write = useRecordWrite(resource.retry);
+  const write = useRecordWrite(refresh);
   const day = resource.data.get({ noproxy: true });
   const failure = resource.failure.get();
   const missing = resource.status.get() === 404;
   const loading = resource.loading.get();
   const archived = Boolean(patient.archivedAt);
-  const ongoing = useOngoingSettings(patientPath, date, missing && !day, onPatientChanged);
+  const ongoing = useOngoingSettings(patientPath, date, missing && !day, () => {
+    onPatientChanged();
+    onDayChanged?.();
+  });
+
+  function refresh() {
+    resource.retry();
+    onDayChanged?.();
+  }
 
   function update(updated: DayPlan) {
     resource.data.set(updated);
-    resource.retry();
+    refresh();
   }
 
   async function save(edit: DayEdit, submit: ReturnType<typeof useRecordWrite>['submit']) {
@@ -382,7 +391,7 @@ export function DayWorkspace({ patient, date, canCreate, active, patientSettings
   const daySettings = day && {
     day, revision: day.version + ':' + day.patientVersion + ':' + (day.refreshReview?.token ?? ''),
     medications: day.medications, meetings: day.meetings, save,
-    reload: () => { resource.retry(); onPatientChanged(); },
+    reload: () => { refresh(); onPatientChanged(); },
   };
   const settings = daySettings ?? ongoing.settings;
   const dayError = failure && !missing ? <LoadError message={failure} retry={resource.retry} /> : null;
@@ -399,7 +408,6 @@ export function DayWorkspace({ patient, date, canCreate, active, patientSettings
 
   return <>
     <PatientPanel tab="Schedule" active={active}>
-      {clinicMessage}
       {dayError}
       {!date && canCreate && selectDate}
       {date && loading && !day && <p role="status">Loading patient day...</p>}
@@ -411,11 +419,12 @@ export function DayWorkspace({ patient, date, canCreate, active, patientSettings
             resource.failure.set('');
             resource.status.set(0);
             resource.data.set(created);
+            onDayChanged?.();
           }
         }}>Create patient day</button>}
         {write.failure && <p className="error" role="alert">{write.failure}</p>}
       </div>}
-      {day && <PatientDay day={day} archived={archived} loading={loading || Boolean(failure)} refresh={resource.retry} update={update} />}
+      {day && <PatientDay day={day} archived={archived} loading={loading || Boolean(failure)} refresh={refresh} update={update} />}
     </PatientPanel>
     {editSection('Medications')}
     {editSection('Meetings')}

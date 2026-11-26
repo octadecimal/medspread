@@ -3,14 +3,14 @@ import type { DayPlan, ScheduleProposal } from '@medspread/contracts';
 import { ApiError, apiRequest, jsonRequest } from '../api';
 import { errorMessage, useResource } from '../catalog/resource';
 
-export function useDay(path: string, enabled: boolean) {
-  return useResource<DayPlan | null>(path, null, enabled);
+export function useDay(path: string, enabled: boolean, revision?: number) {
+  return useResource<DayPlan | null>(path, null, enabled, revision);
 }
 
-export function clinicDate(timezone: string) {
+export function clinicDate(timezone: string, now: Date) {
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit',
-  }).formatToParts(new Date());
+  }).formatToParts(now);
   return ['year', 'month', 'day'].map((part) => parts.find(({ type }) => type === part)?.value).join('-');
 }
 

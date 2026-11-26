@@ -2,15 +2,15 @@ import { hookstate, useHookstate } from '@hookstate/core';
 import { useEffect, useState } from 'react';
 import { ApiError, apiRequest } from '../api';
 
-export function useResource<T>(path: string, initial: T, enabled = true) {
-  const [store] = useState(() => hookstate({ data: initial, loading: true, failure: '', status: 0, attempt: 0 }));
+export function useResource<T>(path: string, initial: T, enabled = true, revision = 0) {
+  const [store] = useState(() => hookstate({ data: initial, loading: true, failure: '', status: 0, attempt: 0, requestPath: '' }));
   const resource = useHookstate(store);
   const attempt = resource.nested('attempt').get();
 
   useEffect(() => {
     if (!enabled) return;
     const controller = new AbortController();
-    store.merge({ loading: true, failure: '', status: 0 });
+    store.merge({ loading: true, failure: '', status: 0, requestPath: path });
     void apiRequest<T>(path, { signal: controller.signal }).then(
       (data) => {
         if (!controller.signal.aborted) {
@@ -24,13 +24,14 @@ export function useResource<T>(path: string, initial: T, enabled = true) {
       },
     );
     return () => controller.abort();
-  }, [attempt, enabled, path, store]);
+  }, [attempt, enabled, path, revision, store]);
 
   return {
     data: resource.nested('data'),
     loading: resource.nested('loading'),
     failure: resource.nested('failure'),
     status: resource.nested('status'),
+    requestPath: resource.nested('requestPath'),
     retry: () => store.nested('attempt').set((value) => value + 1),
   };
 }

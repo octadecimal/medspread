@@ -1,4 +1,5 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { DayPlan, DoseObligation } from '@medspread/contracts';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { App } from '../App';
@@ -7,6 +8,106 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.useRealTimers();
+});
+
+const clinic = { timezone: 'America/Los_Angeles', medicationWindow: { start: '08:00', end: '19:00' } };
+const examplePatient = { id: 'patient', name: 'Example patient', version: 1, archivedAt: null, medicationWindow: null };
+const medication = { medicationId: 'medication', regimenStartAt: null, rules: {
+  name: 'Example medication', strengthForm: '', doseInstructions: '', requiredCount: 1, dailyMaximum: 1,
+  minIntervalMinutes: 0, maxIntervalMinutes: null, allowedWindows: [], fixedTimes: [], separations: [],
+} };
+
+function obligation(id: string, status: DoseObligation['status']): DoseObligation {
+  return { id, status, ordinal: 1, dayMedicationId: 'day-medication', medication,
+    originalScheduledAt: null, currentPlannedAt: null, pinnedAt: null, cancellationReason: null };
+}
+
+const todayPlan: DayPlan = {
+  ...clinic, id: 'day', patientId: 'patient', patientVersion: 1, date: '2026-11-24', version: 1,
+  windowSource: 'clinic', needsRefresh: false, refreshReview: null, medications: [], meetings: [],
+  obligations: [], receivedAdministrations: [], scheduledCarryovers: [], scheduleCarryForward: [],
+  scheduleStatus: 'draft', scheduleFrom: null,
+};
+
+it('summarizes the clinic date, effective outcomes and overlapping carryovers', async () => {
+  vi.setSystemTime(new Date('2026-11-25T02:00:00Z'));
+  const requests = vi.fn<typeof fetch>(async (input) => {
+    const path = String(input);
+    if (path === '/api/patients') return Response.json([{ ...examplePatient, medicationWindow: clinic.medicationWindow },
+      { ...examplePatient, id: 'archived', name: 'Archived example', archivedAt: '2026-11-20T00:00:00Z' }]);
+    if (path === '/api/clinic-settings') return Response.json(clinic);
+    if (path === '/api/patients/patient/days/2026-11-24') return Response.json({ ...todayPlan, scheduleStatus: 'needs-review',
+      obligations: [obligation('given', 'given'), obligation('delayed', 'delayed'), obligation('missed', 'missed'),
+        obligation('refused', 'refused'), obligation('cancelled', 'cancelled')],
+      scheduledCarryovers: [{ ownerDayId: 'prior', obligation: obligation('carried', 'delayed') }],
+      receivedAdministrations: [{ ownerDayId: 'prior', obligationId: 'carried', eventId: 'event', medication,
+        occurredAt: '2026-11-24T15:00:00Z' }],
+    } satisfies DayPlan);
+    return new Response(null, { status: 404 });
+  });
+  vi.stubGlobal('fetch', requests);
+  render(<App />);
+  await screen.findByRole('heading', { name: 'Today, November 24, 2026' });
+  const row = within(screen.getByRole('button', { name: 'Example patient' }));
+  expect(await row.findByText('2 of 5 given')).toBeTruthy();
+  expect(row.getByText('8:00 AM – 7:00 PM')).toBeTruthy();
+  expect(row.getByText('1 delayed · 1 missed · 1 refused · Schedule needs updating')).toBeTruthy();
+  expect(within(screen.getByRole('button', { name: 'Archived example' })).getByText('Archived')).toBeTruthy();
+  expect(requests.mock.calls.some(([url]) => String(url).includes('/archived/days/'))).toBe(false);
+});
+
+it('distinguishes missing schedules, no doses and failed reads, and retries the failed summary', async () => {
+  vi.setSystemTime(new Date('2026-11-25T02:00:00Z'));
+  const user = userEvent.setup();
+  let unavailable = true;
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input) => {
+    const path = String(input);
+    if (path === '/api/patients') return Response.json([examplePatient,
+      { ...examplePatient, id: 'empty', name: 'Empty patient' }, { ...examplePatient, id: 'failed', name: 'Failed patient' }]);
+    if (path === '/api/clinic-settings') return Response.json(clinic);
+    if (path.includes('/empty/days/')) return Response.json({ ...todayPlan, patientId: 'empty' });
+    if (path.includes('/failed/days/')) return unavailable ? new Response(null, { status: 503 })
+      : Response.json({ ...todayPlan, patientId: 'failed', obligations: [obligation('given', 'given')] });
+    return new Response(null, { status: 404 });
+  }));
+  render(<App />);
+  await screen.findByText('No schedule yet');
+  await screen.findByText('No doses');
+  const failed = within(screen.getByRole('button', { name: 'Failed patient' }));
+  await failed.findByText('Dose summary unavailable');
+  unavailable = false;
+  await user.click(screen.getByRole('button', { name: 'Retry dose summary for Failed patient' }));
+  await failed.findByText('1 of 1 given');
+});
+
+it('refreshes after creating a day and clears the summary at clinic midnight', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-11-25T07:59:59Z'));
+  const user = userEvent.setup();
+  let created = false;
+  const requests = vi.fn<typeof fetch>(async (input, options) => {
+    const path = String(input);
+    if (path === '/api/patients') return Response.json([examplePatient]);
+    if (path === '/api/clinic-settings') return Response.json(clinic);
+    if (path === '/api/patients/patient/days/2026-11-24') {
+      if (options?.method === 'POST') created = true;
+      if (created) return Response.json({ ...todayPlan, obligations: [obligation('pending', 'pending')] });
+    }
+    return new Response(null, { status: 404 });
+  });
+  vi.stubGlobal('fetch', requests);
+  render(<App />);
+  await screen.findByText('No schedule yet');
+  expect(requests.mock.calls.every(([, options]) => !options?.method || options.method === 'GET')).toBe(true);
+  await user.click(screen.getByRole('button', { name: 'Example patient' }));
+  await user.click(await screen.findByRole('button', { name: 'Create patient day' }));
+  await screen.findByText('0 of 1 given');
+  vi.setSystemTime(new Date('2026-11-25T08:00:00Z'));
+  act(() => window.dispatchEvent(new Event('focus')));
+  await screen.findByRole('heading', { name: 'Today, November 25, 2026' });
+  const row = within(screen.getByRole('button', { name: 'Example patient' }));
+  await row.findByText('No schedule yet');
+  expect(row.queryByText('0 of 1 given')).toBeNull();
 });
 
 it('preserves an ongoing meeting draft when the conflict reload fails', async () => {
@@ -72,6 +173,8 @@ it('keeps patient settings available before clinic setup and resets tabs for ano
   vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input) => String(input) === '/api/patients'
     ? Response.json([patient, { ...patient, id: 'other', name: 'Other patient' }]) : Response.json(null)));
   render(<App />);
+  const row = within(await screen.findByRole('button', { name: 'Example patient' }));
+  await row.findByText('Clinic setup required');
   await user.click(await screen.findByRole('button', { name: 'Example patient' }));
   await user.click(await screen.findByRole('tab', { name: 'Settings' }));
   const panel = screen.getByRole('tabpanel', { name: 'Settings' });
@@ -87,7 +190,7 @@ it.each(['today', 'future'])('preserves a %s draft after conflict and requires r
   vi.setSystemTime(new Date('2026-11-25T02:00:00Z'));
   const user = userEvent.setup();
   let patient = { id: 'patient', name: 'Example patient', version: 1, archivedAt: null, medicationWindow: null };
-  let day = {
+  let day = { ...todayPlan,
     id: 'day', patientId: 'patient', patientVersion: 1, date: '2026-11-24', version: 1,
     timezone: 'America/Los_Angeles', medicationWindow: { start: '08:00', end: '19:00' },
     windowSource: 'clinic', needsRefresh: false, medications: [], meetings: [], obligations: [],
@@ -135,7 +238,7 @@ it('defaults to Today only and sends future scope only when selected', async () 
   vi.setSystemTime(new Date('2026-11-25T02:00:00Z'));
   const user = userEvent.setup();
   const patient = { id: 'patient', name: 'Example patient', version: 1, archivedAt: null, medicationWindow: null };
-  let day = {
+  let day = { ...todayPlan,
     id: 'day', patientId: patient.id, patientVersion: 1, date: '2026-11-24', version: 1, timezone: 'America/Los_Angeles',
     medicationWindow: { start: '08:00', end: '19:00' }, windowSource: 'clinic',
     needsRefresh: false, medications: [], meetings: [], obligations: [],
