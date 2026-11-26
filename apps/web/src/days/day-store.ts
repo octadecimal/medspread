@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import type { DayPlan } from '@medspread/contracts';
+import type { DayPlan, ScheduleProposal } from '@medspread/contracts';
 import { ApiError, apiRequest, jsonRequest } from '../api';
 import { errorMessage, useResource } from '../catalog/resource';
 
@@ -50,4 +50,18 @@ export function useRecordWrite(reload: () => void) {
     }
   }
   return { submit, busy, failure, error, pinned };
+}
+
+export async function saveSchedule(
+  submit: ReturnType<typeof useRecordWrite>['submit'], dayId: string, expectedVersion: number, scheduleFrom?: string,
+) {
+  const path = '/days/' + dayId;
+  const proposal = await submit<ScheduleProposal>(path + '/schedule-preview', 'POST', { expectedVersion, scheduleFrom });
+  if (!proposal) return;
+  const { result } = proposal;
+  const attemptedApply = (result.status === 'optimal' || result.status === 'feasible') && result.unresolved.length === 0;
+  const updated = attemptedApply
+    ? await submit<DayPlan>(path + '/schedule-apply', 'POST', { proposalId: proposal.id, expectedVersion: result.inputVersion })
+    : undefined;
+  return { result, attemptedApply, updated };
 }

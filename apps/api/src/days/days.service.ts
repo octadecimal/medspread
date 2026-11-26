@@ -232,6 +232,7 @@ export class DaysService {
       const clinic = await clinicSettings(manager);
       const day = manager.create(DayPlanEntity, {
         id: randomUUID(), patientId, date, timezone: clinic.timezone, version: 1, scheduleCarryForward: [], scheduleStatus: 'draft',
+        scheduleFrom: null,
         ...await baselineWindow(manager, patient, date, clinic),
       });
       await manager.insert(DayPlanEntity, day);

@@ -66,6 +66,28 @@
   .rule-group legend { @apply px-1; }
   .rule-row { @apply mb-2 flex flex-wrap items-end gap-2; }
   .rule-row label { @apply grow; }
+  .time-field legend { margin-bottom: 4px; padding: 0; font-size: inherit; font-weight: 550; }
+  .time-segments {
+    @apply flex w-fit max-w-full items-center gap-0.5;
+    min-height: 32px;
+    padding: 0 6px;
+    border: 1px solid #b8c4d5;
+    border-radius: 6px;
+    background: #fff;
+  }
+  .time-segments:focus-within { outline: 2px solid #145abd; outline-offset: 2px; }
+  .time-segments :is(input, select) {
+    min-height: 24px;
+    padding: 0 2px;
+    border: 0;
+    border-radius: 3px;
+    background: transparent;
+  }
+  .time-segments :is(input, select):focus { outline: 0; background: #e5efff; }
+  .time-segments input { appearance: textfield; width: 2.75ch; text-align: center; }
+  .time-segments input::-webkit-inner-spin-button,
+  .time-segments input::-webkit-outer-spin-button { appearance: none; margin: 0; }
+  .time-segments select { appearance: none; width: auto; }
   .patient-heading { font-size: 23px; line-height: 1.25; }
   .patient-list { @apply flex flex-wrap gap-2; }
   .patient-list button[aria-pressed="true"] { @apply border-blue-200 bg-blue-50 text-blue-800; }

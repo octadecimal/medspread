@@ -1,7 +1,13 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { App } from '../App';
+
+function enterTime(label: string, hour: string, minute: string, period: 'AM' | 'PM') {
+  fireEvent.change(screen.getByLabelText(label + ' hour'), { target: { value: hour } });
+  fireEvent.change(screen.getByLabelText(label + ' minute'), { target: { value: minute } });
+  fireEvent.change(screen.getByLabelText(label + ' AM/PM'), { target: { value: period } });
+}
 
 afterEach(() => {
   cleanup();
@@ -28,7 +34,7 @@ it('rerenders the Hookstate-backed meeting list after adding, editing and archiv
   await screen.findByText('No meetings yet.');
   await user.click(screen.getByRole('button', { name: 'Add meeting' }));
   await user.type(screen.getByLabelText('Name'), meeting.name);
-  await user.type(screen.getByLabelText('Start time'), meeting.startTime);
+  enterTime('Start time', '9', '17', 'AM');
   await user.type(screen.getByLabelText('Duration (minutes)'), String(meeting.durationMinutes));
   await user.click(screen.getByRole('button', { name: 'Save meeting' }));
 
@@ -112,10 +118,10 @@ it('sends manually entered medication rules and keeps the form open for field er
   await user.type(screen.getByLabelText('Required daily count'), '2');
   await user.type(screen.getByLabelText('Daily maximum'), '1');
   await user.click(screen.getByRole('button', { name: 'Add window' }));
-  await user.type(screen.getByLabelText('Window start'), '08:00');
-  await user.type(screen.getByLabelText('Window end'), '10:00');
+  enterTime('Window start', '8', '00', 'AM');
+  enterTime('Window end', '10', '00', 'AM');
   await user.click(screen.getByRole('button', { name: 'Add fixed time' }));
-  await user.type(screen.getByLabelText('Fixed time'), '09:00');
+  enterTime('Fixed time', '9', '00', 'AM');
   await user.click(screen.getByRole('button', { name: 'Add fixed time' }));
   await user.click(screen.getByRole('button', { name: 'Remove fixed time 2' }));
   await user.click(screen.getByRole('button', { name: 'Add separation' }));
@@ -152,12 +158,12 @@ it('starts clinic settings empty and rerenders after an explicit save', async ()
   render(<App />);
   await user.click(screen.getByRole('button', { name: 'Settings' }));
   const timezone = await screen.findByLabelText('IANA timezone');
-  const start = screen.getByLabelText('Medication window start');
-  const end = screen.getByLabelText('Medication window end');
+  const start = screen.getByLabelText('Medication window start hour');
+  const end = screen.getByLabelText('Medication window end hour');
   for (const field of [timezone, start, end]) expect((field as HTMLInputElement).value).toBe('');
   await user.type(timezone, 'UTC');
-  await user.type(start, '07:15');
-  await user.type(end, '18:30');
+  enterTime('Medication window start', '7', '15', 'AM');
+  enterTime('Medication window end', '6', '30', 'PM');
   await user.click(screen.getByRole('button', { name: 'Save clinic settings' }));
 
   await screen.findByText('Settings saved.');

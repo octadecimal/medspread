@@ -1,14 +1,15 @@
 import type { Immutable } from '@hookstate/core';
 import type {
-  AdministrationHistory, AdministrationResult, AdministrationStatus, DayPlan,
+  AdministrationHistory, AdministrationResult, AdministrationStatus, DayPlan, ScheduleResult,
 } from '@medspread/contracts';
 import { useCallback, useRef, useState, type FormEvent } from 'react';
 import { ApiError, apiRequest } from '../api';
 import { errorMessage, LoadError, useResource } from '../catalog/resource';
 import { ClinicTimeField, clinicTimestamp } from './clinic-time';
 import { DayDialog } from './day-dialog';
-import { useRecordWrite } from './day-store';
+import { saveSchedule, useRecordWrite } from './day-store';
 import { recordStatuses, statusLabels, type DoseDialogSelection } from './dose-checklist';
+import { ScheduleProblems } from './schedule-review';
 
 type History = Immutable<AdministrationHistory>;
 type Mode = Exclude<DoseDialogSelection['mode'], 'pin'>;
@@ -41,43 +42,51 @@ function canRecord(history: History) {
   return status === 'pending' || status === 'delayed' || (status === 'cancelled' && !history.latestEventId);
 }
 
-function OutcomeForm({ history, mode, initialStatus, path, refresh, refreshing, setWorking, finish }: {
-  history: History; mode: 'record' | 'correct'; initialStatus?: AdministrationStatus; path: string;
-  refresh: () => void; refreshing: boolean; setWorking: (value: boolean) => void; finish: () => void;
+function OutcomeForm({ day, history, mode, initialStatus, path, refresh, refreshing, setWorking, markSaved, finish }: {
+  day: Immutable<DayPlan>; history: History; mode: 'record' | 'correct'; initialStatus?: AdministrationStatus; path: string;
+  refresh: () => void; refreshing: boolean; setWorking: (value: boolean) => void;
+  markSaved: (outcome: AdministrationResult) => void; finish: () => void;
 }) {
   const correcting = mode === 'correct';
+  const { ownerDay } = history;
   const latest = history.events.find((event) => event.id === history.latestEventId);
-  const [initial] = useState(() => ({
-    status: initialStatus ?? (correcting ? latest?.status : undefined) ?? 'given',
-    occurredAt: (correcting ? latest?.occurredAt : null) ?? new Date().toISOString(),
-  }));
+  const [initial] = useState(() => {
+    const actual = correcting ? latest?.occurredAt : null;
+    const legacyCrossDate = actual && latest?.receivingDate && latest.receivingDate !== ownerDay.date;
+    return {
+      status: initialStatus ?? (correcting ? latest?.status : undefined) ?? 'given',
+      occurredAt: actual ?? new Date().toISOString(),
+      date: legacyCrossDate ? undefined : ownerDay.date,
+    };
+  });
   const [status, setStatus] = useState(initial.status);
   const [preparing, setPreparing] = useState(false);
   const [failure, setFailure] = useState('');
   const [stale, setStale] = useState(false);
+  const [committed, setCommitted] = useState<{ crossDate: boolean; result?: ScheduleResult; attemptedApply?: boolean } | null>(null);
   const write = useRecordWrite(() => {
     setStale(true);
     refresh();
   });
+  const scheduleWrite = useRecordWrite(refresh);
   const cancelled = history.obligation.status === 'cancelled';
   const choices = (correcting && !cancelled ? [...recordStatuses, 'pending'] as const : recordStatuses)
     .filter((choice) => correcting || choice !== history.obligation.status)
     .filter((choice) => !cancelled || choice !== 'delayed');
   const invalidTransition = !choices.includes(status) || (correcting ? !latest : !canRecord(history));
-  const { ownerDay } = history;
   const busy = preparing || write.busy || refreshing;
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || invalidTransition) return;
+    if (busy || invalidTransition || committed) return;
     const data = new FormData(event.currentTarget);
     const occurredAt = status === 'given' ? String(data.get('clinicTimestamp') ?? '') : null;
     if (occurredAt === '') {
-      setFailure('Enter a valid clinic date and time with an offset.');
+      setFailure('Enter a valid clinic time and select an offset if needed.');
       return;
     }
     setFailure('');
-    const actualDate = occurredAt?.slice(0, 10) ?? null;
+    const actualDate = !initial.date && occurredAt ? occurredAt.slice(0, 10) : null;
     const receivingDate = actualDate !== ownerDay.date ? actualDate : null;
     setPreparing(true);
     setWorking(true);
@@ -97,13 +106,41 @@ function OutcomeForm({ history, mode, initialStatus, path, refresh, refreshing, 
         acknowledgeCancellation: data.has('acknowledgeCancellation'),
         ...(data.has('confirmPinnedCancellation') && { confirmPinnedCancellation: true }),
       });
-      if (saved) finish();
+      if (!saved) return;
+      markSaved(saved);
+      if (status !== 'given') {
+        finish();
+        return;
+      }
+      const crossDate = saved.event.receivingDate !== ownerDay.date;
+      setCommitted({ crossDate });
+      if (crossDate) return;
+      const schedule = await saveSchedule(scheduleWrite.submit, ownerDay.id, saved.ownerDayVersion);
+      if (schedule?.updated) finish();
+      else setCommitted({ crossDate, result: schedule?.result, attemptedApply: schedule?.attemptedApply });
     } catch (error) {
       setFailure(errorMessage(error));
     } finally {
       setPreparing(false);
       setWorking(false);
     }
+  }
+
+  if (committed) {
+    if (committed.crossDate) {
+      return <p role="status">Dose saved. Automatic replanning applies only to doses given on their scheduled clinic day.</p>;
+    }
+    if (preparing) return <p role="status">Dose saved. Updating the remaining schedule…</p>;
+    const changed = scheduleWrite.error?.status === 409;
+    const uncertain = committed.attemptedApply && !changed;
+    return <div className="dialog-form">
+      <p role="alert">{uncertain ? 'Dose saved. Could not confirm the updated schedule. Close to refresh and check.'
+        : 'Dose saved. The remaining schedule could not be updated.'}</p>
+      {changed && <p>The day changed. Close to review the refreshed schedule.</p>}
+      {!committed.attemptedApply && committed.result && <ScheduleProblems day={day} result={committed.result} />}
+      {failure && <p className="error">{failure}</p>}
+      {scheduleWrite.failure && !changed && <p className="error">{scheduleWrite.failure}</p>}
+    </div>;
   }
 
   return <form onSubmit={(event) => void save(event)} className="dialog-form">
@@ -114,7 +151,7 @@ function OutcomeForm({ history, mode, initialStatus, path, refresh, refreshing, 
         {choices.map((option) => <option key={option} value={option}>{statusLabels[option]}</option>)}
       </select></label>
       <fieldset hidden={status !== 'given'} disabled={status !== 'given'}>
-        <ClinicTimeField label="Given at" timezone={ownerDay.timezone} initial={initial.occurredAt} />
+        <ClinicTimeField label="Given at" timezone={ownerDay.timezone} date={initial.date} initial={initial.occurredAt} step={0.001} />
       </fieldset>
       <label>Notes (optional)
         <textarea name="reason" maxLength={2000} rows={2} />
@@ -139,7 +176,8 @@ function OutcomeForm({ history, mode, initialStatus, path, refresh, refreshing, 
   </form>;
 }
 
-export function AdministrationDialog({ selection, archived, close, refreshDay }: {
+export function AdministrationDialog({ day, selection, archived, close, refreshDay }: {
+  day: Immutable<DayPlan>;
   selection: DoseDialogSelection; archived: boolean;
   close: () => void; refreshDay: () => void;
 }) {
@@ -148,30 +186,36 @@ export function AdministrationDialog({ selection, archived, close, refreshDay }:
   const history = resource.data.get({ noproxy: true });
   const [mode, setMode] = useState<Mode>(selection.mode === 'pin' ? 'history' : selection.mode);
   const [working, setWorking] = useState(false);
+  const [savedOutcome, setSavedOutcome] = useState<AdministrationResult | null>(null);
   const saved = useRef(false);
   const restoreTrigger = useCallback(() => !saved.current, []);
+  function finish() {
+    if (saved.current) refreshDay();
+    close();
+  }
   const title = mode === 'history' ? 'Dose record' : mode === 'correct' ? 'Correct outcome' : 'Record outcome';
   const failure = resource.failure.get();
   const loading = resource.loading.get();
-  return <DayDialog title={title} trigger={selection.trigger} close={close} busy={working} restoreTrigger={restoreTrigger}>
+  return <DayDialog title={title} trigger={selection.trigger} close={finish} busy={working} restoreTrigger={restoreTrigger}>
     {loading && <p role="status">Loading dose record…</p>}
     {failure && <LoadError message={failure} retry={resource.retry} />}
     {history && <>
       <div className="record-summary">
-        <strong>{history.obligation.medication.rules.name} · Dose {history.obligation.ordinal} · {statusLabels[history.obligation.status]}</strong>
+        <strong>{history.obligation.medication.rules.name} · Dose {history.obligation.ordinal} · {statusLabels[savedOutcome?.obligation.status ?? history.obligation.status]}</strong>
         <p>{history.ownerDay.date} · {history.ownerDay.timezone}</p>
+        {savedOutcome?.event.occurredAt && <p>Actual {clinicTimestamp(savedOutcome.event.occurredAt, history.ownerDay.timezone, true)}</p>}
       </div>
       {mode === 'history' && !archived && !failure && !loading && <div className="actions">
         {history.latestEventId && <button type="button" onClick={() => setMode('correct')}>Correct latest outcome</button>}
         {canRecord(history) && <button type="button" onClick={() => setMode('record')}>Record outcome</button>}
       </div>}
-      {!archived && mode !== 'history' && <OutcomeForm history={history} mode={mode} initialStatus={selection.status} path={path}
+      {!archived && mode !== 'history' && <OutcomeForm day={day} history={history} mode={mode} initialStatus={selection.status} path={path}
         refresh={() => { resource.retry(); refreshDay(); }} refreshing={loading || Boolean(failure)} setWorking={setWorking}
-        finish={() => { saved.current = true; refreshDay(); close(); }} />}
-      {mode === 'history' ? <HistoryEntries history={history} /> : <details className="disclosure">
+        markSaved={(outcome) => { saved.current = true; setSavedOutcome(outcome); }} finish={finish} />}
+      {!savedOutcome && (mode === 'history' ? <HistoryEntries history={history} /> : <details className="disclosure">
         <summary>Administration history</summary>
         <HistoryEntries history={history} />
-      </details>}
+      </details>)}
     </>}
   </DayDialog>;
 }

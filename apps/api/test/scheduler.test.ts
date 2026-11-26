@@ -1,7 +1,7 @@
 import type { DoseObligation, MedicationInput, ScheduleInput } from '@medspread/contracts';
 import { describe, expect, it } from 'vitest';
 
-import { generateSchedule as solve } from '../src/scheduling/scheduler';
+import { generateSchedule as solve, searchSchedule } from '../src/scheduling/scheduler';
 
 const rules: MedicationInput = {
   name: 'Example A', strengthForm: 'Example form', doseInstructions: 'Example instructions',
@@ -29,6 +29,118 @@ function input(medications = [medication('a')], obligations = medications.map((m
 }
 
 describe('scheduler', () => {
+  it('clips remaining slots and spread to the resume time without shortening the usual end', () => {
+    const a = medication('a', { requiredCount: 2 });
+    const fixture = input([a], [dose(a), dose(a, 2, { status: 'delayed' })]);
+    Object.assign(fixture.day, { scheduleFrom: at('09:01'), medicationWindow: { start: '08:00', end: '18:00' } });
+    fixture.day.meetings = [{ id: 'm', meetingId: 'm', source: 'day',
+      rules: { name: 'Meeting', startTime: '09:30', durationMinutes: 30 } }];
+    const result = solve(fixture);
+    expect(result.assignments.map(({ scheduledAt }) => scheduledAt)).toEqual([at('10:00'), at('18:00')]);
+    expect(result.objective?.spreadSquaredMinutes).toBe(0);
+  });
+
+  it('reports fixed or pinned slots before the resume time instead of moving them', () => {
+    const fixed = input([medication('a', { fixedTimes: ['08:30'] })]);
+    const a = medication('a');
+    const pinned = input([a], [dose(a, 1, { pinnedAt: at('08:30') })]);
+    for (const [fixture, ruleId] of [[fixed, 'fixed-time'], [pinned, 'pinned-time']] as const) {
+      Object.assign(fixture.day, { scheduleFrom: at('09:00') });
+      expect(solve(fixture)).toMatchObject({ status: 'infeasible', assignments: [], conflicts: expect.arrayContaining([
+        expect.objectContaining({ ruleId }),
+      ]) });
+    }
+  });
+
+  it('places adjusted outstanding doses after the latest same-day actual across medications', () => {
+    const a = medication('a', { requiredCount: 2, minIntervalMinutes: 120 });
+    const b = medication('b');
+    const fixture = input([a, b], [dose(a, 1, { status: 'given' }), dose(a, 2), dose(b)]);
+    fixture.day.medicationWindow.end = '16:00';
+    fixture.day.scheduleFrom = at('08:00');
+    fixture.actualAdministrations = [{ obligationId: 'a1', eventId: 'given', occurredAt: at('13:17') }];
+    expect(solve(fixture).assignments).toMatchObject([
+      { obligationId: 'b1', scheduledAt: at('14:30') },
+      { obligationId: 'a2', scheduledAt: at('16:00') },
+    ]);
+  });
+
+  it('uses actual noon and minimum spacing in ordinary generation without a saved cutoff', () => {
+    const a = medication('a', { requiredCount: 2, minIntervalMinutes: 120 });
+    const fixture = input([a], [dose(a, 1, { status: 'given', currentPlannedAt: at('11:00') }), dose(a, 2)]);
+    fixture.day.medicationWindow.end = '14:00';
+    fixture.actualAdministrations = [{ obligationId: 'a1', eventId: 'given', occurredAt: at('12:00') }];
+    expect(solve(fixture).assignments).toMatchObject([{ obligationId: 'a2', scheduledAt: at('14:00') }]);
+  });
+
+  it.each([['a', 'b'], ['b', 'a']])('matches exhaustive gap scoring after actual doses with medication IDs %s/%s', (firstId, secondId) => {
+    const a = medication(firstId, { requiredCount: 4, minIntervalMinutes: 240 });
+    const b = medication(secondId, { requiredCount: 4, minIntervalMinutes: 240 });
+    const from = (minutes: number) => at(String(Math.floor(minutes / 60)).padStart(2, '0') + ':'
+      + String(minutes % 60).padStart(2, '0'));
+    const previous = [[690, 930, 1170], [750, 990, 1320]];
+    const fixture = input([a, b], [a, b].flatMap((med, index) => [
+      dose(med, 1, { status: 'given' }),
+      ...previous[index]!.map((minutes, ordinal) => dose(med, ordinal + 2, { currentPlannedAt: from(minutes) })),
+    ]));
+    fixture.day.medicationWindow = { start: '07:00', end: '22:00' };
+    fixture.day.meetings = ['13:00', '14:30'].map((startTime, index) => ({
+      id: 'meeting-' + index, meetingId: 'meeting-' + index, source: 'day',
+      rules: { name: 'Example meeting ' + index, startTime, durationMinutes: 60 },
+    }));
+    fixture.actualAdministrations = [
+      { obligationId: firstId + '1', occurredAt: at('07:15'), eventId: 'actual-a' },
+      { obligationId: secondId + '1', occurredAt: at('08:30'), eventId: 'actual-b' },
+    ];
+
+    const candidates = Array.from({ length: 28 }, (_, index) => 510 + index * 30)
+      .filter((time) => ![780, 810, 870, 900].includes(time));
+    const triples = [435, 510].map((actual) => {
+      const plans: number[][] = [];
+      for (const first of candidates) for (const second of candidates) for (const third of candidates) {
+        if (first - actual >= 240 && second - first >= 240 && third - second >= 240) plans.push([first, second, third]);
+      }
+      return plans;
+    });
+    const scores = triples[0]!.flatMap((muscle) => triples[1]!.map((hydro) => {
+      const times = [510, ...[...muscle, ...hydro].sort((x, y) => x - y)];
+      const spread = times.slice(1).reduce((sum, time, index) => sum + (time - times[index]! - 135) ** 2, 0)
+        + (1320 - times.at(-1)!) ** 2;
+      const movement = [muscle, hydro].reduce((sum, plan, group) =>
+        sum + plan.reduce((cost, time, index) => cost + Math.abs(time - previous[group]![index]!), 0), 0);
+      return { spread, movement };
+    })).sort((x, y) => x.spread - y.spread || x.movement - y.movement);
+    expect(scores).toHaveLength(517);
+    const result = solve(fixture);
+    expect(['optimal', 'feasible']).toContain(result.status);
+    expect(result.objective).toEqual({ spreadSquaredMinutes: scores[0]!.spread, movementMinutes: scores[0]!.movement });
+    expect(result.assignments.map(({ scheduledAt }) => scheduledAt)).toEqual([
+      '11:30', '14:00', '16:00', '18:00', '20:00', '22:00',
+    ].map((time) => at(time)));
+  });
+
+  it('keeps the midpoint for one dose with no actual and targets the end after an actual', () => {
+    const a = medication('a', { requiredCount: 2 });
+    const fixture = input([a], [dose(a, 1, { status: 'given' }), dose(a, 2)]);
+    expect(solve(fixture)).toMatchObject({ assignments: [{ scheduledAt: at('09:00') }] });
+    fixture.actualAdministrations = [{ obligationId: 'a1', occurredAt: at('08:30'), eventId: 'given' }];
+    expect(solve(fixture)).toMatchObject({ assignments: [{ scheduledAt: at('10:00') }] });
+  });
+
+  it('scores an exact off-grid actual even when the saved resume time is later', () => {
+    const a = medication('a', { requiredCount: 3 });
+    const fixture = input([a], [dose(a, 1, { status: 'given' }), dose(a, 2), dose(a, 3)]);
+    fixture.day.medicationWindow.end = '12:00';
+    fixture.day.scheduleFrom = at('09:03');
+    const actual = date + 'T08:17:01.123Z';
+    fixture.actualAdministrations = [{ obligationId: 'a1', occurredAt: actual, eventId: 'given' }];
+    const result = solve(fixture);
+    const gap = (Date.parse(at('12:00')) - Date.parse(actual)) / 120_000;
+    const firstGap = (Date.parse(at('10:00')) - Date.parse(actual)) / 60_000;
+    expect(result.assignments.map(({ scheduledAt }) => scheduledAt)).toEqual([at('10:00'), at('12:00')]);
+    expect(result.objective?.spreadSquaredMinutes).toBeCloseTo((firstGap - gap) ** 2 + (120 - gap) ** 2);
+  });
+
   it('ignores previous and future dose and meeting context, including a prior DST gap', () => {
     const a = medication('a', { dailyMaximum: 1, maxIntervalMinutes: 30 });
     const fixture = input([a]);
@@ -47,19 +159,50 @@ describe('scheduler', () => {
     expect(solve(fixture)).toMatchObject({ status: 'context-required', conflicts: [expect.objectContaining({ ruleId: 'meeting' })] });
   });
 
-  it('uses cumulative available time, half-open non-grid meetings and inclusive window endpoints', async () => {
+  it('spreads four doses by elapsed time even with meetings and previously compressed slots', () => {
+    const a = medication('a', { requiredCount: 4 });
+    const previous = ['07:00', '11:30', '17:30', '22:00'];
+    const fixture = input([a], previous.map((time, index) => dose(a, index + 1, { currentPlannedAt: at(time) })));
+    fixture.day.medicationWindow = { start: '07:00', end: '22:00' };
+    fixture.day.meetings = ['13:00', '14:30'].map((startTime, index) => ({
+      id: 'meeting-' + index, meetingId: 'meeting-' + index, source: 'day',
+      rules: { name: 'Example meeting ' + index, startTime, durationMinutes: 60 },
+    }));
+    const result = solve(fixture);
+    expect(result.assignments.map(({ scheduledAt }) => scheduledAt)).toEqual(['07:00', '12:00', '17:00', '22:00'].map((time) => at(time)));
+    expect(result).toMatchObject({ status: 'optimal', objective: { spreadSquaredMinutes: 0, movementMinutes: 60 } });
+  });
+
+  it('uses half-open non-grid meetings and inclusive window endpoints in elapsed time', async () => {
     const a = medication('a', { requiredCount: 3, allowedWindows: [{ start: '08:00', end: '10:00' }] });
     const fixture = input([a], [dose(a), dose(a, 2), dose(a, 3)]);
     fixture.day.meetings = [{ id: 'm', meetingId: 'm', source: 'day',
       rules: { name: 'Meeting', startTime: '08:17', durationMinutes: 43 } }];
     const result = await solve(fixture);
     expect(result).toMatchObject({ status: 'optimal', inputVersion: 4, optimalityProven: true });
-    expect(result.assignments.map(({ scheduledAt }) => scheduledAt)).toEqual([at('08:00'), at('09:30'), at('10:00')]);
-    expect(result.objective?.spreadSquaredMinutes).toBe(72.25);
+    expect(result.assignments.map(({ scheduledAt }) => scheduledAt)).toEqual([at('08:00'), at('09:00'), at('10:00')]);
+    expect(result.objective?.spreadSquaredMinutes).toBe(0);
     fixture.day.obligations[0]!.pinnedAt = at('09:00');
     expect(solve(fixture)).toMatchObject({ status: 'optimal', assignments: expect.arrayContaining([
       expect.objectContaining({ obligationId: 'a1', scheduledAt: at('09:00') }),
     ]) });
+    fixture.day.meetings[0]!.rules.durationMinutes = 53;
+    expect(solve(fixture)).toMatchObject({ status: 'infeasible' });
+    fixture.day.obligations[0]!.pinnedAt = null;
+    const blocked = solve(fixture);
+    expect(blocked.objective?.spreadSquaredMinutes).toBe(1800);
+    expect(blocked.assignments.map(({ scheduledAt }) => scheduledAt)).toEqual([at('08:00'), at('09:30'), at('10:00')]);
+  });
+
+  it('balances the other gaps when fixed endpoints and a meeting force one long gap', () => {
+    const a = medication('a', { requiredCount: 4, fixedTimes: ['07:00', '14:30'] });
+    const fixture = input([a], [dose(a), dose(a, 2), dose(a, 3), dose(a, 4)]);
+    fixture.day.medicationWindow = { start: '07:00', end: '14:30' };
+    fixture.day.meetings = [{ id: 'meeting', meetingId: 'meeting', source: 'day',
+      rules: { name: 'Example meeting', startTime: '07:30', durationMinutes: 180 } }];
+    const result = solve(fixture);
+    expect(result.assignments.map(({ scheduledAt }) => scheduledAt)).toEqual(['07:00', '10:30', '12:30', '14:30'].map((time) => at(time)));
+    expect(result.objective?.spreadSquaredMinutes).toBe(5400);
   });
 
   it('matches an independent exhaustive objective oracle, including coadministration and movement', async () => {
@@ -75,7 +218,9 @@ describe('scheduler', () => {
     for (const first of candidates) for (const second of candidates) for (const third of [30, 60]) {
       if (Math.abs(first - second) < 30) continue;
       const sorted = [first, second, third, 60].sort((x, y) => x - y);
-      scores.push({ spread: sorted.reduce((sum, slot, index) => sum + (slot - 40 * index) ** 2, 0),
+      const spread = sorted.slice(1).reduce((sum, slot, index) => sum + (slot - sorted[index]! - 40) ** 2, 0)
+        + sorted[0]! ** 2 + (120 - sorted[3]!) ** 2;
+      scores.push({ spread,
         movement: 120 - first + second + 60 - third });
     }
     scores.sort((x, y) => x.spread - y.spread || x.movement - y.movement);
@@ -88,9 +233,51 @@ describe('scheduler', () => {
       expect.objectContaining({ obligationId: 'a2', scheduledAt: at('08:00') }),
     ]));
     const colocated = input([medication('a', { fixedTimes: ['08:00'] }), medication('b', { fixedTimes: ['08:00'] })]);
-    expect(await solve(colocated)).toMatchObject({ status: 'optimal', objective: { spreadSquaredMinutes: 14400 } });
+    expect(await solve(colocated)).toMatchObject({ status: 'optimal', objective: { spreadSquaredMinutes: 28800 } });
     expect(result).toEqual(await solve({ ...fixture, day: { ...fixture.day, obligations: fixture.day.obligations.toReversed() } }));
   });
+
+  it.each([false, true].flatMap((actual) => ['open', 'meeting', 'window-and-pin'].map((variant) => ({ actual, variant }))))(
+    'matches a small exhaustive gap oracle with actual=$actual and $variant', ({ actual, variant }) => {
+      const anchor = actual ? date + 'T08:07:01.234Z' : null;
+      const start = Date.parse(at('08:00'));
+      const from = (minutes: number) => new Date(start + minutes * 60_000).toISOString();
+      const anchorMinutes = anchor ? (Date.parse(anchor) - start) / 60_000 : -Infinity;
+      const limited = variant === 'window-and-pin';
+      const a = medication('a', { requiredCount: actual ? 3 : 2, minIntervalMinutes: 30,
+        allowedWindows: limited ? [{ start: '08:00', end: '10:00' }] : [] });
+      const b = medication('b');
+      const fixture = input([a, b], [
+        dose(a, 1, { currentPlannedAt: from(150) }), dose(a, 2, { currentPlannedAt: from(0) }),
+        dose(b, 1, { currentPlannedAt: from(90), pinnedAt: limited ? from(90) : null }),
+      ]);
+      fixture.day.medicationWindow.end = '10:30';
+      if (anchor) {
+        fixture.day.obligations.push(dose(a, 3, { status: 'given' }));
+        fixture.actualAdministrations = [{ obligationId: 'a3', occurredAt: anchor, eventId: 'given' }];
+      }
+      if (variant === 'meeting') fixture.day.meetings = [{ id: 'm', meetingId: 'm', source: 'day',
+        rules: { name: 'Example meeting', startTime: '09:30', durationMinutes: 30 } }];
+
+      const candidates = [0, 30, 60, 90, 120, 150].filter((slot) => slot >= anchorMinutes && (variant !== 'meeting' || slot !== 90));
+      const gap = actual ? (150 - anchorMinutes) / 3 : 75;
+      const scores: { spread: number; movement: number }[] = [];
+      for (const first of candidates) for (const second of candidates) for (const third of candidates) {
+        if (Math.abs(first - second) < 30 || Math.min(first, second) - anchorMinutes < 30
+          || (limited && (first > 120 || second > 120 || third !== 90))) continue;
+        const sorted = [first, second, third].sort((x, y) => x - y);
+        const sequence = actual ? [anchorMinutes, ...sorted] : sorted;
+        const spread = sequence.slice(1).reduce((sum, slot, index) => sum + (slot - sequence[index]! - gap) ** 2, 0)
+          + (actual ? 0 : sorted[0]! ** 2) + (150 - sorted[2]!) ** 2;
+        scores.push({ spread, movement: 150 - first + second + Math.abs(90 - third) });
+      }
+      scores.sort((x, y) => x.spread - y.spread || x.movement - y.movement);
+      const result = solve(fixture);
+      expect(result.status).toBe('optimal');
+      expect(result.objective?.spreadSquaredMinutes).toBeCloseTo(scores[0]!.spread);
+      expect(result.objective?.movementMinutes).toBe(scores[0]!.movement);
+    },
+  );
 
   it('enforces exact pins, fixed slot count, rules in both directions and empty intersections', async () => {
     const a = medication('a', { fixedTimes: ['08:30'], separations: [{ medicationId: 'b', minimumMinutes: 15 }] });
@@ -153,20 +340,35 @@ describe('scheduler', () => {
     expect(await solve(input([], []))).toMatchObject({ status: 'optimal', assignments: [], unresolved: [] });
   });
 
-  it('keeps elapsed slots and checks actual window endpoints at exact precision', () => {
+  it('ignores the clock for full-day generation and checks actual window endpoints at exact precision', () => {
     const a = medication('a', { requiredCount: 2, allowedWindows: [{ start: '08:00', end: '09:00' }] });
     const fixture = input([a], [dose(a), dose(a, 2, { status: 'given' })]);
-    fixture.actualAdministrations = [{ eventId: 'e', obligationId: 'a2', occurredAt: date + 'T09:00:01Z' }];
     fixture.now = date + 'T08:30:01Z';
-    expect(solve(fixture)).toMatchObject({ status: 'optimal', assignments: [{ scheduledAt: at('09:00') }],
-      discrepancies: expect.arrayContaining([expect.objectContaining({ ruleId: 'medication-window' })]) });
-    fixture.now = date + 'T09:00:01Z';
     expect(solve(fixture)).toMatchObject({ status: 'optimal', assignments: [{ scheduledAt: at('09:00') }] });
+    fixture.actualAdministrations = [{ eventId: 'e', obligationId: 'a2', occurredAt: date + 'T09:00:01Z' }];
+    expect(solve(fixture)).toMatchObject({ status: 'infeasible', assignments: [],
+      discrepancies: expect.arrayContaining([expect.objectContaining({ ruleId: 'medication-window' })]) });
   });
 
   it('returns search-limit or a truthful incumbent when a deterministic work budget runs out', async () => {
     const fixture = input([medication('a'), medication('b'), medication('c')]);
     expect(await solve({ ...fixture, searchLimit: 0 })).toMatchObject({ status: 'search-limit', optimalityProven: false, assignments: [] });
     expect(await solve({ ...fixture, searchLimit: 6 })).toMatchObject({ status: 'feasible', optimalityProven: false });
+  });
+
+  it('reports improved incumbents so a timed-out worker can keep the best plan found', () => {
+    const a = medication('a');
+    const b = medication('b');
+    const c = medication('c');
+    const fixture = input([a, b, c], [dose(a), dose(b), dose(c, 1, { pinnedAt: at('08:00') })]);
+    const reported: { spreadSquaredMinutes: number; movementMinutes: number }[] = [];
+    const result = searchSchedule(fixture, () => false, (incumbent) => reported.push(incumbent.objective!));
+    expect(reported.length).toBeGreaterThan(1);
+    expect(reported.at(-1)).toEqual(result.objective);
+    expect(reported.slice(1).every((current, index) => {
+      const previous = reported[index]!;
+      return current.spreadSquaredMinutes < previous.spreadSquaredMinutes
+        || (current.spreadSquaredMinutes === previous.spreadSquaredMinutes && current.movementMinutes < previous.movementMinutes);
+    })).toBe(true);
   });
 });

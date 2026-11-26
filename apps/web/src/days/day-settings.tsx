@@ -7,14 +7,15 @@ import type {
 import { DrugFields, readMedication } from '../catalog/Drugs';
 import { LoadError, useResource } from '../catalog/resource';
 import { PatientPanel, type PatientTab } from '../patients/patient-tabs';
+import { formatTime, formatWindow, TimeField } from '../time';
 import { useDay, useRecordWrite } from './day-store';
 import { PatientDay } from './patient-day';
 
 export function WindowFields({ window, required }: { window: Readonly<LocalWindow> | null; required: boolean }) {
   return (
     <>
-      <label>Medication window start<input type="time" name="windowStart" defaultValue={window?.start} required={required} /></label>
-      <label>Medication window end<input type="time" name="windowEnd" defaultValue={window?.end} required={required} /></label>
+      <TimeField label="Medication window start" name="windowStart" defaultValue={window?.start} required={required} />
+      <TimeField label="Medication window end" name="windowEnd" defaultValue={window?.end} required={required} />
     </>
   );
 }
@@ -89,7 +90,7 @@ function MeetingFields({ editor, rows, assigned }: {
       {selected && !editor.remove && (
         <div className="fields" key={id}>
           <label>Name<input name="name" defaultValue={selected.name} required /></label>
-          <label>Start time<input name="startTime" type="time" defaultValue={selected.startTime} required /></label>
+          <TimeField label="Start time" name="startTime" defaultValue={selected.startTime} required />
           <label>Duration (minutes)<input name="durationMinutes" type="number" min="1" defaultValue={selected.durationMinutes} required /></label>
         </div>
       )}
@@ -130,8 +131,8 @@ function summarizeRegimen(entry: Immutable<RegimenMedication>, medications: Immu
     [rules.name, rules.strengthForm].filter(Boolean).join(' · '),
     rules.doseInstructions && 'Dose instructions ' + rules.doseInstructions,
     rules.requiredCount + ' required daily · ' + rules.dailyMaximum + ' maximum',
-    'Allowed windows ' + (rules.allowedWindows.map(({ start, end }) => start + '–' + end).join(', ') || 'daily window'),
-    'Fixed times ' + (rules.fixedTimes.join(', ') || 'none'),
+    'Allowed windows ' + (rules.allowedWindows.map(formatWindow).join(', ') || 'daily window'),
+    'Fixed times ' + (rules.fixedTimes.map(formatTime).join(', ') || 'none'),
     'Interval minimum ' + (rules.minIntervalMinutes === null ? 'none' : rules.minIntervalMinutes + ' min')
       + ' · maximum ' + (rules.maxIntervalMinutes === null ? 'none' : rules.maxIntervalMinutes + ' min'),
     'Pairwise separation ' + (pairs.join(', ') || 'none'),
@@ -143,7 +144,7 @@ function RefreshDetails({ change, medications }: {
 }) {
   if (change.kind === 'window') {
     return <li><strong>Medication window</strong>
-      <p>{change.before.start}–{change.before.end} → {change.after.start}–{change.after.end} · {sourceLabels[change.source]}</p>
+      <p>{formatWindow(change.before)} → {formatWindow(change.after)} · {sourceLabels[change.source]}</p>
     </li>;
   }
   const title = (change.before ? change.after ? 'Update ' : 'Remove ' : 'Add ')
@@ -155,7 +156,7 @@ function RefreshDetails({ change, medications }: {
         <strong>{label}</strong>
         {!entry && <p>Unassigned</p>}
         {entry && ('startTime' in entry.rules
-          ? <p>{entry.rules.name} · {entry.rules.startTime} · {entry.rules.durationMinutes} min</p>
+          ? <p>{entry.rules.name} · {formatTime(entry.rules.startTime)} · {entry.rules.durationMinutes} min</p>
           : 'medicationId' in entry && summarizeRegimen(entry, medications).map((line) => <p key={line}>{line}</p>))}
       </div>)}
     </div>
@@ -241,7 +242,7 @@ export function DaySettings({ section, day, revision, medications, meetings, arc
           <h3>Daily medication window</h3>
           {!archived && <button type="button" onClick={() => setEditor({ kind: 'window' })}>Edit daily window</button>}
         </div>
-        <p>{day.medicationWindow.start}–{day.medicationWindow.end} · {day.timezone}</p>
+        <p>{formatWindow(day.medicationWindow)} · {day.timezone}</p>
         <p className="muted">{sourceLabels[day.windowSource]}</p>
       </section>}
       {section === 'Settings' && day?.needsRefresh && !archived && (
@@ -282,7 +283,7 @@ export function DaySettings({ section, day, revision, medications, meetings, arc
           {meetings.map((entry) => <li key={entry.meetingId}>
             <div>
               <strong>{entry.rules.name}</strong>
-              <p>{entry.rules.startTime} · {entry.rules.durationMinutes} min</p>
+              <p>{formatTime(entry.rules.startTime)} · {entry.rules.durationMinutes} min</p>
               {entry.source && <span className="muted">{sourceLabels[entry.source]}</span>}
             </div>
             {!archived && <div className="actions">

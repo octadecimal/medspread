@@ -18,6 +18,7 @@ export class DayPlanEntity {
   @Column('text', { name: 'window_source' }) windowSource!: DayPlan['windowSource'];
   @Column('text', { name: 'schedule_status', default: 'draft' }) scheduleStatus!: DayPlan['scheduleStatus'];
   @Column('simple-json', { name: 'schedule_carry_forward', default: '[]' }) scheduleCarryForward!: ScheduleCarryForward[];
+  @Column('text', { name: 'schedule_from', nullable: true }) scheduleFrom!: string | null;
 }
 
 export type StoredScheduleDay = DayPlanEntity & ScheduleDay;

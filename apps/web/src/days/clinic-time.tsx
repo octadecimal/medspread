@@ -1,5 +1,6 @@
 import { Temporal } from '@js-temporal/polyfill';
 import { useState } from 'react';
+import { formatTime, TimeField } from '../time';
 
 const zonedAt = (instant: string, timezone: string) => Temporal.Instant.from(instant).toZonedDateTimeISO(timezone);
 
@@ -8,7 +9,7 @@ export function clinicTimestamp(instant: string, timezone: string, exact = false
   const time = local.toPlainTime().toString(exact
     ? { fractionalSecondDigits: local.millisecond ? 3 : 0 }
     : { smallestUnit: 'minute' });
-  return local.toPlainDate().toString() + ' ' + time + ' ' + local.offset;
+  return local.toPlainDate().toString() + ' ' + formatTime(time) + ' ' + local.offset;
 }
 
 export function clinicOccurrences(value: string, timezone: string) {
@@ -26,25 +27,29 @@ export function plannedTime(instant: string, date: string, timezone: string) {
   const local = zonedAt(instant, timezone);
   if (local.toPlainDate().toString() !== date) return clinicTimestamp(instant, timezone);
   const time = local.toPlainTime().toString({ smallestUnit: 'minute' });
-  return clinicOccurrences(date + 'T' + time, timezone).length > 1 ? time + ' ' + local.offset : time;
+  const label = formatTime(time);
+  return clinicOccurrences(date + 'T' + time, timezone).length > 1 ? label + ' ' + local.offset : label;
 }
 
-export function ClinicTimeField({ label, timezone, initial, date }: {
-  label: string; timezone: string; initial?: string | null; date?: string;
+export function ClinicTimeField({ label, timezone, initial, date, step = date ? 1800 : 0.001 }: {
+  label: string; timezone: string; initial?: string | null; date?: string; step?: number;
 }) {
   const start = initial ? zonedAt(initial, timezone) : null;
-  const [value, setValue] = useState(() => start ? date
-    ? start.toPlainTime().toString({ smallestUnit: 'minute' })
-    : start.toPlainDateTime().toString({ fractionalSecondDigits: 3 }) : '');
-  const [offset, setOffset] = useState(start?.offset ?? '');
-  const occurrences = value ? clinicOccurrences(date ? date + 'T' + value : value, timezone) : [];
+  const [value, setValue] = useState(() => start?.toPlainTime().toString(step < 60
+    ? { fractionalSecondDigits: start.millisecond ? 3 : 0 } : { smallestUnit: 'minute' }) ?? '');
+  const [chosenDate, setChosenDate] = useState(() => start?.toPlainDate().toString() ?? '');
+  const [offset, setOffset] = useState(() => start && (!date || start.toPlainDate().toString() === date) ? start.offset : '');
+  const clinicDate = date ?? chosenDate;
+  const occurrences = value && clinicDate ? clinicOccurrences(clinicDate + 'T' + value, timezone) : [];
   const chosen = occurrences.length === 1 ? occurrences[0] : occurrences.find((option) => option.offset === offset);
   return <>
-    <label>{label}
-      <input type={date ? 'time' : 'datetime-local'} step={date ? 1800 : 0.001} required value={value}
-        onChange={(event) => { setValue(event.target.value); setOffset(''); }} />
-    </label>
-    {value && occurrences.length === 0 && <p className="error" role="alert">This local time does not exist in {timezone}. Enter another time.</p>}
+    {!date && <label>Given date
+      <input type="date" required value={chosenDate}
+        onChange={(event) => { setChosenDate(event.target.value); setOffset(''); }} />
+    </label>}
+    <TimeField label={label} step={step} required defaultValue={value}
+      onChange={(time) => { setValue(time); setOffset(''); }} />
+    {value && clinicDate && occurrences.length === 0 && <p className="error" role="alert">This local time does not exist in {timezone}. Enter another time.</p>}
     {occurrences.length > 1 && <label>UTC offset for repeated time
       <select required value={offset} onChange={(event) => setOffset(event.target.value)}>
         <option value="">Choose an offset</option>

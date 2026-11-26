@@ -1,9 +1,10 @@
 import type { Immutable } from '@hookstate/core';
-import type { DayPlan, ScheduleProposal, ScheduleResult } from '@medspread/contracts';
+import type { DayPlan, ScheduleResult } from '@medspread/contracts';
 import { useState, type FormEvent } from 'react';
-import { clinicTimestamp, ClinicTimeField } from './clinic-time';
+import { formatTime } from '../time';
+import { clinicOccurrences, clinicTimestamp, ClinicTimeField, plannedTime } from './clinic-time';
 import { DayDialog } from './day-dialog';
-import { useRecordWrite } from './day-store';
+import { saveSchedule, useRecordWrite } from './day-store';
 import type { DoseDialogSelection } from './dose-checklist';
 
 const resultLabels: Record<ScheduleResult['status'], string> = {
@@ -32,34 +33,53 @@ function ScheduleIssues({ day, result }: { day: Immutable<DayPlan>; result: Sche
   </>;
 }
 
+export function ScheduleProblems({ day, result }: { day: Immutable<DayPlan>; result: ScheduleResult }) {
+  return <>
+    <h2>{result.unresolved.length && (result.status === 'optimal' || result.status === 'feasible')
+      ? 'Schedule is incomplete' : resultLabels[result.status]}</h2>
+    {result.status === 'search-limit' && <p className="muted">The search ended before finding a complete schedule or proving that none exists.</p>}
+    <ScheduleIssues day={day} result={result} />
+  </>;
+}
+
+function suggestedResume({ scheduleFrom, date, timezone, medicationWindow }: Immutable<DayPlan>) {
+  const now = new Date().toISOString();
+  const today = clinicTimestamp(now, timezone).startsWith(date + ' ');
+  const start = today ? Date.parse(now) : clinicOccurrences(date + 'T' + medicationWindow.start, timezone)[0]?.epochMilliseconds;
+  const latest = Math.max(start ?? -Infinity, scheduleFrom ? Date.parse(scheduleFrom) : -Infinity);
+  if (!Number.isFinite(latest)) return undefined;
+  const rounded = new Date(Math.ceil(latest / 60_000) * 60_000).toISOString();
+  return clinicTimestamp(rounded, timezone).startsWith(date + ' ') ? rounded : undefined;
+}
+
 export function ScheduleReview({ day, archived, busy, refresh, update }: {
   day: Immutable<DayPlan>; archived: boolean; busy: boolean; refresh: () => void; update: (day: DayPlan) => void;
 }) {
   const [completed, setCompleted] = useState<{ result: ScheduleResult; version: number } | null>(null);
   const [generating, setGenerating] = useState(false);
+  const [adjusting, setAdjusting] = useState<{ trigger: HTMLElement; initial?: string; attempted?: boolean } | null>(null);
+  const [adjustmentAttempt, setAdjustmentAttempt] = useState(false);
+  const [invalid, setInvalid] = useState(false);
   const write = useRecordWrite(refresh);
   const changing = busy || generating;
-  const path = '/days/' + day.id;
   const result = completed?.version === day.version ? completed.result : null;
   const saved = result && day.scheduleStatus === 'approved'
     && (result.status === 'optimal' || result.status === 'feasible') && result.unresolved.length === 0;
 
-  async function generate() {
+  async function generate(scheduleFrom?: string) {
     if (changing) return;
+    setAdjustmentAttempt(scheduleFrom !== undefined);
     setCompleted(null);
     setGenerating(true);
     try {
-      const proposal = await write.submit<ScheduleProposal>(path + '/schedule-preview', 'POST', { expectedVersion: day.version });
+      const proposal = await saveSchedule(write.submit, day.id, day.version, scheduleFrom);
       if (!proposal) return;
-      const { result } = proposal;
-      if ((result.status === 'optimal' || result.status === 'feasible') && result.unresolved.length === 0) {
-        const updated = await write.submit<DayPlan>(path + '/schedule-apply', 'POST', {
-          proposalId: proposal.id, expectedVersion: result.inputVersion,
-        });
-        if (!updated) return;
+      const { result, updated, attemptedApply } = proposal;
+      if (updated) {
         update(updated);
         setCompleted({ result, version: updated.version });
-      } else {
+        if (scheduleFrom !== undefined) setAdjusting(null);
+      } else if (!attemptedApply) {
         setCompleted({ result, version: result.inputVersion });
       }
     } finally {
@@ -67,26 +87,60 @@ export function ScheduleReview({ day, archived, busy, refresh, update }: {
     }
   }
 
+  function adjust(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const instant = String(new FormData(event.currentTarget).get('clinicTimestamp') ?? '');
+    setInvalid(!instant);
+    if (instant) {
+      setAdjusting((current) => current && { ...current, attempted: true });
+      void generate(instant);
+    }
+  }
+
+  const progress = generating && <p role="status">Generating schedule...</p>;
+  const failure = write.failure && <p className="error" role="alert">{write.error?.status === 409
+    ? 'This day changed. Generate again using the refreshed settings.' : write.failure}</p>;
+  const problems = result && !saved && <ScheduleProblems day={day} result={result} />;
+
   return <>
     <section className="day-notice day-status" data-status={day.scheduleStatus} aria-label="Schedule status">
       <div role="status">
         <strong>{day.scheduleStatus === 'approved' ? 'Schedule ready' : day.scheduleStatus === 'needs-review' ? 'Schedule needs updating' : 'No schedule generated'}</strong>
         <p>Plans this day independently. Spacing applies within the day.</p>
+        {day.scheduleFrom && <p>Schedule from {plannedTime(day.scheduleFrom, day.date, day.timezone)}</p>}
         {day.scheduleStatus === 'needs-review' && <p>Existing slots are shown until you generate an updated schedule.</p>}
         {day.needsRefresh && <p>Inherited settings have changed. Review them in the Settings tab.</p>}
         {saved && <p>{result.optimalityProven ? 'Proven optimal schedule' : 'Best schedule found. The slots satisfy the rules.'}</p>}
       </div>
-      {!archived && <button type="button" className="primary" disabled={changing} onClick={() => void generate()}>Generate schedule</button>}
+      {!archived && <div className="actions">
+        <button type="button" className="primary" disabled={changing} onClick={() => void generate()}>Generate schedule</button>
+        <button type="button" disabled={changing} onClick={(event) => {
+          setInvalid(false);
+          setAdjusting({ trigger: event.currentTarget, initial: suggestedResume(day) });
+        }}>Adjust remaining day</button>
+      </div>}
     </section>
-    {generating && <p role="status">Generating schedule...</p>}
-    {write.failure && <p className="error" role="alert">{write.error?.status === 409
-      ? 'This day changed. Generate again using the refreshed settings.' : write.failure}</p>}
-    {result && !saved && <section className="card schedule-review" aria-label="Schedule results">
-      <h2>{result.unresolved.length && (result.status === 'optimal' || result.status === 'feasible')
-        ? 'Schedule is incomplete' : resultLabels[result.status]}</h2>
-      {result.status === 'search-limit' && <p className="muted">The search ended before finding a complete schedule or proving that none exists.</p>}
-      <ScheduleIssues day={day} result={result} />
-    </section>}
+    {!adjustmentAttempt && <>
+      {progress}
+      {failure}
+      {problems && <section className="card schedule-review" aria-label="Schedule results">{problems}</section>}
+    </>}
+    {adjusting && <DayDialog title="Adjust remaining day" trigger={adjusting.trigger} close={() => setAdjusting(null)} busy={generating}>
+      <p>End of day remains {formatTime(day.medicationWindow.end)}.</p>
+      <p className="muted">Use this to set a later start for the day. Saving a same-day dose as Given updates the remaining schedule automatically.</p>
+      <form className="dialog-form" onSubmit={adjust}>
+        <fieldset disabled={generating}>
+          <ClinicTimeField label="Resume medications at" timezone={day.timezone} date={day.date} initial={adjusting.initial} step={60} />
+        </fieldset>
+        {invalid && <p role="alert" className="error">Select an existing local time and its offset.</p>}
+        {adjusting.attempted && <>
+          {progress}
+          {failure}
+          {problems && <div role="status">{problems}</div>}
+        </>}
+        <button className="primary" disabled={changing}>Update remaining schedule</button>
+      </form>
+    </DayDialog>}
   </>;
 }
 

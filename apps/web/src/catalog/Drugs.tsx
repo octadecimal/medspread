@@ -1,6 +1,7 @@
 import { useHookstate, type Immutable } from '@hookstate/core';
 import type { LocalWindow, Medication, MedicationInput, MedicationSeparation } from '@medspread/contracts';
 import { useId, type ReactNode } from 'react';
+import { TimeField } from '../time';
 import { Catalog } from './Catalog';
 
 export function readMedication(form: FormData): MedicationInput {
@@ -77,13 +78,13 @@ export function DrugFields({ row, rows }: { row: Immutable<Medication> | undefin
       <RuleRows<LocalWindow> title="Allowed windows" noun="window" initial={row?.allowedWindows ?? []} blank={{ start: '', end: '' }}>
         {(window) => (
           <>
-            <label>Window start<input name="windowStart" type="time" defaultValue={window.start} required /></label>
-            <label>Window end<input name="windowEnd" type="time" defaultValue={window.end} required /></label>
+            <TimeField label="Window start" name="windowStart" defaultValue={window.start} required />
+            <TimeField label="Window end" name="windowEnd" defaultValue={window.end} required />
           </>
         )}
       </RuleRows>
       <RuleRows<string> title="Fixed times" noun="fixed time" initial={row?.fixedTimes ?? []} blank="">
-        {(time) => <label>Fixed time<input name="fixedTime" type="time" step="1800" defaultValue={time} required /></label>}
+        {(time) => <TimeField label="Fixed time" name="fixedTime" defaultValue={time} step={1800} required />}
       </RuleRows>
       <RuleRows<MedicationSeparation>
         title="Pairwise separation"

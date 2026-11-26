@@ -223,6 +223,8 @@ export interface DayPlan {
   scheduledCarryovers: { ownerDayId: string; obligation: DoseObligation }[];
   scheduleCarryForward: ScheduleCarryForward[];
   scheduleStatus: 'draft' | 'approved' | 'needs-review';
+  /** Earliest instant requested for remaining slots on this day. */
+  scheduleFrom: string | null;
   /** Effective cross-date given events on this clinic-local date. */
   receivedAdministrations: ReceivedAdministration[];
   needsRefresh: boolean;
@@ -256,7 +258,7 @@ export interface ScheduleCarryForward {
 }
 
 export type ScheduleDay = Pick<DayPlan, 'id' | 'version' | 'date' | 'timezone' | 'medicationWindow' | 'medications' | 'meetings' | 'obligations'> &
-  Partial<Pick<DayPlan, 'scheduleCarryForward'>>;
+  Partial<Pick<DayPlan, 'scheduleCarryForward' | 'scheduleFrom'>>;
 
 export interface ScheduleInput {
   day: ScheduleDay;
@@ -301,7 +303,7 @@ export interface ScheduleResult {
   objective: { spreadSquaredMinutes: number; movementMinutes: number } | null;
 }
 
-export type SchedulePreviewInput = VersionedWrite;
+export type SchedulePreviewInput = VersionedWrite & { scheduleFrom?: string };
 export type ScheduleApplyInput = VersionedWrite & { proposalId: string };
 export type SchedulePinInput = VersionedWrite & { pinnedAt: string | null };
 

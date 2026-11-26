@@ -4,12 +4,13 @@ import type {
 import {
   type Anchor, byTime, compareDose, compareId, maximumViolation, minimumViolation, type OwnedDose, selectedDoses,
 } from './schedule-context';
-import { actualWithin, buildCalendar, iso, localTimeAt, minute, type Slot, within } from './schedule-time';
+import { actualWithin, buildCalendar, dayBounds, iso, localTimeAt, minute, type Slot, within } from './schedule-time';
 
 const explanations = {
   'required-count': 'The number of doses does not match the daily count.',
   'daily-maximum': 'The daily maximum is too low for these doses.',
   'clinic-window': 'No half-hour times are available in this day’s time window.',
+  'past-slot': 'Slots before the resume time or latest recorded dose cannot be used.',
   'medication-window': 'These doses do not fit the medication’s allowed times.',
   meeting: 'A meeting blocks the slot or its local start cannot be resolved.',
   'fixed-time': 'The required fixed times cannot fit this schedule.',
@@ -54,7 +55,7 @@ export function generateSchedule(input: ScheduleInput): ScheduleResult {
   return searchSchedule(input);
 }
 
-/** Worker integration supplies wall-clock cancellation and receives the first complete incumbent. */
+/** Worker integration supplies wall-clock cancellation and receives improving complete schedules. */
 export function searchSchedule(
   input: ScheduleInput, shouldStop = () => false, onIncumbent?: (result: ScheduleResult) => void,
 ): ScheduleResult {
@@ -64,24 +65,27 @@ export function searchSchedule(
   if (selected.length > 500 || shouldStop()) return limitedSchedule(input, selected);
   const selectedIds = new Set(selected.map(({ dose }) => dose.id));
   const allDoses = day.obligations.map((dose) => ({ day, dose })).sort(compareDose);
-  const calendar = buildCalendar(input);
+  const [start, end] = dayBounds(day);
   const actual = new Map(actualAdministrations.filter(({ occurredAt }) => {
     const time = Date.parse(occurredAt);
-    return time >= calendar.start && time < calendar.end;
+    return time >= start && time < end;
   }).map((event) => [event.obligationId, event]));
   const meds = new Map(day.medications.toSorted((a, b) => compareId(a.medicationId, b.medicationId))
     .map((med) => [med.medicationId, med]));
   const context = new Map<string, ScheduleIssue>();
   const conflicts = new Map<string, ScheduleIssue>();
   const discrepancies = new Map<string, ScheduleIssue>();
-  if (selected.length && calendar.meetingGaps.length) {
-    context.set('meeting', { ruleId: 'meeting', medicationIds: [], obligationIds: [],
-      message: 'These meetings have a nonexistent local start time: ' + calendar.meetingGaps.sort(compareId).join(', ') + '.' });
-  }
   const anchors: Anchor[] = allDoses.flatMap((entry) => {
     const event = actual.get(entry.dose.id);
     return entry.dose.status === 'given' && event ? [{ ...entry, time: Date.parse(event.occurredAt), actual: true }] : [];
   }).sort(byTime);
+  const latest = anchors.at(-1)?.time;
+  const earliest = Math.max(day.scheduleFrom ? Date.parse(day.scheduleFrom) : -Infinity, latest ?? -Infinity);
+  const calendar = buildCalendar(input, earliest);
+  if (selected.length && calendar.meetingGaps.length) {
+    context.set('meeting', { ruleId: 'meeting', medicationIds: [], obligationIds: [],
+      message: 'These meetings have a nonexistent local start time: ' + calendar.meetingGaps.sort(compareId).join(', ') + '.' });
+  }
   const anchorsByMed = Map.groupBy(anchors, ({ dose }) => dose.medication.medicationId);
   const ownGroups = Map.groupBy(allDoses.filter(({ dose }) => dose.status !== 'cancelled'),
     ({ dose }) => dose.medication.medicationId);
@@ -166,6 +170,7 @@ export function searchSchedule(
           report(rejected, rule, other ? [entry, other] : [entry]);
           return false;
         };
+        if (slot.time < earliest) return reject(requiredTimes.has(slot.localTime) ? 'fixed-time' : 'past-slot');
         if (!fitsMedication(slot.localTime, receiving)) return reject('medication-window');
         if (calendar.isBlocked(slot.time)) return reject('meeting');
         if (group.length === requiredTimes.size && !requiredTimes.has(slot.localTime)) return reject('fixed-time');
@@ -195,9 +200,7 @@ export function searchSchedule(
     return result('search-limit', conflicts);
   }
 
-  const availableByTime = new Map(calendar.available.map((slot) => [slot.time, slot]));
-  for (const variable of variables) variable.domain = variable.domain.map((slot) => availableByTime.get(slot.time)!);
-  return optimize(input, variables, anchorsByMed, fixed, calendar, result, shouldStop, onIncumbent);
+  return optimize(input, variables, anchorsByMed, fixed, calendar, latest, result, shouldStop, onIncumbent);
 }
 
 type Calendar = ReturnType<typeof buildCalendar>;
@@ -205,25 +208,23 @@ type ResultFactory = (status: ScheduleResult['status'], issues: Map<string, Sche
 
 function optimize(
   input: ScheduleInput, variables: Variable[], anchors: Map<string, Anchor[]>, fixed: Map<string, Set<string>>,
-  calendar: Calendar, result: ResultFactory, shouldStop: () => boolean, onIncumbent?: (result: ScheduleResult) => void,
+  calendar: Calendar, latest: number | undefined, result: ResultFactory, shouldStop: () => boolean,
+  onIncumbent?: (result: ScheduleResult) => void,
 ) {
   const total = variables.length;
-  const denominator = total === 1 ? 2 : Math.max(1, total - 1);
-  const last = Math.round((calendar.available.at(-1)?.availableMinutes ?? 0) * minute);
-  const targets = Array.from({ length: total }, (_, index) => total === 1 ? last : index * last);
-  const coordinate = (slot: Slot) => Math.round(slot.availableMinutes * minute) * denominator;
+  const midpoint = latest === undefined && total === 1;
+  const denominator = midpoint ? 2 : Math.max(1, latest === undefined ? total - 1 : total);
+  const origin = latest ?? calendar.available[0]?.time ?? 0;
+  const end = calendar.available.at(-1)?.time ?? origin;
+  const span = end - origin;
+  const targets = Array.from({ length: total }, (_, index) => midpoint ? span : (latest === undefined ? index : index + 1) * span);
+  const coordinate = (time: number) => (time - origin) * denominator;
   const square = (value: number) => BigInt(value) ** 2n;
-  const availableBounds = new Map(calendar.available.map((slot) => [
-    slot.time, targets.reduce<bigint | null>((bound, target) => {
-      const deviation = square(coordinate(slot) - target);
-      return bound === null || deviation < bound ? deviation : bound;
-    }, null) ?? 0n,
-  ]));
 
-  // Distribute the first search pass over target ranks by dose round, then place the narrowest domains first.
+  // Target ranks guide search order. Only the gaps in the completed schedule determine its score.
   const groups = Map.groupBy(variables, ({ dose }) => dose.medication.medicationId);
   const ordered = [...groups.values()].flatMap((group) => group.map((variable, rank) => ({ variable, rank })))
-    .sort((a, b) => a.rank - b.rank || compareDose(a.variable, b.variable));
+    .sort((a, b) => a.rank - b.rank || a.variable.domain[0]!.time - b.variable.domain[0]!.time || compareDose(a.variable, b.variable));
   const desired = new Map(ordered.map(({ variable }, index) => [variable.dose.id, targets[index]!]));
   variables.sort((a, b) => a.domain.length - b.domain.length || compareDose(a, b));
   const equivalent = new Map<string, string>();
@@ -233,7 +234,7 @@ function optimize(
     variable.equivalent = equivalent.get(key);
     equivalent.set(key, dose.id);
     const target = desired.get(dose.id)!;
-    variable.domain.sort((a, b) => Math.abs(coordinate(a) - target) - Math.abs(coordinate(b) - target)
+    variable.domain.sort((a, b) => Math.abs(coordinate(a.time) - target) - Math.abs(coordinate(b.time) - target)
       || (previous === null ? 0 : Math.abs(a.time - previous) - Math.abs(b.time - previous)) || a.time - b.time);
   }
 
@@ -261,18 +262,53 @@ function optimize(
     };
   }
 
+  function score(plan: Anchor[]) {
+    if (!plan.length) return 0n;
+    if (midpoint) return square(coordinate(plan[0]!.time) - span);
+    let previous = latest;
+    let spread = 0n;
+    for (const { time } of plan) {
+      spread += square(previous === undefined ? coordinate(time) : (time - previous) * denominator - span);
+      previous = time;
+    }
+    return spread + square((end - plan.at(-1)!.time) * denominator);
+  }
+
+  function splitGapBound(gap: number, maxParts: number) {
+    if (gap <= span) return square(gap - span);
+    const fewer = Math.min(maxParts, span === 0 ? maxParts : Math.floor(gap / span));
+    const more = Math.min(maxParts, fewer + 1);
+    const lower = square(gap - fewer * span) / BigInt(fewer);
+    const upper = square(gap - more * span) / BigInt(more);
+    return lower < upper ? lower : upper;
+  }
+
+  function gapBound(maxParts: number) {
+    const plan = placed.toSorted(byTime);
+    if (!plan.length) return 0n;
+    let previous = latest;
+    let spread = 0n;
+    // Splitting a gap into equal parts minimizes squared error. Let every gap use all spare doses
+    // for an optimistic bound. An open edge has one target of zero instead of the ideal gap.
+    for (const { time } of plan) {
+      spread += splitGapBound(previous === undefined ? coordinate(time) + span : (time - previous) * denominator, maxParts);
+      previous = time;
+    }
+    return spread + splitGapBound((end - plan.at(-1)!.time) * denominator + span, maxParts);
+  }
+
   function record(movement: number) {
     const plan = placed.toSorted(byTime);
-    const spread = plan.reduce((sum, { dose }, index) => sum + square(coordinate(chosen.get(dose.id)!) - targets[index]!), 0n);
+    const spread = score(plan);
     if (best && (spread > best.spread || (spread === best.spread && movement > best.movement))) return;
     if (best && spread === best.spread && movement === best.movement) {
       const previous = best.plan;
       const different = plan.findIndex((entry, index) => byTime(entry, previous[index]!) !== 0);
       if (different < 0 || byTime(plan[different]!, previous[different]!) > 0) return;
     }
-    const first = best === undefined;
+    const improved = !best || spread < best.spread || movement < best.movement;
     best = { spread, movement, plan, slots: new Map(chosen) };
-    if (first) onIncumbent?.(completed('feasible', best));
+    if (improved) onIncumbent?.(completed('feasible', best));
   }
 
   function finishMedication(id: string) {
@@ -305,8 +341,9 @@ function optimize(
     return false;
   }
 
-  function visit(index: number, movement: number, bound: bigint) {
+  function visit(index: number, movement: number) {
     if (index === total) return record(movement);
+    if (best && gapBound(total - index + 1) > best.spread) return;
     const variable = variables[index]!;
     const id = variable.dose.medication.medicationId;
     const earliest = variable.equivalent === undefined ? -Infinity : chosen.get(variable.equivalent)!.time;
@@ -317,8 +354,6 @@ function optimize(
       }
       examined += 1;
       if (slot.time < earliest) continue;
-      const nextBound = bound + availableBounds.get(slot.time)!;
-      if (best && nextBound > best.spread) continue;
       const anchor = { ...variable, time: slot.time, actual: false };
       const other = placed.find((entry) => minimumViolation(anchor, entry));
       if (other) {
@@ -330,7 +365,7 @@ function optimize(
       placed.push(anchor);
       chosen.set(variable.dose.id, slot);
       if (canCoverFixed(id, index) && (left > 0 || finishMedication(id))) {
-        visit(index + 1, movement + (variable.previous === null ? 0 : Math.abs(slot.time - variable.previous)), nextBound);
+        visit(index + 1, movement + (variable.previous === null ? 0 : Math.abs(slot.time - variable.previous)));
       }
       chosen.delete(variable.dose.id);
       placed.pop();
@@ -339,7 +374,7 @@ function optimize(
     }
   }
 
-  visit(0, 0, 0n);
+  visit(0, 0);
   if (best) return completed(exhausted ? 'feasible' : 'optimal', best);
   if (exhausted) report(conflicts, 'search-budget');
   return result(exhausted ? 'search-limit' : 'infeasible', conflicts);

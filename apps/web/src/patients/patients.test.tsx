@@ -112,21 +112,22 @@ it.each(['today', 'future'])('preserves a %s draft after conflict and requires r
   await user.click(await screen.findByRole('button', { name: 'Example patient' }));
   await user.click(await screen.findByRole('tab', { name: 'Settings' }));
   await user.click(await screen.findByRole('button', { name: 'Edit daily window' }));
-  const start = screen.getByLabelText('Medication window start') as HTMLInputElement;
+  const start = screen.getByLabelText<HTMLInputElement>('Medication window start minute');
   // Changing one field must not silently restore the other field after a conflict.
-  fireEvent.change(start, { target: { value: '08:30' } });
+  fireEvent.change(start, { target: { value: '30' } });
   if (scope === 'future') await user.click(screen.getByRole('radio', { name: 'Also use for future days' }));
   await user.click(screen.getByRole('button', { name: 'Save window' }));
   await screen.findByText('Another staff member changed this record.');
   await waitFor(() => expect((screen.getByRole('button', { name: 'Save window' }) as HTMLButtonElement).disabled).toBe(true));
-  expect((screen.getByLabelText('Medication window start') as HTMLInputElement).value).toBe('08:30');
-  expect((screen.getByLabelText('Medication window end') as HTMLInputElement).value).toBe('19:00');
+  expect(start.value).toBe('30');
+  expect(screen.getByLabelText<HTMLInputElement>('Medication window end hour').value).toBe('7');
+  expect(screen.getByLabelText<HTMLSelectElement>('Medication window end AM/PM').value).toBe('PM');
   await user.click(screen.getByRole('button', { name: 'Save window' }));
   expect(writes).toHaveLength(1);
   await user.click(screen.getByRole('button', { name: 'Cancel' }));
   await user.click(screen.getByRole('button', { name: 'Edit daily window' }));
-  expect((screen.getByLabelText('Medication window start') as HTMLInputElement).value).toBe('09:00');
-  expect((screen.getByLabelText('Medication window end') as HTMLInputElement).value).toBe('20:00');
+  expect(screen.getByLabelText<HTMLInputElement>('Medication window start hour').value).toBe('9');
+  expect(screen.getByLabelText<HTMLInputElement>('Medication window end hour').value).toBe('8');
   expect((screen.getByRole('button', { name: 'Save window' }) as HTMLButtonElement).disabled).toBe(false);
 });
 
