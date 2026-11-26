@@ -5,7 +5,7 @@ import { exactInstant, idSchema, parseBody } from '../validation';
 import { SchedulingService } from './scheduling.service';
 
 const applyInput = versionedInput.extend({ proposalId: idSchema });
-const previewInput = versionedInput.extend({ scheduleFrom: exactInstant.optional() });
+const previewInput = versionedInput.extend({ scheduleFrom: exactInstant.optional(), remainingOnly: z.boolean().optional() });
 const pinInput = versionedInput.extend({
   pinnedAt: z.iso.datetime({ offset: true }).transform((time) => new Date(time).toISOString()).nullable(),
 });

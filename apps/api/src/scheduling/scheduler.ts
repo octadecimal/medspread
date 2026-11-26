@@ -59,6 +59,20 @@ export function generateSchedule(input: ScheduleInput): ScheduleResult {
 export function searchSchedule(
   input: ScheduleInput, shouldStop = () => false, onIncumbent?: (result: ScheduleResult) => void,
 ): ScheduleResult {
+  const limit = input.searchLimit ?? 14_000;
+  let examined = 0;
+  const takeCandidate = () => {
+    if (examined >= limit || (examined % 64 === 0 && shouldStop())) return false;
+    examined += 1;
+    return true;
+  };
+  return solve(input, shouldStop, takeCandidate, onIncumbent);
+}
+
+function solve(
+  input: ScheduleInput, shouldStop: () => boolean, takeCandidate: () => boolean,
+  onIncumbent?: (result: ScheduleResult) => void, fullDay = false,
+): ScheduleResult {
   const { day, actualAdministrations } = input;
   const selected = selectedDoses(input);
   // shortcut: cap recursive depth, replace recursion if deployments need hundreds of doses on one day.
@@ -80,7 +94,8 @@ export function searchSchedule(
     return entry.dose.status === 'given' && event ? [{ ...entry, time: Date.parse(event.occurredAt), actual: true }] : [];
   }).sort(byTime);
   const latest = anchors.at(-1)?.time;
-  const earliest = Math.max(day.scheduleFrom ? Date.parse(day.scheduleFrom) : -Infinity, latest ?? -Infinity);
+  const startingActual = fullDay ? undefined : latest;
+  const earliest = Math.max(day.scheduleFrom ? Date.parse(day.scheduleFrom) : -Infinity, startingActual ?? -Infinity);
   const calendar = buildCalendar(input, earliest);
   if (selected.length && calendar.meetingGaps.length) {
     context.set('meeting', { ruleId: 'meeting', medicationIds: [], obligationIds: [],
@@ -157,8 +172,11 @@ export function searchSchedule(
       continue;
     }
     const immovable = anchorsByMed.get(id) ?? [];
+    const earliestForMedication = fullDay ? immovable.at(-1)?.time ?? earliest : earliest;
     if (group.length + immovable.length > receiving.rules.dailyMaximum) report(conflicts, 'daily-maximum', [...group, ...immovable]);
     const requiredTimes = fixed.get(id)!;
+    let firstCandidate = Infinity;
+    let lastCandidate = -Infinity;
     for (const entry of group) {
       const { dose } = entry;
       const owned = { ...entry, dose: { ...dose, medication: receiving } };
@@ -170,7 +188,7 @@ export function searchSchedule(
           report(rejected, rule, other ? [entry, other] : [entry]);
           return false;
         };
-        if (slot.time < earliest) return reject(requiredTimes.has(slot.localTime) ? 'fixed-time' : 'past-slot');
+        if (slot.time < earliestForMedication) return reject(requiredTimes.has(slot.localTime) ? 'fixed-time' : 'past-slot');
         if (!fitsMedication(slot.localTime, receiving)) return reject('medication-window');
         if (calendar.isBlocked(slot.time)) return reject('meeting');
         if (group.length === requiredTimes.size && !requiredTimes.has(slot.localTime)) return reject('fixed-time');
@@ -184,8 +202,15 @@ export function searchSchedule(
         for (const [key, issue] of rejected) conflicts.set(key, issue);
         if (dose.pinnedAt !== null) report(conflicts, 'pinned-time', [entry]);
         else if (rejected.size === 0) report(conflicts, 'clinic-window', [entry]);
+      } else {
+        firstCandidate = Math.min(firstCandidate, domain[0]!.time);
+        lastCandidate = Math.max(lastCandidate, domain.at(-1)!.time);
       }
       variables.push({ ...owned, domain, previous: dose.currentPlannedAt === null ? null : Date.parse(dose.currentPlannedAt) });
+    }
+    const minimum = receiving.rules.minIntervalMinutes ?? 0;
+    if (firstCandidate < Infinity && lastCandidate - firstCandidate < (group.length - 1) * minimum * minute) {
+      report(conflicts, 'minimum-interval', group);
     }
   }
   const result = (status: ScheduleResult['status'], issues: Map<string, ScheduleIssue>): ScheduleResult => ({
@@ -194,21 +219,27 @@ export function searchSchedule(
     discrepancies: [...discrepancies.values()], carryForward: [], objective: null,
   });
   if (context.size) return result('context-required', context);
-  if (conflicts.size) return result('infeasible', conflicts);
-  if (shouldStop()) {
+  if (!conflicts.size && shouldStop()) {
     report(conflicts, 'search-budget');
     return result('search-limit', conflicts);
   }
 
-  return optimize(input, variables, anchorsByMed, fixed, calendar, latest, result, shouldStop, onIncumbent);
+  const proposal = conflicts.size ? result('infeasible', conflicts)
+    : optimize(variables, anchorsByMed, fixed, calendar, startingActual, result, takeCandidate, onIncumbent);
+  // A manual full-day plan can use earlier slots for medications with no actual at the global cutoff.
+  if (proposal.status === 'infeasible' && !fullDay && !input.remainingOnly && !day.scheduleFrom && latest !== undefined
+    && [...selectedGroups.keys()].some((id) => anchorsByMed.get(id)?.at(-1)?.time !== latest)) {
+    return solve(input, shouldStop, takeCandidate, onIncumbent, true);
+  }
+  return proposal;
 }
 
 type Calendar = ReturnType<typeof buildCalendar>;
 type ResultFactory = (status: ScheduleResult['status'], issues: Map<string, ScheduleIssue>) => ScheduleResult;
 
 function optimize(
-  input: ScheduleInput, variables: Variable[], anchors: Map<string, Anchor[]>, fixed: Map<string, Set<string>>,
-  calendar: Calendar, latest: number | undefined, result: ResultFactory, shouldStop: () => boolean,
+  variables: Variable[], anchors: Map<string, Anchor[]>, fixed: Map<string, Set<string>>,
+  calendar: Calendar, latest: number | undefined, result: ResultFactory, takeCandidate: () => boolean,
   onIncumbent?: (result: ScheduleResult) => void,
 ) {
   const total = variables.length;
@@ -254,8 +285,6 @@ function optimize(
   const placed: Anchor[] = [];
   const remaining = new Map([...groups].map(([id, group]) => [id, group.length]));
   const conflicts = new Map<string, ScheduleIssue>();
-  const budget = input.searchLimit ?? 14_000;
-  let examined = 0;
   let exhausted = false;
   let best: { coverage: number; spread: bigint; movement: number; plan: Anchor[]; slots: Map<string, Slot> } | undefined;
 
@@ -366,11 +395,10 @@ function optimize(
     const windowRule = windowRules.get(id);
     const earliest = variable.equivalent === undefined ? -Infinity : chosen.get(variable.equivalent)!.time;
     for (const slot of variable.domain) {
-      if (examined >= budget || (examined % 64 === 0 && shouldStop())) {
+      if (!takeCandidate()) {
         exhausted = true;
         return;
       }
-      examined += 1;
       if (slot.time < earliest) continue;
       const anchor = { ...variable, time: slot.time, actual: false };
       const other = placed.find((entry) => minimumViolation(anchor, entry));

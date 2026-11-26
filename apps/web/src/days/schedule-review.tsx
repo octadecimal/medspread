@@ -8,7 +8,7 @@ import { saveSchedule, useRecordWrite } from './day-store';
 import type { DoseDialogSelection } from './dose-checklist';
 
 const resultLabels: Record<ScheduleResult['status'], string> = {
-  optimal: 'Proven optimal schedule', feasible: 'Best schedule found', infeasible: 'No feasible schedule',
+  optimal: 'Proven optimal schedule', feasible: 'Best schedule found', infeasible: 'Schedule needs review',
   'context-required': 'Schedule could not be generated', 'search-limit': 'Search limit reached',
 };
 
@@ -72,7 +72,7 @@ export function ScheduleReview({ day, archived, busy, refresh, update }: {
     setCompleted(null);
     setGenerating(true);
     try {
-      const proposal = await saveSchedule(write.submit, day.id, day.version, scheduleFrom);
+      const proposal = await saveSchedule(write.submit, day.id, day.version, { scheduleFrom });
       if (!proposal) return;
       const { result, updated, attemptedApply } = proposal;
       if (updated) {

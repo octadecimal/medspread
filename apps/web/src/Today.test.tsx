@@ -95,7 +95,7 @@ it('shows effective outcomes and the earliest ten clinic-day slots across active
   const requests = setup([patient('Alpha'), patient('Beta'), { ...patient('Archived'), archivedAt: today }],
     (id) => Response.json(id === 'alpha' ? alpha : beta));
   await screen.findByText('November 24, 2026');
-  expect(screen.getByText('America/Los_Angeles')).toBeTruthy();
+  expect(screen.queryByText('America/Los_Angeles')).toBeNull();
   expect(screen.getByText('2 active patients')).toBeTruthy();
   await attention().findByText(/1 delayed.*1 missed.*1 refused/);
   expect(attention().getByText('Past planned time — no outcome recorded (1)')).toBeTruthy();

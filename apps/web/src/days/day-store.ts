@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import type { DayPlan, ScheduleProposal } from '@medspread/contracts';
+import type { DayPlan, SchedulePreviewInput, ScheduleProposal } from '@medspread/contracts';
 import { ApiError, apiRequest, jsonRequest } from '../api';
 import { errorMessage, useResource } from '../catalog/resource';
 
@@ -53,10 +53,11 @@ export function useRecordWrite(reload: () => void) {
 }
 
 export async function saveSchedule(
-  submit: ReturnType<typeof useRecordWrite>['submit'], dayId: string, expectedVersion: number, scheduleFrom?: string,
+  submit: ReturnType<typeof useRecordWrite>['submit'], dayId: string, expectedVersion: number,
+  options: Pick<SchedulePreviewInput, 'scheduleFrom' | 'remainingOnly'> = {},
 ) {
   const path = '/days/' + dayId;
-  const proposal = await submit<ScheduleProposal>(path + '/schedule-preview', 'POST', { expectedVersion, scheduleFrom });
+  const proposal = await submit<ScheduleProposal>(path + '/schedule-preview', 'POST', { expectedVersion, ...options });
   if (!proposal) return;
   const { result } = proposal;
   const attemptedApply = (result.status === 'optimal' || result.status === 'feasible') && result.unresolved.length === 0;
