@@ -47,6 +47,51 @@ it('opens the exact dated tab for an archived patient before clinic setup', asyn
 });
 
 it.each([
+  ['2024-03-01', 'previous', '2024-02-29'],
+  ['2024-01-01', 'previous', '2023-12-31'],
+  ['2025-01-01', 'previous', '2024-12-31'],
+  ['2024-02-29', 'next', '2024-03-01'],
+  ['2024-12-31', 'next', '2025-01-01'],
+  ['2023-12-31', 'next', '2024-01-01'],
+])('moves %s one calendar day %s and keeps the active tab', async (date, direction, expected) => {
+  const user = userEvent.setup();
+  renderPatientRoute(`/patients/first/meetings?date=${date}`);
+  await screen.findByRole('heading', { name: 'First Example' });
+  await user.click(screen.getByRole('button', { name: direction === 'previous' ? 'Previous day' : 'Next day' }));
+  expect(screen.getByLabelText('Current URL').textContent).toBe(`/patients/first/meetings?date=${expected}`);
+});
+
+it('sets Today from the clinic timezone when clicked', async () => {
+  vi.setSystemTime(new Date('2026-11-25T02:00:00Z'));
+  const user = userEvent.setup();
+  renderPatientRoute('/patients/first/settings?date=2026-11-20');
+  await screen.findByRole('heading', { name: 'First Example' });
+  await user.click(screen.getByRole('button', { name: 'Today' }));
+  expect(screen.getByLabelText('Current URL').textContent).toBe('/patients/first/settings?date=2026-11-24');
+});
+
+it.each([
+  ['/patients/first/schedule?date=0001-01-01', 'Previous day', '0001-01-01'],
+  ['/patients/first/schedule?date=9999-12-31', 'Next day', '9999-12-31'],
+])('disables %s at the supported date edge without navigating beyond it', async (path, button, date) => {
+  const user = userEvent.setup();
+  renderPatientRoute(path);
+  await screen.findByRole('heading', { name: 'First Example' });
+  const edge = screen.getByLabelText<HTMLInputElement>('Patient day');
+  expect(edge.value).toBe(date);
+  await user.click(screen.getByRole('button', { name: button }));
+  expect(screen.getByLabelText('Current URL').textContent).toBe(path);
+});
+
+it('disables day stepping without a date and Today without clinic settings', async () => {
+  renderPatientRoute('/patients/first/schedule', false);
+  await screen.findByRole('heading', { name: 'First Example' });
+  expect((screen.getByRole('button', { name: 'Previous day' }) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole('button', { name: 'Next day' }) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole('button', { name: 'Today' }) as HTMLButtonElement).disabled).toBe(true);
+});
+
+it.each([
   ['/patients/first', 'schedule'],
   ['/patients/first?date=2026-11-24', 'schedule'],
   ['/patients/first/meetings', 'meetings'],
