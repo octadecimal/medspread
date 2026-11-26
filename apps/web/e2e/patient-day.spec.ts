@@ -168,7 +168,7 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
 
   await button('Generate schedule').click();
   await expect(page.getByText('Schedule ready')).toBeVisible();
-  await expect(timeline.getByText(/^Planned \d{1,2}:\d{2} (?:AM|PM)$/)).toHaveCount(4);
+  await expect(timeline.getByText(/^\d{1,2}:\d{2} (?:AM|PM) planned$/)).toHaveCount(4);
   await expect(button('Apply schedule')).toHaveCount(0);
 
   const ready: DayPlan = await (await page.request.get(createdDay.url())).json();
@@ -221,7 +221,7 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
 
   await page.getByLabel('Patient day', { exact: true }).fill(activeDay);
   await expect(tab('Settings')).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByText(/^8:30 AM/)).toBeVisible();
+  await expect(page.getByRole('tabpanel', { name: 'Settings' }).getByText('8:30 AM – 6:00 PM · UTC', { exact: true })).toBeVisible();
   await tab('Schedule').click();
   await dose(1).getByRole('button', { name: 'View record' }).click();
   await expect(dialog.getByText(actual)).toHaveCount(2);
@@ -380,7 +380,7 @@ test('adjusts the remaining day after a late wake and a late administration', as
   await expect(record).toHaveCount(0);
   await expect(page.getByText('Schedule ready')).toBeVisible();
   await expect(page.getByText('Schedule from 9:17 AM')).toBeVisible();
-  await expect(timeline.getByText('Planned 6:00 PM')).toBeVisible();
+  await expect(timeline.getByText('6:00 PM planned')).toBeVisible();
   const replanned = await read();
   expect(replanned.obligations.find(({ id }) => id === first.id))
     .toMatchObject({ status: 'given', currentPlannedAt: first.currentPlannedAt, originalScheduledAt: first.originalScheduledAt });
