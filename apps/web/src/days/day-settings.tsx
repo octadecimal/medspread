@@ -431,6 +431,7 @@ export function DayWorkspace({ patient, date, canCreate, active, patientSettings
       {date && loading && !day && <p role="status">Loading patient day...</p>}
       {missing && !day && <div className="card">
         <p>No plan exists for this date.</p>
+        {archived && <p className="muted">Archived patients cannot have new days created.</p>}
         {!archived && canCreate && <button type="button" className="primary" disabled={write.busy} onClick={async () => {
           const created = await write.submit<DayPlan>(path, 'POST', {});
           if (created) {

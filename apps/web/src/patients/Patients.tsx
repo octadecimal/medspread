@@ -247,10 +247,11 @@ export function Patients() {
   }
 
   const patientError = patients.failure.get() && <LoadError message={patients.failure.get()} retry={patients.retry} />;
-  const clinicNotice = clinicFailure ? <LoadError message={clinicFailure} retry={clinic.retry} />
-    : !today && !clinic.loading.get() && <p className="muted mb-3">
-      Set the clinic timezone and medication window in the main Settings to view today's doses.
-    </p>;
+  const clinicNotice = clinic.loading.get() ? <p role="status">Loading clinic settings…</p>
+    : clinicFailure ? <LoadError message={clinicFailure} retry={clinic.retry} />
+      : !today && <p className="muted mb-3">
+        Set the clinic timezone and medication window to view today's doses. <Link to="/settings">Configure clinic settings</Link>.
+      </p>;
 
   if (routeError) return <RouteError message={routeError} />;
   if (patientId) return <>

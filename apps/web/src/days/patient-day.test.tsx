@@ -115,6 +115,43 @@ it('allows one-click generation of the full day after creating a previously miss
   expect(request.mock.calls.filter(([path]) => path === '/api/days/day/schedule-apply')).toHaveLength(1);
 });
 
+it('guides missing patient days to clinic setup without allowing creation before setup', async () => {
+  const user = userEvent.setup();
+  let finishClinic!: (response: Response) => void;
+  const clinicSettings = new Promise<Response>((resolve) => { finishClinic = resolve; });
+  vi.stubGlobal('fetch', vi.fn(async (input) => {
+    if (input === '/api/patients') return Response.json([{ id: 'patient', name: 'Example patient', version: 1 }]);
+    if (input === '/api/clinic-settings') return clinicSettings;
+    if (input === '/api/patients/patient/days/' + date) return Response.json({ message: 'Patient day not found.' }, { status: 404 });
+    if (String(input).includes('/regimen/')) return Response.json({ version: 1, medications: [] });
+    if (String(input).includes('/meetings/')) return Response.json({ version: 1, meetings: [] });
+    return Response.json({});
+  }));
+  render(<MemoryRouter initialEntries={['/patients/patient/schedule?date=' + date]}><App /></MemoryRouter>);
+
+  await screen.findByText('No plan exists for this date.');
+  expect((await screen.findByRole('status')).textContent).toContain('Loading clinic settings…');
+  expect(screen.queryByRole('button', { name: 'Create patient day' })).toBeNull();
+  finishClinic(Response.json(null));
+  await user.click(await screen.findByRole('link', { name: 'Configure clinic settings' }));
+  expect(await screen.findByRole('heading', { name: 'Clinic settings' })).toBeTruthy();
+});
+
+it('explains why an archived patient cannot create a missing day', async () => {
+  const request = vi.fn<typeof fetch>(async (input) => {
+    if (input === '/api/patients/patient/days/' + date) return Response.json({ message: 'Patient day not found.' }, { status: 404 });
+    return Response.json({ version: 1, medications: [], meetings: [] });
+  });
+  vi.stubGlobal('fetch', request);
+  render(<DayWorkspace patient={{ id: 'patient', name: 'Example patient', version: 1, medicationWindow: null,
+    archivedAt: '2026-11-24T00:00:00Z' }} date={date} active="Schedule" canCreate onPatientChanged={vi.fn()} />);
+
+  await screen.findByText('No plan exists for this date.');
+  expect(await screen.findByText('Archived patients cannot have new days created.')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Create patient day' })).toBeNull();
+  expect(request.mock.calls.some(([path, options]) => String(path).endsWith('/days/' + date) && options?.method === 'POST')).toBe(false);
+});
+
 it('orders planned doses by instant and keeps repeated local times distinguishable', async () => {
   const day = { ...initialDay, date: '2026-11-01', obligations: [
     { ...dose, id: 'late', ordinal: 1, currentPlannedAt: '2026-11-01T09:30:00Z' },
