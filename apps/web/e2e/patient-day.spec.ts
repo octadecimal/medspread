@@ -184,7 +184,7 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
 
   await page.getByLabel('Patient day', { exact: true }).fill(activeDay);
   await expect(tab('Settings')).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByText(/^8:30 AM/)).toBeVisible();
+  await expect(page.getByRole('tabpanel', { name: 'Settings' }).getByText('8:30 AM – 6:00 PM · UTC', { exact: true })).toBeVisible();
   await tab('Schedule').click();
   await dose(1).getByRole('button', { name: 'View record' }).click();
   await expect(dialog.getByText(actual)).toHaveCount(2);
