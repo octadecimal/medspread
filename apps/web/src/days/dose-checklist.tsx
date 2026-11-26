@@ -40,13 +40,21 @@ export function DoseChecklist({ day, archived, busy, open }: {
           {dose.cancellationReason && <p className="muted">{dose.cancellationReason}</p>}
           <div className="actions dose-actions">
             {!archived && outstanding && recordStatuses.filter((status) => status !== dose.status).map((status) =>
-              <button type="button" key={status} disabled={busy} onClick={(event) =>
+              <button type="button" key={status} className={status === 'given' ? 'primary' : undefined} disabled={busy} onClick={(event) =>
                 openDose(event.currentTarget, 'record', status)}>{statusLabels[status]}</button>)}
-            <button type="button" onClick={(event) => openDose(event.currentTarget, 'history')}>View record</button>
+            <button type="button" className="dose-utility dose-record" onClick={(event) => openDose(event.currentTarget, 'history')}>View record</button>
             {!archived && dose.status !== 'pending' && dose.status !== 'cancelled' &&
-              <button type="button" disabled={busy} onClick={(event) => openDose(event.currentTarget, 'correct')}>Correct</button>}
+              <button type="button" className="dose-utility" disabled={busy} onClick={(event) => openDose(event.currentTarget, 'correct')}>Correct</button>}
             {!archived && outstanding &&
-              <button type="button" disabled={busy} onClick={(event) => openDose(event.currentTarget, 'pin')}>{dose.pinnedAt ? 'Edit pin' : 'Pin slot'}</button>}
+              <button type="button" className="dose-utility dose-pin" disabled={busy}
+                aria-label={dose.pinnedAt ? 'Edit pin' : 'Pin slot'} title={dose.pinnedAt ? 'Edit pin' : 'Pin slot'}
+                onClick={(event) => openDose(event.currentTarget, 'pin')}>
+                <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                  strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="m16 3 5 5-4 1-3 5 1 3-2 2-8-8 2-2 3 1 5-3 1-4Z" />
+                  <path d="m9 15-6 6" />
+                </svg>
+              </button>}
           </div>
         </li>;
       })}

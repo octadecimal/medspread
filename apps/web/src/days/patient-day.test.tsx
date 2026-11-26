@@ -504,7 +504,9 @@ it('pins an unambiguous repeated slot using the chosen offset and unpins using n
     return Response.json(day);
   }, () => day);
   await open();
-  await user.click(await screen.findByRole('button', { name: 'Pin slot' }));
+  const pin = await screen.findByRole('button', { name: 'Pin slot' });
+  expect(screen.getByTitle('Pin slot')).toBe(pin);
+  await user.click(pin);
   const dialog = within(await screen.findByRole('dialog', { name: 'Pin dose slot' }));
   fireEvent.change(dialog.getByLabelText('Pinned clinic time hour'), { target: { value: '1' } });
   fireEvent.change(dialog.getByLabelText('Pinned clinic time minute'), { target: { value: '30' } });
@@ -515,7 +517,10 @@ it('pins an unambiguous repeated slot using the chosen offset and unpins using n
   await user.selectOptions(offset, '-08:00');
   await user.click(dialog.getByRole('button', { name: 'Save pin' }));
   await screen.findByText('Pinned 2026-11-01 1:30 AM -08:00');
-  await user.click(screen.getByRole('button', { name: 'Edit pin' }));
+  const editPin = screen.getByRole('button', { name: 'Edit pin' });
+  expect(screen.getByTitle('Edit pin')).toBe(editPin);
+  expect(document.activeElement).toBe(editPin);
+  await user.click(editPin);
   await user.click(await screen.findByRole('button', { name: 'Unpin' }));
   expect(writes).toMatchObject([
     { expectedVersion: 1, pinnedAt: '2026-11-01T01:30:00-08:00' },
