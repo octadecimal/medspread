@@ -2,11 +2,26 @@ import type { Immutable } from '@hookstate/core';
 import { Temporal } from '@js-temporal/polyfill';
 import type { ClinicSettings, DayPlan, DoseStatus, Patient } from '@medspread/contracts';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
 import { LoadError, useResource } from '../catalog/resource';
 import { DayWorkspace, readWindow, WindowFields } from '../days/day-settings';
 import { clinicDate, useDay, useRecordWrite } from '../days/day-store';
 import { formatWindow } from '../time';
-import { PatientTabs, type PatientTab } from './patient-tabs';
+import { RouteError } from '../RouteError';
+import { patientTabs, PatientTabs, type PatientTab } from './patient-tabs';
+
+function patientUrl(id: string, tab: PatientTab, date = '') {
+  return '/patients/' + encodeURIComponent(id) + '/' + tab.toLowerCase() + (date ? '?date=' + date : '');
+}
+
+function validDate(date: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date.startsWith('0000')) return false;
+  try {
+    return Temporal.PlainDate.from(date).toString() === date;
+  } catch {
+    return false;
+  }
+}
 
 function DoseProgress({ day }: { day: Immutable<DayPlan> }) {
   const statuses = new Map<string, DoseStatus>();
@@ -34,8 +49,8 @@ function DoseProgress({ day }: { day: Immutable<DayPlan> }) {
   </>;
 }
 
-function PatientRow({ patient, today, clinicStatus, revision, open }: {
-  patient: Patient; today: string; clinicStatus: string; revision: number; open: () => void;
+function PatientRow({ patient, today, clinicStatus, revision }: {
+  patient: Patient; today: string; clinicStatus: string; revision: number;
 }) {
   const archived = Boolean(patient.archivedAt);
   const path = `/patients/${patient.id}/days/${today}`;
@@ -47,8 +62,8 @@ function PatientRow({ patient, today, clinicStatus, revision, open }: {
   const descriptionId = useId();
 
   return <li>
-    <button className="patient-row" type="button" id={'patient-row-' + patient.id} aria-label={patient.name}
-      aria-describedby={`${descriptionId}-window ${descriptionId}-summary`} onClick={open}>
+    <Link className="patient-row" id={'patient-row-' + patient.id} aria-label={patient.name}
+      aria-describedby={`${descriptionId}-window ${descriptionId}-summary`} to={patientUrl(patient.id, 'Schedule', today)}>
       <span className="patient-name">{patient.name}</span>
       <span className="patient-window muted" id={descriptionId + '-window'}>
         {patient.medicationWindow ? formatWindow(patient.medicationWindow) : 'Uses clinic window'}
@@ -57,7 +72,7 @@ function PatientRow({ patient, today, clinicStatus, revision, open }: {
         {archived ? 'Archived' : !today ? clinicStatus : loading ? 'Loading doses…' : missing ? 'No schedule yet'
           : unavailable ? 'Dose summary unavailable' : day && <DoseProgress day={day} />}
       </span>
-    </button>
+    </Link>
     {unavailable && <div className="patient-retry">
       <button type="button" aria-label={'Retry dose summary for ' + patient.name} onClick={resource.retry}>Retry</button>
     </div>}
@@ -77,7 +92,8 @@ function PatientForm({ patient, reload, onSaved, onCancel }: {
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (stale) return;
-    const data = new FormData(event.currentTarget);
+    const form = event.currentTarget;
+    const data = new FormData(form);
     const window = readWindow(data);
     if (Boolean(window.start) !== Boolean(window.end)) {
       setMissingBoundary(true);
@@ -88,7 +104,7 @@ function PatientForm({ patient, reload, onSaved, onCancel }: {
     const saved = original
       ? await write.submit<Patient>('/patients/' + original.id, 'PUT', { ...body, expectedVersion: original.version })
       : await write.submit<Patient>('/patients', 'POST', body);
-    if (saved) onSaved(saved);
+    if (saved && (original || form.isConnected)) onSaved(saved);
   }
   return (
     <form className="card" onSubmit={(event) => void save(event)}>
@@ -109,22 +125,23 @@ function PatientForm({ patient, reload, onSaved, onCancel }: {
   );
 }
 
-function PatientDetails({ patient, reload, onSaved, today, clinic, onDayChanged }: {
+function PatientDetails({ patient, active, routeDate, missingTab, reload, onSaved, clinic, onDayChanged }: {
   patient: Patient;
+  active: PatientTab;
+  routeDate: string | null;
+  missingTab: boolean;
   reload: () => void;
   onSaved: (patient: Patient) => void;
-  today: string;
   clinic: ClinicSettings | null;
   onDayChanged: () => void;
 }) {
-  const [selectedDate, setSelectedDate] = useState<string | null>(null);
-  const [active, setActive] = useState<PatientTab>('Schedule');
+  const navigate = useNavigate();
   const [editing, setEditing] = useState(false);
   const [archiving, setArchiving] = useState(false);
   const write = useRecordWrite(reload);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => { heading.current?.focus(); }, []);
-  const date = selectedDate ?? today;
+  const date = routeDate ?? (clinic ? clinicDate(clinic.timezone, new Date()) : '');
   const defaults = <>
     <section className="card">
       <h3>Patient defaults</h3>
@@ -150,40 +167,65 @@ function PatientDetails({ patient, reload, onSaved, today, clinic, onDayChanged 
       )}
   </>;
   return <>
+    {(missingTab || (date && routeDate === null)) && <Navigate to={patientUrl(patient.id, active, date)} replace />}
     <div className="card patient-day-header">
       <div>
         <h1 className="patient-heading" ref={heading} tabIndex={-1}>{patient.name}</h1>
         {clinic && <p className="muted">{clinic.timezone}</p>}
         {patient.archivedAt && <p className="muted">Archived</p>}
       </div>
-      <label>Patient day<input type="date" value={date} onChange={(event) => setSelectedDate(event.target.value)} /></label>
+      <label>Patient day<input type="date" value={date} onChange={(event) => {
+        const next = event.target.value;
+        if (next !== date && validDate(next)) void navigate(patientUrl(patient.id, active, next));
+      }} /></label>
     </div>
-    <PatientTabs active={active} select={setActive} />
+    <PatientTabs active={active} select={(next) => {
+      if (next !== active) void navigate(patientUrl(patient.id, next, date));
+    }} />
     <DayWorkspace key={date} patient={patient} date={date} active={active} canCreate={Boolean(clinic)}
       patientSettings={defaults} onPatientChanged={reload} onDayChanged={onDayChanged} />
   </>;
 }
 
 export function Patients() {
+  const { patientId, tab } = useParams();
+  const [query] = useSearchParams();
+  const navigate = useNavigate();
   const patients = useResource<Patient[]>('/patients', []);
   const rows = patients.data.get({ noproxy: true });
-  const clinic = useResource<ClinicSettings | null>('/clinic-settings', null, rows.length > 0);
-  const [selectedId, setSelectedId] = useState('');
+  const selected = rows.find((patient) => patient.id === patientId);
+  const active = patientTabs.find((label) => label.toLowerCase() === (tab ?? 'schedule'));
+  const routeDate = query.get('date');
+  let routeError = '';
+  if (patientId) {
+    if (!active) routeError = 'Patient tab not found. Select a patient to open their schedule.';
+    else if (routeDate !== null && (!validDate(routeDate) || query.getAll('date').length > 1)) {
+      routeError = 'Invalid patient day. Use a valid date in YYYY-MM-DD format.';
+    } else if (!selected && !patients.loading.get() && !patients.failure.get()) {
+      routeError = 'Patient not found. Select a patient from the list.';
+    }
+  }
+
+  const clinic = useResource<ClinicSettings | null>('/clinic-settings', null, rows.length > 0 && !routeError);
   const [adding, setAdding] = useState(false);
   const returnFocusId = useRef('');
   const [dayRevisions, setDayRevisions] = useState<Record<string, number>>({});
   const [now, setNow] = useState(() => new Date());
-  const selected = rows.find((patient) => patient.id === selectedId);
   const clinicFailure = clinic.failure.get();
   const settings = clinic.data.get({ noproxy: true });
   const timezone = settings?.timezone;
   const today = timezone ? clinicDate(timezone, now) : '';
   const clinicStatus = clinicFailure ? 'Clinic settings unavailable' : clinic.loading.get() ? 'Loading clinic settings…' : 'Clinic setup required';
+
   useEffect(() => {
-    if (selected || !returnFocusId.current) return;
-    document.getElementById('patient-row-' + returnFocusId.current)?.focus();
-    returnFocusId.current = '';
-  }, [selected]);
+    if (patientId) {
+      returnFocusId.current = patientId;
+      setAdding(false);
+    } else if (returnFocusId.current) {
+      document.getElementById('patient-row-' + returnFocusId.current)?.focus();
+      returnFocusId.current = '';
+    }
+  }, [patientId]);
 
   useEffect(() => {
     if (!timezone) return;
@@ -206,10 +248,6 @@ export function Patients() {
       .sort((a, b) => a.name.localeCompare(b.name)));
     if (!patient.archivedAt) refreshSummary(patient.id);
   }
-  function open(id: string) {
-    setAdding(false);
-    setSelectedId(id);
-  }
 
   const patientError = patients.failure.get() && <LoadError message={patients.failure.get()} retry={patients.retry} />;
   const clinicNotice = clinicFailure ? <LoadError message={clinicFailure} retry={clinic.retry} />
@@ -217,15 +255,16 @@ export function Patients() {
       Set the clinic timezone and medication window in the main Settings to view today's doses.
     </p>;
 
-  if (selected) return <>
+  if (routeError) return <RouteError message={routeError} />;
+  if (patientId) return <>
+    <Link className="nav-link mb-3" to="/patients">Back to patients</Link>
     {patientError}
-    {clinicNotice}
-    <button className="mb-3" type="button" onClick={() => {
-      returnFocusId.current = selected.id;
-      setSelectedId('');
-    }}>Back to patients</button>
-    <PatientDetails key={selected.id} patient={selected} reload={patients.retry} onSaved={saved}
-      today={today} clinic={settings} onDayChanged={() => refreshSummary(selected.id)} />
+    {selected && active ? <>
+      {clinicNotice}
+      <PatientDetails key={selected.id} patient={selected} active={active} routeDate={routeDate} missingTab={!tab}
+        reload={patients.retry} onSaved={saved} clinic={settings}
+        onDayChanged={() => refreshSummary(selected.id)} />
+    </> : patients.loading.get() && <p role="status">Loading patients…</p>}
   </>;
 
   return (
@@ -235,8 +274,11 @@ export function Patients() {
         <button type="button" className="primary" disabled={patients.loading.get() || !!patients.failure.get() || adding}
           onClick={() => setAdding(true)}>Add patient</button>
       </div>
-      {adding && <PatientForm reload={patients.retry} onSaved={(patient) => { saved(patient); open(patient.id); }}
-        onCancel={() => setAdding(false)} />}
+      {adding && <PatientForm reload={patients.retry} onSaved={(patient) => {
+        saved(patient);
+        setAdding(false);
+        void navigate(patientUrl(patient.id, 'Schedule'));
+      }} onCancel={() => setAdding(false)} />}
       {patientError}
       {patients.loading.get() && rows.length === 0 && <p role="status">Loading patients…</p>}
       {!patients.loading.get() && !patients.failure.get() && rows.length === 0 && <p className="card muted">No patients yet.</p>}
@@ -251,7 +293,7 @@ export function Patients() {
           </div>
           <ul aria-label="Patients">
             {rows.map((row) => <PatientRow key={row.id} patient={row} today={today}
-              clinicStatus={clinicStatus} revision={dayRevisions[row.id] ?? 0} open={() => open(row.id)} />)}
+              clinicStatus={clinicStatus} revision={dayRevisions[row.id] ?? 0} />)}
           </ul>
         </section>
       </>}

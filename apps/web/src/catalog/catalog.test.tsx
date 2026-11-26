@@ -1,3 +1,4 @@
+import { MemoryRouter } from 'react-router';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -36,8 +37,8 @@ it('rerenders the Hookstate-backed meeting list after adding, editing and archiv
     }));
   stubCatalogFetch(requests);
 
-  render(<App />);
-  await user.click(screen.getByRole('button', { name: 'Meetings' }));
+  render(<MemoryRouter initialEntries={['/patients']}><App /></MemoryRouter>);
+  await user.click(screen.getByRole('link', { name: 'Meetings' }));
   await screen.findByText('No meetings yet.');
   await user.click(screen.getByRole('button', { name: 'Add meeting' }));
   await user.type(screen.getByLabelText('Name'), meeting.name);
@@ -86,8 +87,8 @@ it('replaces the Drugs list with the add and edit screens until Cancel or Save',
     expect(screen.queryByRole('button', { name: 'Add medication' })).toBeNull();
   }
 
-  render(<App />);
-  await user.click(screen.getByRole('button', { name: 'Drugs' }));
+  render(<MemoryRouter initialEntries={['/patients']}><App /></MemoryRouter>);
+  await user.click(screen.getByRole('link', { name: 'Drugs' }));
   await screen.findByText(archived.name);
   await user.click(screen.getByRole('button', { name: 'Add medication' }));
   expectEditor('Add medication');
@@ -123,8 +124,8 @@ it('saves a medication with zero required doses and blank descriptions', async (
     .mockResolvedValueOnce(Response.json({ ...medication, id: 'test', archivedAt: null }, { status: 201 }));
   stubCatalogFetch(requests);
 
-  render(<App />);
-  await user.click(screen.getByRole('button', { name: 'Drugs' }));
+  render(<MemoryRouter initialEntries={['/patients']}><App /></MemoryRouter>);
+  await user.click(screen.getByRole('link', { name: 'Drugs' }));
   await screen.findByText('No medications yet.');
   await user.click(screen.getByRole('button', { name: 'Add medication' }));
   const basics = screen.getByRole('tab', { name: 'Basics', selected: true });
@@ -177,8 +178,8 @@ it('sends manually entered medication rules and keeps the form open for field er
     }, { status: 400 }));
   stubCatalogFetch(requests);
 
-  render(<App />);
-  await user.click(screen.getByRole('button', { name: 'Drugs' }));
+  render(<MemoryRouter initialEntries={['/patients']}><App /></MemoryRouter>);
+  await user.click(screen.getByRole('link', { name: 'Drugs' }));
   await screen.findByText('Example B');
   await user.click(screen.getByRole('button', { name: 'Add medication' }));
   await user.type(screen.getByLabelText('Name'), 'Example A');
@@ -229,8 +230,8 @@ it('defaults the clinic timezone and rerenders after an explicit save', async ()
     .mockResolvedValueOnce(Response.json(saved));
   stubCatalogFetch(requests);
 
-  render(<App />);
-  await user.click(screen.getByRole('button', { name: 'Settings' }));
+  render(<MemoryRouter initialEntries={['/patients']}><App /></MemoryRouter>);
+  await user.click(screen.getByRole('link', { name: 'Settings' }));
   const timezone = await screen.findByLabelText('IANA timezone');
   expect(timezone.getAttribute('list')).toBe('timezones');
   expect([...document.querySelectorAll<HTMLOptionElement>('#timezones option')].map(option => option.value))
@@ -256,8 +257,8 @@ it('keeps a saved legacy timezone suggestion and tolerates missing timezone data
     .mockResolvedValueOnce(Response.json({ timezone: 'US/Pacific', medicationWindow: { start: '07:00', end: '19:00' } }));
   stubCatalogFetch(requests);
 
-  render(<App />);
-  await userEvent.setup().click(screen.getByRole('button', { name: 'Settings' }));
+  render(<MemoryRouter initialEntries={['/patients']}><App /></MemoryRouter>);
+  await userEvent.setup().click(screen.getByRole('link', { name: 'Settings' }));
   const timezone = await screen.findByLabelText('IANA timezone');
   expect([...document.querySelectorAll<HTMLOptionElement>('#timezones option')].map(option => option.value)).toEqual(['America/Los_Angeles', 'UTC', 'US/Pacific']);
   expect((timezone as HTMLInputElement).value).toBe('US/Pacific');

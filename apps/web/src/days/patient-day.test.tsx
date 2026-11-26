@@ -1,3 +1,4 @@
+import { MemoryRouter } from 'react-router';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { AdministrationEvent, AdministrationHistory, DayPlan, DoseObligation, RegimenMedication } from '@medspread/contracts';
@@ -51,8 +52,8 @@ function setup(handler: (path: string, options?: RequestInit) => Response | Prom
     return handler(path, options);
   });
   vi.stubGlobal('fetch', request);
-  render(<App />);
-  return { user, request, open: async () => user.click(await screen.findByRole('button', { name: 'Example patient' })) };
+  render(<MemoryRouter initialEntries={['/patients']}><App /></MemoryRouter>);
+  return { user, request, open: async () => user.click(await screen.findByRole('link', { name: 'Example patient' })) };
 }
 
 it('does not clear a stored regimen start when editing visible medication details', async () => {
