@@ -150,7 +150,6 @@ export function Today() {
         <h1>Today</h1>
         {date && <p className="muted">
           <time dateTime={date}>{new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: timezone }).format(now)}</time>
-          {' · '}<span>{timezone}</span>
         </p>}
       </div>
       <button type="button" disabled={pending} onClick={refresh}>Refresh</button>
