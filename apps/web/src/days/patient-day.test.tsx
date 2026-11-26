@@ -108,7 +108,7 @@ it('allows one-click generation of the full day after creating a previously miss
   await screen.findByText('Schedule ready');
   await screen.findByText('Proven optimal schedule');
   const timeline = within(screen.getByRole('region', { name: 'Daily timeline' }));
-  expect(timeline.getByText((_, element) => element?.textContent === 'Planned 8:00 AM', { selector: '.timeline-slot-heading' })).toBeTruthy();
+  expect(timeline.getByText((_, element) => element?.textContent === '8:00 AM planned', { selector: '.timeline-slot-heading' })).toBeTruthy();
   expect(request.mock.calls.filter(([path]) => path === '/api/days/day/schedule-apply')).toHaveLength(1);
 });
 
@@ -123,12 +123,12 @@ it('orders planned doses by instant and keeps repeated local times distinguishab
   const { open } = setup(() => Response.json(null, { status: 404 }), () => day);
   await open();
   const list = within(await screen.findByRole('region', { name: 'Dose checklist' }));
-  const planned = ['Planned 2026-10-31 11:30 PM -07:00', 'Planned 1:30 AM -07:00', 'Planned 1:30 AM -08:00', 'Planned 2:00 AM'];
+  const planned = ['2026-10-31 11:30 PM -07:00', '1:30 AM -07:00', '1:30 AM -08:00', '2:00 AM'];
   expect(list.getAllByText(/^(Planned|Unscheduled)/).map(({ textContent }) => textContent))
-    .toEqual([...planned, 'Unscheduled']);
+    .toEqual([...planned.map((at) => 'Planned ' + at), 'Unscheduled']);
   const timeline = within(screen.getByRole('region', { name: 'Daily timeline' }));
-  expect(timeline.getAllByText((_, element) => element?.textContent?.startsWith('Planned ') ?? false,
-    { selector: '.timeline-slot-heading' }).map(({ textContent }) => textContent)).toEqual(planned);
+  expect(timeline.getAllByText((_, element) => element?.textContent?.endsWith(' planned') ?? false,
+    { selector: '.timeline-slot-heading' }).map(({ textContent }) => textContent)).toEqual(planned.map((at) => at + ' planned'));
 });
 
 it('offers explicit outcomes and focuses the administration dialog', async () => {
@@ -273,7 +273,7 @@ it.each(['record', 'correct'])('automatically replans after a same-day Given %s'
   fireEvent.change(dialog.getByLabelText('Given at AM/PM'), { target: { value: correcting ? 'PM' : 'AM' } });
   await user.click(dialog.getByRole('button', { name: correcting ? 'Save correction' : 'Save outcome' }));
   const timeline = within(screen.getByRole('region', { name: 'Daily timeline' }));
-  await timeline.findByText((_, element) => element?.textContent === 'Planned ' + (correcting ? '2:00 PM' : '1:30 PM'),
+  await timeline.findByText((_, element) => element?.textContent === (correcting ? '2:00 PM' : '1:30 PM') + ' planned',
     { selector: '.timeline-slot-heading' });
   expect(screen.queryByRole('dialog')).toBeNull();
   const writes = request.mock.calls.filter(([, options]) => options?.method === 'POST')

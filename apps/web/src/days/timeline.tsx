@@ -28,7 +28,7 @@ export function Timeline({ day }: { day: Immutable<DayPlan> }) {
       key: 'slot-' + at, when: at ? Date.parse(at) : Infinity,
       content: <>
         <div className="timeline-slot-heading">
-          {at ? <><span className="muted">Planned</span>{' '}<strong>{plannedTime(at, day.date, day.timezone)}</strong></> : <strong>Without a planned slot</strong>}
+          {at ? <><strong>{plannedTime(at, day.date, day.timezone)}</strong>{' '}<span className="timeline-planned muted">planned</span></> : <strong>Without a planned slot</strong>}
         </div>
         <ul>
           {group.map((dose) => <li key={dose.id}>
