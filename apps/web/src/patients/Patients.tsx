@@ -142,6 +142,15 @@ function PatientDetails({ patient, active, routeDate, missingTab, reload, onSave
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => { heading.current?.focus(); }, []);
   const date = routeDate ?? (clinic ? clinicDate(clinic.timezone, new Date()) : '');
+  const canStep = validDate(date);
+  const day = canStep ? Temporal.PlainDate.from(date) : null;
+  const firstDay = Temporal.PlainDate.from('0001-01-01');
+  const lastDay = Temporal.PlainDate.from('9999-12-31');
+  function moveDay(amount: -1 | 1) {
+    if (!day || (amount < 0 && day.equals(firstDay)) || (amount > 0 && day.equals(lastDay))) return;
+    const next = day.add({ days: amount });
+    void navigate(patientUrl(patient.id, active, next.toString()));
+  }
   const defaults = <>
     <section className="card">
       <h3>Patient defaults</h3>
@@ -171,13 +180,19 @@ function PatientDetails({ patient, active, routeDate, missingTab, reload, onSave
     <div className="card patient-day-header">
       <div>
         <h1 className="patient-heading" ref={heading} tabIndex={-1}>{patient.name}</h1>
-        {clinic && <p className="muted">{clinic.timezone}</p>}
         {patient.archivedAt && <p className="muted">Archived</p>}
       </div>
-      <label>Patient day<input type="date" value={date} onChange={(event) => {
-        const next = event.target.value;
-        if (next !== date && validDate(next)) void navigate(patientUrl(patient.id, active, next));
-      }} /></label>
+      <div className="actions items-end">
+        <button type="button" aria-label="Previous day" disabled={!day || day.equals(firstDay)} onClick={() => moveDay(-1)}>Previous</button>
+        <label>Patient day<input type="date" min="0001-01-01" max="9999-12-31" value={date} onChange={(event) => {
+          const next = event.target.value;
+          if (next !== date && validDate(next)) void navigate(patientUrl(patient.id, active, next));
+        }} /></label>
+        <button type="button" aria-label="Next day" disabled={!day || day.equals(lastDay)} onClick={() => moveDay(1)}>Next</button>
+        <button type="button" disabled={!clinic} onClick={() => {
+          if (clinic) void navigate(patientUrl(patient.id, active, clinicDate(clinic.timezone, new Date())));
+        }}>Today</button>
+      </div>
     </div>
     <PatientTabs active={active} select={(next) => {
       if (next !== active) void navigate(patientUrl(patient.id, next, date));
