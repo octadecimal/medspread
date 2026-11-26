@@ -54,8 +54,8 @@ export function ClinicSettings() {
                 </label>
                 <p className="muted" id="timezone-help">Type a timezone or choose a suggestion, such as America/Los_Angeles or UTC.</p>
               </div>
-              <TimeField label="Medication window start" name="windowStart" defaultValue={settings?.medicationWindow.start} required />
-              <TimeField label="Medication window end" name="windowEnd" defaultValue={settings?.medicationWindow.end} required />
+              <TimeField label="Medication window start" name="windowStart" defaultValue={settings?.medicationWindow.start ?? '06:00'} required />
+              <TimeField label="Medication window end" name="windowEnd" defaultValue={settings?.medicationWindow.end ?? '22:00'} required />
             </div>
             {saveError && <p className="error" role="alert">{saveError}</p>}
             <div className="actions">
