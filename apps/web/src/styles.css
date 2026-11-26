@@ -88,7 +88,7 @@
   .time-segments input::-webkit-inner-spin-button,
   .time-segments input::-webkit-outer-spin-button { appearance: none; margin: 0; }
   .time-segments select { appearance: none; width: auto; }
-  .patient-heading { font-size: 23px; line-height: 1.25; }
+  .patient-heading { margin: 0; }
   .patient-list { padding: 0; }
   .patient-list h2 { @apply px-3 py-2; }
   .patient-list-labels, .patient-row {
@@ -99,7 +99,6 @@
   .patient-list-labels > :first-child, .patient-name { text-align: left; }
   .patient-row { @apply rounded-none border-0 border-l-4 border-transparent px-3 py-2 font-normal; }
   .patient-row:focus-visible { outline-offset: -2px; }
-  .patient-row[aria-pressed="true"] { @apply border-l-blue-400 bg-blue-50; }
   .patient-list li { @apply border-t border-slate-200; }
   .patient-name { @apply font-semibold; overflow-wrap: anywhere; }
   .patient-progress { @apply grid justify-items-end gap-1; }

@@ -80,17 +80,22 @@ it('distinguishes missing schedules, no doses and failed reads, and retries the 
   await failed.findByText('1 of 1 given');
 });
 
-it('refreshes after creating a day and clears the summary at clinic midnight', async () => {
+it('refreshes after creating a day across Back navigation and clears the summary at clinic midnight', async () => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-11-25T07:59:59Z'));
   const user = userEvent.setup();
+  let finishCreation!: () => void;
+  const creation = new Promise<void>((resolve) => { finishCreation = resolve; });
   let created = false;
   const requests = vi.fn<typeof fetch>(async (input, options) => {
     const path = String(input);
     if (path === '/api/patients') return Response.json([examplePatient]);
     if (path === '/api/clinic-settings') return Response.json(clinic);
     if (path === '/api/patients/patient/days/2026-11-24') {
-      if (options?.method === 'POST') created = true;
+      if (options?.method === 'POST') {
+        await creation;
+        created = true;
+      }
       if (created) return Response.json({ ...todayPlan, obligations: [obligation('pending', 'pending')] });
     }
     return new Response(null, { status: 404 });
@@ -101,6 +106,10 @@ it('refreshes after creating a day and clears the summary at clinic midnight', a
   expect(requests.mock.calls.every(([, options]) => !options?.method || options.method === 'GET')).toBe(true);
   await user.click(screen.getByRole('button', { name: 'Example patient' }));
   await user.click(await screen.findByRole('button', { name: 'Create patient day' }));
+  expect(requests.mock.calls.some(([, options]) => options?.method === 'POST')).toBe(true);
+  await user.click(screen.getByRole('button', { name: 'Back to patients' }));
+  await screen.findByText('No schedule yet');
+  finishCreation();
   await screen.findByText('0 of 1 given');
   vi.setSystemTime(new Date('2026-11-25T08:00:00Z'));
   act(() => window.dispatchEvent(new Event('focus')));
@@ -175,15 +184,48 @@ it('keeps patient settings available before clinic setup and resets tabs for ano
   render(<App />);
   const row = within(await screen.findByRole('button', { name: 'Example patient' }));
   await row.findByText('Clinic setup required');
-  await user.click(await screen.findByRole('button', { name: 'Example patient' }));
+  await user.click(screen.getByRole('button', { name: 'Add patient' }));
+  expect(screen.getByRole('textbox', { name: 'Patient name' })).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: 'Example patient' }));
+  expect(screen.queryByRole('list', { name: 'Patients' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Add patient' })).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: 'Example patient' }));
+  expect(screen.getByText(/Set the clinic timezone/)).toBeTruthy();
   await user.click(await screen.findByRole('tab', { name: 'Settings' }));
   const panel = screen.getByRole('tabpanel', { name: 'Settings' });
   expect(panel.textContent).toContain('Patient defaults');
   expect(screen.queryByRole('button', { name: 'Edit daily window' })).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Edit patient defaults' }));
   expect(screen.getByRole('textbox', { name: 'Patient name' })).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: 'Back to patients' }));
+  const openingRow = screen.getByRole('button', { name: 'Example patient' });
+  expect(document.activeElement).toBe(openingRow);
+  expect(openingRow.hasAttribute('aria-pressed')).toBe(false);
+  expect(screen.getByRole('heading', { level: 1, name: 'Patients' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Add patient' })).toBeTruthy();
+  expect(screen.queryByRole('textbox', { name: 'Patient name' })).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Other patient' }));
   expect(screen.getByRole('tab', { name: 'Schedule', selected: true })).toBeTruthy();
+});
+
+it('opens the dedicated screen after saving a new patient', async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input, options) => {
+    if (String(input) === '/api/patients') {
+      return options?.method === 'POST' ? Response.json(examplePatient, { status: 201 }) : Response.json([]);
+    }
+    return Response.json(null);
+  }));
+  render(<App />);
+  await screen.findByText('No patients yet.');
+  await user.click(screen.getByRole('button', { name: 'Add patient' }));
+  await user.type(screen.getByRole('textbox', { name: 'Patient name' }), examplePatient.name);
+  await user.click(screen.getByRole('button', { name: 'Save patient' }));
+  await screen.findByRole('tab', { name: 'Schedule', selected: true });
+  expect(screen.queryByRole('button', { name: 'Add patient' })).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: examplePatient.name }));
+  await user.click(screen.getByRole('button', { name: 'Back to patients' }));
+  expect(screen.getByRole('button', { name: examplePatient.name })).toBeTruthy();
 });
 
 it.each(['today', 'future'])('preserves a %s draft after conflict and requires reopening current values', async (scope) => {
