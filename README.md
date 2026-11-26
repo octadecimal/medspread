@@ -1,6 +1,6 @@
 # Medspread
 
-Medspread is a prototype for planning daily medication schedules and recording dose outcomes. Configure the medication and meeting catalogs and clinic settings first. Catalogs start empty. Enter the clinic timezone and medication window explicitly in Settings. Use fictional records for local testing.
+Medspread is a prototype for planning daily medication schedules and recording dose outcomes. Configure the medication and meeting catalogs and clinic settings first. Catalogs start empty. Confirm the clinic timezone and enter the medication window in Settings. Use fictional records for local testing.
 
 ## Local setup
 
