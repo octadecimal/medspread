@@ -43,7 +43,7 @@ it('opens the exact dated tab for an archived patient before clinic setup', asyn
   fireEvent.change(date, { target: { value: '' } });
   expect(date.value).toBe('2024-02-29');
   expect(screen.getByLabelText('Current URL').textContent).toBe('/patients/second/settings?date=2024-02-29');
-  expect(fetch).toHaveBeenCalledWith('/api/patients/second/days/2024-02-29', expect.anything());
+  await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/patients/second/days/2024-02-29', expect.anything()));
 });
 
 it.each([
