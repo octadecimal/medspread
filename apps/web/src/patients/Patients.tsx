@@ -183,7 +183,7 @@ function PatientDetails({ patient, active, routeDate, missingTab, reload, onSave
         {clinic && <p className="muted">{clinic.timezone}</p>}
         {patient.archivedAt && <p className="muted">Archived</p>}
       </div>
-      <div className="actions">
+      <div className="actions items-end">
         <button type="button" aria-label="Previous day" disabled={!day || day.equals(firstDay)} onClick={() => moveDay(-1)}>Previous</button>
         <label>Patient day<input type="date" min="0001-01-01" max="9999-12-31" value={date} onChange={(event) => {
           const next = event.target.value;
