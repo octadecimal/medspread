@@ -112,10 +112,10 @@
     @apply mt-1 gap-1;
     flex-wrap: nowrap;
     overflow-x: auto;
-    padding: 3px;
-    margin-inline: -3px;
+    padding: 5px;
+    margin-inline: -5px;
   }
-  .dose-actions button { flex: 0 0 auto; white-space: nowrap; padding-inline: 7px; }
+  .dose-actions button { flex: 0 0 auto; white-space: nowrap; padding-inline: 7px; scroll-margin: 5px; }
   .dose-utility { border-color: transparent; background: transparent; color: #475872; font-weight: 500; }
   .dose-actions button + .dose-record { margin-inline-start: 4px; }
   .dose-actions .dose-pin { display: inline-flex; align-items: center; justify-content: center; width: 32px; padding: 0; }

@@ -38,7 +38,7 @@ export function DoseChecklist({ day, archived, busy, open }: {
           <p className="muted">{dose.currentPlannedAt ? 'Planned ' + plannedTime(dose.currentPlannedAt, day.date, day.timezone) : 'Unscheduled'}</p>
           {dose.pinnedAt && <p className="muted">Pinned {clinicTimestamp(dose.pinnedAt, day.timezone)}</p>}
           {dose.cancellationReason && <p className="muted">{dose.cancellationReason}</p>}
-          <div className="actions dose-actions">
+          <div className="actions dose-actions" onFocus={(event) => event.target.scrollIntoView({ block: 'nearest', inline: 'nearest' })}>
             {!archived && outstanding && recordStatuses.filter((status) => status !== dose.status).map((status) =>
               <button type="button" key={status} className={status === 'given' ? 'primary' : undefined} disabled={busy} onClick={(event) =>
                 openDose(event.currentTarget, 'record', status)}>{statusLabels[status]}</button>)}

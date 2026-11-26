@@ -25,6 +25,8 @@ const initialDay: DayPlan = {
 };
 
 beforeEach(() => {
+  // jsdom has no layout or scrolling implementation.
+  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() });
   // jsdom has no native modal implementation.
   Object.defineProperties(HTMLDialogElement.prototype, {
     showModal: { configurable: true, value(this: HTMLDialogElement) { this.open = true; } },
