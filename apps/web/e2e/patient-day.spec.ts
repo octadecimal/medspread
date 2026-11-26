@@ -141,6 +141,23 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
   await expect(page.getByText('8:30 AM – 6:00 PM · UTC')).toBeVisible();
   await tab('Schedule').click();
 
+  await page.setViewportSize({ width: 390, height: 844 });
+  const doseActions = dose(1).getByRole('button');
+  await doseActions.first().focus();
+  for (let index = 0; index < await doseActions.count(); index++) {
+    const action = doseActions.nth(index);
+    await expect(action).toBeFocused();
+    expect(await action.evaluate((button) => {
+      const bounds = button.getBoundingClientRect();
+      const row = button.parentElement!.getBoundingClientRect();
+      const style = getComputedStyle(button);
+      const outline = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+      return bounds.left - outline >= row.left && bounds.right + outline <= row.right;
+    }), await action.getAttribute('aria-label') ?? await action.innerText()).toBe(true);
+    if (index + 1 < await doseActions.count()) await page.keyboard.press('Tab');
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await page.setViewportSize({ width: 1280, height: 900 });
   await dose(1).getByRole('button', { name: 'Pin slot' }).click();
   await enterTime(dialog, 'Pinned clinic time', '9', '0', 'AM');
   await dialog.getByRole('button', { name: 'Save pin' }).click();
