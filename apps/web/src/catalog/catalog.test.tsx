@@ -75,9 +75,7 @@ it('replaces the Drugs list with the add and edit screens until Cancel or Save',
   const requests = vi.fn<typeof fetch>()
     .mockResolvedValueOnce(Response.json([medication, archived]))
     .mockResolvedValueOnce(Response.json({ ...medication, name: 'Revised example' }));
-  vi.stubGlobal('fetch', ((input, options) => String(input) === '/api/patients'
-    ? Promise.resolve(Response.json([]))
-    : requests(input, options)) satisfies typeof fetch);
+  stubCatalogFetch(requests);
 
   function expectEditor(title: string) {
     expect(document.activeElement).toBe(screen.getByRole('heading', { name: title, level: 1 }));
