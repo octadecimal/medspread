@@ -180,7 +180,6 @@ function PatientDetails({ patient, active, routeDate, missingTab, reload, onSave
     <div className="card patient-day-header">
       <div>
         <h1 className="patient-heading" ref={heading} tabIndex={-1}>{patient.name}</h1>
-        {clinic && <p className="muted">{clinic.timezone}</p>}
         {patient.archivedAt && <p className="muted">Archived</p>}
       </div>
       <div className="actions items-end">
