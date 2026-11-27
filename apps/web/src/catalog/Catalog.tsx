@@ -24,18 +24,20 @@ interface CatalogProps<T extends NamedRecord, Input> {
   renderEditor: (props: CatalogEditorProps<T>) => ReactNode;
   readForm: (form: FormData) => Input;
   summarize: (row: Immutable<T>) => ReactNode;
+  compare?: (left: Immutable<T>, right: Immutable<T>) => number;
 }
 
 export function Catalog<T extends NamedRecord, Input>({
-  path, title, noun, standaloneEditor = false, renderEditor, readForm, summarize,
+  path, title, noun, standaloneEditor = false, renderEditor, readForm, summarize, compare,
 }: CatalogProps<T, Input>) {
   const resource = useResource<T[]>(path, []);
   const ui = useHookstate({ editing: null as string | null, busy: false, failure: '', fieldErrors: [] as FieldError[] });
   const loading = resource.loading.get();
   const loadError = resource.failure.get();
   const rows = resource.data.get({ noproxy: true });
-  const active = rows.filter((row) => !row.archivedAt);
-  const archived = rows.filter((row) => row.archivedAt);
+  const ordered = compare ? [...rows].sort(compare) : rows;
+  const active = ordered.filter((row) => !row.archivedAt);
+  const archived = ordered.filter((row) => row.archivedAt);
   const editing = ui.editing.get();
   const busy = ui.busy.get();
   const error = ui.failure.get();
