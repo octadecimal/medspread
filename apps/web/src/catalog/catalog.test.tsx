@@ -157,7 +157,7 @@ it('rerenders the Hookstate-backed meeting list after adding, editing and archiv
   expect(screen.queryByRole('button', { name: 'Edit Revised example meeting' })).toBeNull();
 });
 
-it('replaces the Medications list with the add and edit screens until Cancel or Save', async () => {
+it('shows a breadcrumb for existing medication edits and keeps drafts when returning to Basics', async () => {
   const user = userEvent.setup();
   const medication = {
     id: 'existing', name: 'Active example', archivedAt: null, strengthForm: '', doseInstructions: '',
@@ -183,6 +183,7 @@ it('replaces the Medications list with the add and edit screens until Cancel or 
   await screen.findByText(archived.name);
   await user.click(screen.getByRole('button', { name: 'Add medication' }));
   expectEditor('Add medication');
+  expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull();
   await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Discard this draft');
   await user.click(screen.getByRole('button', { name: 'Cancel' }));
   expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Medications', level: 1 }));
@@ -191,10 +192,21 @@ it('replaces the Medications list with the add and edit screens until Cancel or 
 
   await user.click(screen.getByRole('button', { name: 'Edit Active example' }));
   expectEditor('Edit medication');
+  const breadcrumb = within(screen.getByRole('navigation', { name: 'Breadcrumb' }));
+  expect(breadcrumb.getByText('Basics').getAttribute('aria-current')).toBe('page');
   const name = screen.getByRole<HTMLInputElement>('textbox', { name: 'Name' });
   expect(name.value).toBe(medication.name);
   await user.clear(name);
   await user.type(name, 'Revised example');
+  await user.click(screen.getByRole('tab', { name: 'Details' }));
+  expect(breadcrumb.getByText('Details').getAttribute('aria-current')).toBe('page');
+  await user.type(screen.getByRole('textbox', { name: 'Strength and form' }), 'Draft form');
+  breadcrumb.getByRole('button', { name: medication.name }).focus();
+  await user.keyboard('{Enter}');
+  expect(breadcrumb.getByText('Basics').getAttribute('aria-current')).toBe('page');
+  expect(screen.getByRole('tab', { name: 'Basics', selected: true })).toBeTruthy();
+  expect(name.value).toBe('Revised example');
+  expect(requests).toHaveBeenCalledTimes(1);
   await user.click(screen.getByRole('button', { name: 'Save medication' }));
   expect(await screen.findByText('Revised example')).toBeTruthy();
   expect(screen.getByText(archived.name)).toBeTruthy();
@@ -202,6 +214,12 @@ it('replaces the Medications list with the add and edit screens until Cancel or 
   expect(screen.queryByRole('button', { name: 'Save medication' })).toBeNull();
   expect(requests).toHaveBeenNthCalledWith(2, '/api/medications/existing', expect.objectContaining({ method: 'PUT' }));
   expect(JSON.parse(String(requests.mock.calls[1]?.[1]?.body)).name).toBe('Revised example');
+  expect(JSON.parse(String(requests.mock.calls[1]?.[1]?.body)).strengthForm).toBe('Draft form');
+  await user.click(screen.getByRole('button', { name: 'Edit Revised example' }));
+  await user.click(within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByRole('button', { name: 'Medications' }));
+  expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Medications', level: 1 }));
+  expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull();
+  expect(requests).toHaveBeenCalledTimes(2);
 });
 
 it('saves a medication with zero required doses and blank descriptions', async () => {

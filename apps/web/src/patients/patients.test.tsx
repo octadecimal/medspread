@@ -16,6 +16,8 @@ function CurrentUrl() {
   return <output aria-label="Current URL">{pathname + search}</output>;
 }
 
+const breadcrumb = () => within(screen.getByRole('navigation', { name: 'Breadcrumb' }));
+
 function renderPatientRoute(path: string, configured = true) {
   const fetch = vi.fn<typeof globalThis.fetch>(async (input) => {
     switch (String(input)) {
@@ -34,6 +36,7 @@ function renderPatientRoute(path: string, configured = true) {
 }
 
 it('opens the exact dated tab for an archived patient before clinic setup', async () => {
+  const user = userEvent.setup();
   const fetch = renderPatientRoute('/patients/second/settings?date=2024-02-29', false);
   await screen.findByRole('heading', { name: 'Second Example' });
   expect(screen.getByText('Archived')).toBeTruthy();
@@ -44,6 +47,9 @@ it('opens the exact dated tab for an archived patient before clinic setup', asyn
   expect(date.value).toBe('2024-02-29');
   expect(screen.getByLabelText('Current URL').textContent).toBe('/patients/second/settings?date=2024-02-29');
   await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/patients/second/days/2024-02-29', expect.anything()));
+  await user.click(breadcrumb().getByRole('link', { name: 'Second Example' }));
+  expect(screen.getByRole('tab', { name: 'Schedule', selected: true })).toBeTruthy();
+  expect(screen.getByLabelText('Current URL').textContent).toBe('/patients/second/schedule?date=2024-02-29');
 });
 
 it.each([
@@ -264,7 +270,7 @@ it('refreshes after creating a day across Back navigation and clears the summary
   await user.click(screen.getByRole('link', { name: 'Example patient' }));
   await user.click(await screen.findByRole('button', { name: 'Create patient day' }));
   expect(requests.mock.calls.some(([, options]) => options?.method === 'POST')).toBe(true);
-  await user.click(screen.getByRole('link', { name: 'Back to patients' }));
+  await user.click(breadcrumb().getByRole('link', { name: 'Patients' }));
   await screen.findByText('No schedule yet');
   finishCreation();
   await screen.findByText('0 of 1 given');
@@ -274,7 +280,7 @@ it('refreshes after creating a day across Back navigation and clears the summary
   vi.setSystemTime(new Date('2026-11-25T08:00:00Z'));
   act(() => window.dispatchEvent(new Event('focus')));
   expect(date.value).toBe('2026-11-24');
-  await user.click(screen.getByRole('link', { name: 'Back to patients' }));
+  await user.click(breadcrumb().getByRole('link', { name: 'Patients' }));
   await screen.findByRole('heading', { name: 'Today, November 25, 2026' });
   const row = within(screen.getByRole('link', { name: 'Example patient' }));
   await row.findByText('No schedule yet');
@@ -338,7 +344,7 @@ it('preserves an ongoing meeting draft when the conflict reload fails', async ()
   expect((screen.getByRole('button', { name: 'Save meeting' }) as HTMLButtonElement).disabled).toBe(true);
 });
 
-it('keeps patient settings available before clinic setup and resets tabs for another patient', async () => {
+it('updates the patient breadcrumb across tabs and restores list focus before clinic setup', async () => {
   const user = userEvent.setup();
   const patient = { id: 'patient', name: 'Example patient', version: 1, archivedAt: null, medicationWindow: null };
   vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input) => String(input) === '/api/patients'
@@ -346,6 +352,7 @@ it('keeps patient settings available before clinic setup and resets tabs for ano
   render(<MemoryRouter initialEntries={['/patients']}><App /></MemoryRouter>);
   const row = within(await screen.findByRole('link', { name: 'Example patient' }));
   await row.findByText('Clinic setup required');
+  expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Add patient' }));
   expect(screen.getByRole('textbox', { name: 'Patient name' })).toBeTruthy();
   await user.click(screen.getByRole('link', { name: 'Example patient' }));
@@ -353,13 +360,18 @@ it('keeps patient settings available before clinic setup and resets tabs for ano
   expect(screen.queryByRole('button', { name: 'Add patient' })).toBeNull();
   expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: 'Example patient' }));
   expect(screen.getByText(/Set the clinic timezone/)).toBeTruthy();
+  expect(breadcrumb().getByRole('link', { name: 'Patients' }).getAttribute('href')).toBe('/patients');
+  expect(breadcrumb().getByText('Example patient')).toBeTruthy();
+  expect(breadcrumb().getByText('Schedule').getAttribute('aria-current')).toBe('page');
   await user.click(await screen.findByRole('tab', { name: 'Settings' }));
+  expect(breadcrumb().getByText('Settings').getAttribute('aria-current')).toBe('page');
   const panel = screen.getByRole('tabpanel', { name: 'Settings' });
   expect(panel.textContent).toContain('Patient defaults');
   expect(screen.queryByRole('button', { name: 'Edit daily window' })).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Edit patient defaults' }));
   expect(screen.getByRole('textbox', { name: 'Patient name' })).toBeTruthy();
-  await user.click(screen.getByRole('link', { name: 'Back to patients' }));
+  await user.click(breadcrumb().getByRole('link', { name: 'Patients' }));
+  expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull();
   const openingRow = screen.getByRole('link', { name: 'Example patient' });
   expect(document.activeElement).toBe(openingRow);
   expect(openingRow.hasAttribute('aria-pressed')).toBe(false);
@@ -368,6 +380,8 @@ it('keeps patient settings available before clinic setup and resets tabs for ano
   expect(screen.queryByRole('textbox', { name: 'Patient name' })).toBeNull();
   await user.click(screen.getByRole('link', { name: 'Other patient' }));
   expect(screen.getByRole('tab', { name: 'Schedule', selected: true })).toBeTruthy();
+  expect(breadcrumb().getByText('Other patient')).toBeTruthy();
+  expect(breadcrumb().getByText('Schedule').getAttribute('aria-current')).toBe('page');
 });
 
 it('opens the dedicated screen for today after saving a new patient across clinic midnight', async () => {
@@ -392,7 +406,7 @@ it('opens the dedicated screen for today after saving a new patient across clini
     .toBe('/patients/patient/schedule?date=2026-11-25'));
   expect(screen.queryByRole('button', { name: 'Add patient' })).toBeNull();
   expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: examplePatient.name }));
-  await user.click(screen.getByRole('link', { name: 'Back to patients' }));
+  await user.click(breadcrumb().getByRole('link', { name: 'Patients' }));
   expect(screen.getByRole('link', { name: examplePatient.name })).toBeTruthy();
 });
 

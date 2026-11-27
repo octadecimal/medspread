@@ -14,7 +14,7 @@ export function Meetings() {
         startTime: String(form.get('startTime')),
         durationMinutes: Number(form.get('durationMinutes')),
       })}
-      renderFields={(row) => (
+      renderEditor={({ row, renderForm }) => renderForm(
         <div className="fields">
           <label>Name<input name="name" defaultValue={row?.name} required /></label>
           <TimeField label="Start time" name="startTime" defaultValue={row?.startTime} required />

@@ -15,15 +15,19 @@ test('restores the patient, date, and tab across direct loads and browser histor
     return '/patients/' + id;
   }
   const first = await createPatient('Routing First Example');
-  const second = await createPatient('Routing Second Example');
+  const secondName = 'Routing Second ' + 'Example'.repeat(12);
+  const second = await createPatient(secondName);
   await page.clock.setFixedTime(new Date('2026-11-25T02:00:00Z'));
 
   const date = page.getByLabel('Patient day', { exact: true });
+  const breadcrumb = page.getByRole('navigation', { name: 'Breadcrumb' });
   async function expectPatient(path: string, name: string, day: string, tab: string) {
     await expect(page).toHaveURL(path + '/' + tab.toLowerCase() + '?date=' + day);
     await expect(page.getByRole('heading', { name })).toBeVisible();
     await expect(date).toHaveValue(day);
     await expect(page.getByRole('tab', { name: tab, selected: true })).toBeVisible();
+    await expect(breadcrumb.getByRole('link', { name, exact: true })).toBeVisible();
+    await expect(breadcrumb.getByText(tab, { exact: true })).toHaveAttribute('aria-current', 'page');
   }
 
   await page.goto('/');
@@ -56,16 +60,20 @@ test('restores the patient, date, and tab across direct loads and browser histor
   await expect(newTab.getByRole('heading', { name: 'Routing First Example' })).toBeVisible();
   await expect(newTab.getByLabel('Patient day', { exact: true })).toHaveValue('2024-02-29');
   await expect(newTab.getByRole('tab', { name: 'Meetings', selected: true })).toBeVisible();
+  await newTab.getByRole('navigation', { name: 'Breadcrumb' })
+    .getByRole('link', { name: 'Routing First Example', exact: true }).press('Enter');
+  await expect(newTab).toHaveURL(first + '/schedule?date=2024-02-29');
+  await expect(newTab.getByRole('tab', { name: 'Schedule', selected: true })).toBeVisible();
   await newTab.close();
 
-  await page.getByRole('link', { name: 'Back to patients' }).click();
+  await breadcrumb.getByRole('link', { name: 'Patients', exact: true }).click();
   await expect(page).toHaveURL('/patients');
   await expect(page.getByRole('link', { name: 'Routing First Example' })).toBeFocused();
-  await page.getByRole('link', { name: 'Routing Second Example' }).click();
-  await expectPatient(second, 'Routing Second Example', '2026-11-25', 'Schedule');
+  await page.getByRole('link', { name: secondName }).click();
+  await expectPatient(second, secondName, '2026-11-25', 'Schedule');
   await page.goBack();
   await expect(page).toHaveURL('/patients');
-  await expect(page.getByRole('link', { name: 'Routing Second Example' })).toBeFocused();
+  await expect(page.getByRole('link', { name: secondName })).toBeFocused();
   await page.goBack();
   await expectPatient(first, 'Routing First Example', '2024-02-29', 'Meetings');
   await page.goBack();
@@ -83,8 +91,10 @@ test('restores the patient, date, and tab across direct loads and browser histor
   await page.goForward();
   await expect(page).toHaveURL('/patients');
   await page.goForward();
-  await expectPatient(second, 'Routing Second Example', '2026-11-25', 'Schedule');
+  await expectPatient(second, secondName, '2026-11-25', 'Schedule');
   await expect(page.getByText('No plan exists for this date.')).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 
   const dayRequests: string[] = [];
   const captureInvalidRoute = (request: Request) => {
