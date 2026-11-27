@@ -30,7 +30,24 @@ test('patient sends a request on mobile and the named staff member completes it'
   await expect(nav).toHaveCSS('position', 'fixed');
   const myDay = nav.getByRole('link', { name: 'My Day', exact: true });
   const requests = nav.getByRole('link', { name: 'Requests', exact: true });
+  const settings = nav.getByRole('link', { name: 'Settings', exact: true });
   await expect(myDay).toHaveAttribute('aria-current', 'page');
+  await expect(nav.getByRole('link').last()).toHaveAccessibleName('Settings');
+  await expect(settings.locator('span')).toBeHidden();
+  await expect(settings.locator('svg')).toBeVisible();
+  for (const tab of [myDay, requests, settings]) {
+    const target = (await tab.boundingBox())!;
+    expect(target.width).toBeGreaterThanOrEqual(48);
+    expect(target.height).toBeGreaterThanOrEqual(48);
+  }
+  await settings.click();
+  await expect(page).toHaveURL('/settings');
+  await expect(settings).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('heading', { name: 'Notifications' })).toBeVisible();
+  await page.setViewportSize({ width: 1000, height: 670 });
+  await expect(nav).not.toHaveCSS('position', 'fixed');
+  await expect(settings.locator('span')).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 670 });
   for (const tab of [myDay, requests]) {
     await expect(tab.locator('svg')).toHaveAttribute('aria-hidden', 'true');
     expect(await tab.evaluate((element) => {

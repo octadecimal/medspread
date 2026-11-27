@@ -21,10 +21,12 @@ export async function clearDeliveredNotifications() {
 }
 
 export function useNativeNotifications(username: string, openDay: () => void) {
+  const android = isAndroidApp();
   const [status, setStatus] = useState<DeviceStatus>('checking');
   const enable = useRef<() => void>();
 
   useEffect(() => {
+    if (!android) return;
     const storageKey = 'medspread:notification-device:' + username;
     const controller = new AbortController();
     const { signal } = controller;
@@ -125,7 +127,7 @@ export function useNativeNotifications(username: string, openDay: () => void) {
       document.removeEventListener('visibilitychange', resumed);
       for (const listener of listeners) void listener.then((handle) => handle.remove()).catch(() => {});
     };
-  }, [username, openDay]);
+  }, [android, username, openDay]);
 
-  return { status, enable: () => enable.current?.() };
+  return android ? { status, enable: () => enable.current?.() } : null;
 }

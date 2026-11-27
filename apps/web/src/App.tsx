@@ -7,7 +7,7 @@ import { Medications } from './catalog/Medications';
 import { Meetings } from './catalog/Meetings';
 import { errorMessage, LoadError, useResource } from './catalog/resource';
 import { MyDay } from './MyDay';
-import { isAndroidApp, clearDeliveredNotifications } from './native-notifications';
+import { clearDeliveredNotifications, useNativeNotifications } from './native-notifications';
 import { NotificationPreferences } from './NotificationPreferences';
 import { Patients } from './patients/Patients';
 import { PatientRequests } from './requests/PatientRequests';
@@ -99,6 +99,7 @@ function PatientApp({ accountControls, error, username }: AppShellProps & { user
   const showDay = useRef<() => void>();
   // Keep the native listener subscribed across route changes.
   const openDay = useCallback(() => showDay.current?.(), []);
+  const notificationDevice = useNativeNotifications(username, openDay);
   useLayoutEffect(() => {
     showDay.current = () => {
       if (pathname === '/') setDayRevision((revision) => revision + 1);
@@ -136,17 +137,25 @@ function PatientApp({ accountControls, error, username }: AppShellProps & { user
         </svg>
         <span>Requests</span>
       </NavLink>
+      <NavLink className="nav-link patient-settings-link" to="/settings" aria-label="Settings">
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinejoin="round">
+          <path d="M10 3h4l.6 2.5 1.6.9 2.5-.7 2 3.4-1.9 1.8v2.2l1.9 1.8-2 3.4-2.5-.7-1.6.9L14 21h-4l-.6-2.5-1.6-.9-2.5.7-2-3.4 1.9-1.8v-2.2L3.3 9.1l2-3.4 2.5.7 1.6-.9z" />
+          <circle cx="12" cy="12" r="3" />
+        </svg>
+        <span>Settings</span>
+      </NavLink>
     </nav>
     <main className="shell content patient-content max-w-2xl" ref={main} tabIndex={-1}>
       {error}
       <Routes>
         <Route path="/" element={<MyDay key={dayRevision} />} />
         <Route path="/requests" element={<PatientRequests />} />
+        <Route path="/settings" element={<>
+          <h1>Settings</h1>
+          <NotificationPreferences device={notificationDevice} />
+        </>} />
         <Route path="*" element={<Navigate replace to="/" />} />
       </Routes>
-      {isAndroidApp() && <div hidden={pathname !== '/'}>
-        <NotificationPreferences username={username} openDay={openDay} />
-      </div>}
     </main>
   </>;
 }

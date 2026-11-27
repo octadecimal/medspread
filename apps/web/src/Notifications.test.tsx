@@ -23,10 +23,10 @@ vi.mock('@capacitor/push-notifications', () => ({
   },
 }));
 
-function renderPatient(fetch: typeof globalThis.fetch) {
+function renderPatient(fetch: typeof globalThis.fetch, path = '/') {
   vi.mocked(Capacitor.getPlatform).mockReturnValue('android');
   vi.stubGlobal('fetch', fetch);
-  return render(<MemoryRouter><App /></MemoryRouter>);
+  return render(<MemoryRouter initialEntries={[path]}><App /></MemoryRouter>);
 }
 
 afterEach(() => {
@@ -34,6 +34,38 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.resetAllMocks();
   localStorage.clear();
+});
+
+it('lets a web patient change reminder preferences in Settings', async () => {
+  vi.mocked(Capacitor.getPlatform).mockReturnValue('web');
+  let reminders = { upcoming: false, closing: false };
+  const fetch = vi.fn<typeof globalThis.fetch>(async (path, options) => {
+    switch (path) {
+      case '/api/auth/session': return Response.json({ name: 'Alex', username: 'alex', role: 'patient' });
+      case '/api/me/day': return Response.json({ date: '2026-11-27', timezone: 'UTC', scheduleStatus: 'unavailable', items: [] });
+      case '/api/me/notifications':
+        if (options?.method === 'PUT') reminders = JSON.parse(String(options.body));
+        return Response.json(reminders);
+      default: return new Response(null, { status: 404 });
+    }
+  });
+  vi.stubGlobal('fetch', fetch);
+  render(<MemoryRouter><App /></MemoryRouter>);
+  const user = userEvent.setup();
+  await screen.findByRole('heading', { name: 'My Day' });
+  expect(screen.queryByRole('region', { name: 'Notifications' })).toBeNull();
+  const settings = screen.getByRole('link', { name: 'Settings' });
+  expect(settings.getAttribute('href')).toBe('/settings');
+  await user.click(settings);
+  await screen.findByRole('heading', { name: 'Settings', level: 1 });
+  expect(settings.getAttribute('aria-current')).toBe('page');
+  const notifications = within(screen.getByRole('region', { name: 'Notifications' }));
+  const reminder = await notifications.findByRole<HTMLInputElement>('checkbox', { name: /medication window closing reminder/i });
+  await user.click(reminder);
+  await waitFor(() => expect(reminder.checked).toBe(true));
+  expect(reminders).toEqual({ upcoming: false, closing: true });
+  expect(notifications.queryByRole('button', { name: /enable notifications on this device/i })).toBeNull();
+  expect(PushNotifications.addListener).not.toHaveBeenCalled();
 });
 
 it.each(['sign out', 'session expiry', 'a lost registration response'])('keeps Android notifications scoped to the active account after %s', async (exit) => {
@@ -75,6 +107,9 @@ it.each(['sign out', 'session expiry', 'a lost registration response'])('keeps A
   });
   renderPatient(fetch);
   const user = userEvent.setup();
+  await screen.findByRole('heading', { name: 'My Day' });
+  expect(screen.queryByRole('region', { name: 'Notifications' })).toBeNull();
+  await user.click(screen.getByRole('link', { name: 'Settings' }));
   const notifications = within(await screen.findByRole('region', { name: 'Notifications' }));
   await user.click(await notifications.findByRole('button', { name: 'Enable notifications on this device' }));
   await notifications.findByText(lostResponse ? /Could not enable notifications/ : 'Notifications are enabled on this device.');
@@ -84,6 +119,8 @@ it.each(['sign out', 'session expiry', 'a lost registration response'])('keeps A
   }));
   await user.click(notifications.getByRole('checkbox', { name: /medication.*at the scheduled time.*group.*10 minutes before/i }));
   await waitFor(() => expect(settings).toEqual({ upcoming: true, closing: false }));
+  await user.click(screen.getByRole('link', { name: 'My Day' }));
+  await screen.findByText('Your schedule is not available yet.');
   const daysBeforeTap = fetch.mock.calls.filter(([path]) => path === '/api/me/day').length;
   await act(async () => callbacks.get('pushNotificationActionPerformed')?.({
     actionId: 'tap', notification: { id: '1', data: { route: 'my-day' } },
@@ -101,12 +138,13 @@ it.each(['sign out', 'session expiry', 'a lost registration response'])('keeps A
   vi.mocked(PushNotifications.checkPermissions).mockResolvedValue({ receive: 'granted' });
   await user.selectOptions(picker, nextAccount.username);
   await user.click(screen.getByRole('button', { name: 'Sign in' }));
+  await user.click(await screen.findByRole('link', { name: 'Settings' }));
   await screen.findByRole('button', { name: 'Enable notifications on this device' });
   expect(fetch).toHaveBeenCalledWith('/api/auth/login', expect.objectContaining({
     body: JSON.stringify({ username: nextAccount.username, password: 'test', notificationDeviceToken: 'android-token' }),
   }));
   expect(PushNotifications.removeAllDeliveredNotifications).toHaveBeenCalledTimes(expired ? 1 : 2);
-  expect(screen.getByRole<HTMLInputElement>('checkbox', { name: /Medication.*group/i }).checked).toBe(lostResponse);
+  expect((await screen.findByRole<HTMLInputElement>('checkbox', { name: /Medication.*group/i })).checked).toBe(lostResponse);
   await act(async () => previousRegistration?.({ value: 'late-token' } as never));
   expect(fetch.mock.calls.filter(([path]) => path === '/api/me/notifications/device')).toHaveLength(1);
 });
@@ -122,7 +160,7 @@ it('keeps both preferences available after Android denies permission without reg
       default: return Response.json({ upcoming: false, closing: false });
     }
   });
-  renderPatient(fetch);
+  renderPatient(fetch, '/settings');
   await userEvent.click(await screen.findByRole('button', { name: 'Enable notifications on this device' }));
   await screen.findByText(/Allow Medspread notifications in Android settings/);
   expect(PushNotifications.register).not.toHaveBeenCalled();
@@ -176,7 +214,7 @@ it('requires an explicit debug recipient and a fresh exact preview before sendin
   }));
 });
 
-it('opens and reloads My Day when an Android reminder is tapped from Requests', async () => {
+it.each(['Requests', 'Settings'])('opens and reloads My Day when an Android reminder is tapped from %s', async (page) => {
   const callbacks = new Map<string, (event: never) => void>();
   vi.mocked(PushNotifications.addListener).mockImplementation(async (name, callback) => {
     callbacks.set(name, callback);
@@ -197,9 +235,11 @@ it('opens and reloads My Day when an Android reminder is tapped from Requests', 
   await screen.findByRole('heading', { name: 'My Day' });
   const dayReads = () => fetch.mock.calls.filter(([path]) => path === '/api/me/day').length;
   await waitFor(() => expect(dayReads()).toBe(1));
-  await user.click(screen.getByRole('link', { name: 'Requests' }));
-  await screen.findByText('No requests yet.');
-  expect(screen.queryByRole('region', { name: 'Notifications' })).toBeNull();
+  const action = callbacks.get('pushNotificationActionPerformed');
+  expect(action).toBeDefined();
+  await user.click(screen.getByRole('link', { name: page }));
+  await screen.findByRole('heading', { name: page, level: 1 });
+  expect(callbacks.get('pushNotificationActionPerformed')).toBe(action);
 
   await act(async () => callbacks.get('pushNotificationActionPerformed')?.({
     actionId: 'tap', notification: { id: '1', data: { route: 'my-day' } },
