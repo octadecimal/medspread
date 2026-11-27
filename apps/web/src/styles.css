@@ -7,6 +7,8 @@
     background: #f5f7fb;
   }
 
+  body { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+
   h1 {
     font-size: 23px;
     line-height: 1.25;
@@ -58,6 +60,51 @@
   .medication-tabs button { @apply rounded-none border-0 border-b-2 border-transparent bg-transparent px-2 py-2 font-medium text-slate-600 sm:px-3; }
   .medication-tabs button[aria-selected="true"] { @apply border-blue-700 font-semibold text-slate-900; }
   .content { @apply py-5; }
+  .patient-content:focus { outline: none; }
+  .patient-navigation {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    max-width: 28rem;
+    margin: .75rem auto 0;
+    padding-inline: .75rem;
+    font-size: 1rem;
+  }
+  .patient-navigation .nav-link {
+    justify-content: center;
+    gap: 6px;
+    min-height: max(48px, 2.2em);
+    padding: 6px;
+    line-height: 1.2;
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+  .patient-navigation svg { width: clamp(18px, 1.35em, 24px); height: clamp(18px, 1.35em, 24px); flex: none; }
+  .patient-navigation .nav-link span { min-width: 0; }
+  .patient-navigation .nav-link[aria-current="page"] { @apply border-blue-200 bg-blue-50 font-bold text-blue-800; }
+  @media (max-width: 40rem) {
+    html:has(.patient-navigation) {
+      --patient-nav-clearance: calc(var(--patient-nav-height, calc(6rem + env(safe-area-inset-bottom))) + .75rem);
+      font-size: 100%;
+      scroll-padding-bottom: var(--patient-nav-clearance);
+    }
+    .patient-navigation {
+      position: fixed;
+      z-index: 10;
+      inset: auto 0 0;
+      max-width: none;
+      margin: 0;
+      padding: 8px max(12px, env(safe-area-inset-right))
+        calc(8px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+      border-top: 1px solid #dbe3ef;
+      background: #fff;
+    }
+    .patient-content { padding-bottom: var(--patient-nav-clearance); }
+    .patient-requests button { min-height: 44px; }
+  }
+  .request-composer, .requests-list { overflow-wrap: anywhere; }
+  .request-composer textarea { font-size: max(16px, 1rem); }
+  .requests-list li { display: grid; gap: .45rem; }
   .page-heading { @apply mb-3 flex flex-wrap items-center justify-between gap-2; }
   .page-heading h1 { margin: 0; min-width: 0; overflow-wrap: anywhere; }
   .card { @apply mb-3 rounded-lg border border-slate-200 bg-white p-3; }
@@ -186,6 +233,8 @@
   .dose-actions .dose-icon { display: inline-flex; align-items: center; justify-content: center; width: 32px; padding: 0; }
   .status-tag { @apply rounded-full bg-slate-100 px-2 py-0.5 text-slate-800; }
   .status-tag[data-status="given"] { @apply bg-green-100 text-green-900; }
+  .status-tag[data-status="completed"] { @apply bg-green-100 text-green-900; }
+  .status-tag[data-status="in-progress"] { @apply bg-blue-100 text-blue-900; }
   .status-tag[data-status="delayed"] { @apply bg-amber-100 text-amber-900; }
   .status-tag:is([data-status="missed"], [data-status="refused"]) { @apply bg-rose-100 text-rose-900; }
   .day-notice { @apply mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-950; }

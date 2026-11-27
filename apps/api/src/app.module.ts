@@ -18,6 +18,8 @@ import { PatientsController } from './patients/patients.controller';
 import { PatientsService } from './patients/patients.service';
 import { databaseOptions } from './database/data-source';
 import { DebugController } from './database/debug.controller';
+import { PatientRequestsController, StaffController } from './requests/requests.controllers';
+import { RequestsService } from './requests/requests.service';
 import { SchedulingModule } from './scheduling/scheduling.module';
 import { ClinicSettingsController, ClinicSettingsService } from './settings/clinic-settings.controller';
 
@@ -50,11 +52,11 @@ class RuntimeConfigController {
   imports: [SchedulingModule],
   controllers: [
     HealthController, RuntimeConfigController, ClinicSettingsController, MedicationsController, MeetingsController,
-    PatientsController, DaysController, AdministrationController, AuthController, MyDayController,
+    PatientsController, DaysController, AdministrationController, AuthController, MyDayController, PatientRequestsController, StaffController,
   ],
   providers: [
     ClinicSettingsService, MedicationsService, MeetingsService, PatientsService, DaysService, AdministrationService,
-    AuthService, MyDayService, { provide: APP_GUARD, useClass: AuthGuard },
+    AuthService, MyDayService, RequestsService, { provide: APP_GUARD, useClass: AuthGuard },
   ],
 })
 export class AppModule {

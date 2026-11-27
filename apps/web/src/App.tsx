@@ -1,6 +1,6 @@
 import type { AuthAccount, RuntimeConfig } from '@medspread/contracts';
-import { useEffect, useState, type ReactNode } from 'react';
-import { Link, Navigate, NavLink, Route, Routes } from 'react-router';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { apiRequest, sessionExpired } from './api';
 import { ClinicSettings } from './ClinicSettings';
 import { Medications } from './catalog/Medications';
@@ -8,6 +8,9 @@ import { Meetings } from './catalog/Meetings';
 import { errorMessage, LoadError, useResource } from './catalog/resource';
 import { MyDay } from './MyDay';
 import { Patients } from './patients/Patients';
+import { PatientRequests } from './requests/PatientRequests';
+import { StaffDirectory } from './requests/StaffDirectory';
+import { StaffRequests } from './requests/StaffRequests';
 import { RouteError } from './RouteError';
 import { SignIn } from './SignIn';
 import { Today } from './Today';
@@ -21,6 +24,7 @@ function notifySessionChange() {
 }
 
 export function App() {
+  const navigate = useNavigate();
   const session = useResource<AuthAccount | null>('/auth/session', null);
   const { retry: retrySession, loading } = session;
   const [signingOut, setSigningOut] = useState(false);
@@ -52,6 +56,7 @@ export function App() {
   </>;
 
   if (!account) return <SignIn onSignedIn={(signedIn) => {
+    if (signedIn.role !== 'admin') navigate('/', { replace: true });
     session.data.set(signedIn);
     notifySessionChange();
   }} />;
@@ -73,23 +78,82 @@ export function App() {
     <button className="shrink-0" type="button" disabled={signingOut} onClick={() => void signOut()}>Sign out</button>
   </div>;
   const error = signOutError && <p className="error" role="alert">{signOutError}</p>;
-  if (account.role === 'admin') return <StaffApp accountControls={accountControls} error={error} />;
+  if (account.role === 'admin') return <AdminApp accountControls={accountControls} error={error} />;
+  if (account.role === 'staff') return <StaffApp key={account.username} accountControls={accountControls} error={error} />;
+  return <PatientApp key={account.username} accountControls={accountControls} error={error} />;
+}
 
+type AppShellProps = { accountControls: ReactNode; error: ReactNode };
+
+function PatientApp({ accountControls, error }: AppShellProps) {
+  const main = useRef<HTMLElement>(null);
+  const navigation = useRef<HTMLElement>(null);
+  const { pathname } = useLocation();
+  useEffect(() => { main.current?.focus(); }, [pathname]);
+  useLayoutEffect(() => {
+    const bar = navigation.current!;
+    const root = document.documentElement;
+    const measure = () => root.style.setProperty('--patient-nav-height', bar.offsetHeight + 'px');
+    measure();
+    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure);
+    observer?.observe(bar, { box: 'border-box' });
+    return () => {
+      observer?.disconnect();
+      root.style.removeProperty('--patient-nav-height');
+    };
+  }, []);
   return <>
     <header className="masthead"><div className="shell">
       <Link className="brand" to="/">medspread</Link>{accountControls}
     </div></header>
-    <main className="shell content max-w-2xl">
+    <nav ref={navigation} className="patient-navigation" aria-label="Patient navigation">
+      <NavLink end className="nav-link" to="/">
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round">
+          <rect x="3.5" y="5.5" width="17" height="15" rx="2" />
+          <path d="M8 3.5v4m8-4v4M4 10h16" />
+        </svg>
+        <span>My Day</span>
+      </NavLink>
+      <NavLink className="nav-link" to="/requests">
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinejoin="round">
+          <path d="M4 5.5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9l-5 3v-3a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1Z" />
+        </svg>
+        <span>Requests</span>
+      </NavLink>
+    </nav>
+    <main className="shell content patient-content max-w-2xl" ref={main} tabIndex={-1}>
       {error}
       <Routes>
-        <Route path="/" element={<MyDay key={account.username} />} />
+        <Route path="/" element={<MyDay />} />
+        <Route path="/requests" element={<PatientRequests />} />
         <Route path="*" element={<Navigate replace to="/" />} />
       </Routes>
     </main>
   </>;
 }
 
-function StaffApp({ accountControls, error }: { accountControls: ReactNode; error: ReactNode }) {
+function StaffApp({ accountControls, error }: AppShellProps) {
+  return <>
+    <header className="masthead"><div className="shell">
+      <Link className="brand" to="/">medspread</Link>
+      <nav className="tabs order-3 w-full sm:order-none sm:w-auto" aria-label="Main navigation">
+        <NavLink end className="nav-link" to="/">Dashboard</NavLink>
+        <NavLink className="nav-link" to="/staff/requests">My requests</NavLink>
+      </nav>
+      {accountControls}
+    </div></header>
+    <main className="shell content">
+      {error}
+      <Routes>
+        <Route path="/" element={<><h1>Dashboard</h1><StaffRequests dashboard /></>} />
+        <Route path="/staff/requests" element={<><h1>My requests</h1><StaffRequests /></>} />
+        <Route path="*" element={<Navigate replace to="/" />} />
+      </Routes>
+    </main>
+  </>;
+}
+
+function AdminApp({ accountControls, error }: AppShellProps) {
   const config = useResource<RuntimeConfig | null>('/runtime-config', null);
   const developmentMode = config.data.get()?.allowFutureAdministrations === true;
   return (
@@ -117,6 +181,7 @@ function StaffApp({ accountControls, error }: { accountControls: ReactNode; erro
           <Route path="/medications" element={<Medications />} />
           <Route path="/meetings" element={<Meetings />} />
           <Route path="/settings" element={<ClinicSettings showDebug={import.meta.env.DEV && config.data.get()?.debugTools === true} />} />
+          <Route path="/settings/staff" element={<StaffDirectory />} />
           <Route path="*" element={<RouteError message="Page not found." />} />
         </Routes>
       </main>

@@ -8,18 +8,23 @@ import { onConnection } from '../database/connection-queue';
 import { myDayChanges } from '../days/my-day-changes';
 import { PatientEntity } from '../patients/patient.entities';
 import { ADMIN_USERNAME } from '../patients/patient-username';
+import { StaffMemberEntity } from '../requests/request.entities';
 
 export const DEV_AUTH = Symbol('DEV_AUTH');
 const cookieName = 'medspread_session';
 const sessionLifetime = 8 * 60 * 60;
 const admin = { username: ADMIN_USERNAME, name: 'Admin', role: 'admin' } as const;
 
-type Session = { patientId: string | null; expiresAt: number; lifetime: AbortController };
-type Identity = { account: AuthAccount; patientId: string | null; session: Session };
+type Session = { patientId: string | null; staffId: string | null; expiresAt: number; lifetime: AbortController };
+type Identity = Pick<Session, 'patientId' | 'staffId'> & { account: AuthAccount; session: Session };
 export type AuthRequest = IncomingMessage & { identity?: Identity };
 
 function patientAccount({ username, name }: Pick<PatientEntity, 'username' | 'name'>): AuthAccount {
   return { username, name, role: 'patient' };
+}
+
+function staffAccount({ username, name, jobTitle }: StaffMemberEntity): AuthAccount {
+  return { username, name, jobTitle, role: 'staff' };
 }
 
 function sessionToken(request: AuthRequest) {
@@ -44,7 +49,7 @@ export class AuthService implements OnModuleDestroy {
     this.changes = myDayChanges(database).subscribe(({ patientId, revoked }) => {
       if (!revoked) return;
       for (const [token, session] of this.sessions) {
-        if (session.patientId !== null && (patientId === undefined || session.patientId === patientId)) this.revokeToken(token);
+        if (patientId === undefined ? session.patientId || session.staffId : session.patientId === patientId) this.revokeToken(token);
       }
     });
   }
@@ -55,10 +60,14 @@ export class AuthService implements OnModuleDestroy {
   }
 
   async accounts(): Promise<AuthAccount[]> {
-    const patients = await onConnection(this.database, () => this.database.manager.find(PatientEntity, {
-      select: { username: true, name: true }, where: { archivedAt: IsNull() }, order: { name: 'ASC', username: 'ASC' },
-    }));
-    return [admin, ...patients.map(patientAccount)];
+    return onConnection(this.database, async () => {
+      const order = { name: 'ASC', username: 'ASC' } as const;
+      const patients = await this.database.manager.find(PatientEntity, {
+        select: { username: true, name: true }, where: { archivedAt: IsNull() }, order,
+      });
+      const staff = await this.database.manager.find(StaffMemberEntity, { order });
+      return [admin, ...staff.map(staffAccount), ...patients.map(patientAccount)];
+    });
   }
 
   async identify(request: AuthRequest): Promise<Identity | null> {
@@ -67,16 +76,24 @@ export class AuthService implements OnModuleDestroy {
     const session = this.sessions.get(token);
     if (!session) return null;
     if (!this.isActive(token, session)) return null;
-    if (session.patientId === null) return { account: admin, patientId: null, session };
-    const patient = await this.activePatient({ id: session.patientId });
-    if (patient && this.isActive(token, session)) return { account: patientAccount(patient), patientId: patient.id, session };
+    const { patientId, staffId } = session;
+    const principal = { patientId, staffId, session };
+    if (patientId === null && staffId === null) return { account: admin, ...principal };
+    if (patientId) {
+      const patient = await this.activePatient({ id: patientId });
+      if (patient && this.isActive(token, session)) return { account: patientAccount(patient), ...principal };
+    } else if (staffId) {
+      const staff = await this.findStaff({ id: staffId });
+      if (staff && this.isActive(token, session)) return { account: staffAccount(staff), ...principal };
+    }
     this.revokeToken(token);
     return null;
   }
 
   async signIn(username: string, request: AuthRequest, response: ServerResponse): Promise<AuthAccount> {
     const patient = username === ADMIN_USERNAME ? null : await this.activePatient({ username });
-    if (username !== ADMIN_USERNAME && !patient) throw new UnauthorizedException('Invalid credentials.');
+    const staff = username === ADMIN_USERNAME || patient ? null : await this.findStaff({ username });
+    if (username !== ADMIN_USERNAME && !patient && !staff) throw new UnauthorizedException('Invalid credentials.');
     this.revoke(request);
     const now = performance.now();
     for (const [token, { expiresAt }] of this.sessions) {
@@ -84,10 +101,12 @@ export class AuthService implements OnModuleDestroy {
     }
     const token = randomBytes(32).toString('hex');
     this.sessions.set(token, {
-      patientId: patient?.id ?? null, expiresAt: now + sessionLifetime * 1000, lifetime: new AbortController(),
+      patientId: patient?.id ?? null, staffId: staff?.id ?? null,
+      expiresAt: now + sessionLifetime * 1000, lifetime: new AbortController(),
     });
     setSessionCookie(response, token, sessionLifetime);
-    return patient ? patientAccount(patient) : admin;
+    if (patient) return patientAccount(patient);
+    return staff ? staffAccount(staff) : admin;
   }
 
   signOut(request: AuthRequest, response: ServerResponse) {
@@ -114,5 +133,9 @@ export class AuthService implements OnModuleDestroy {
     return onConnection(this.database, () => this.database.manager.findOne(PatientEntity, {
       select: { id: true, username: true, name: true }, where: { ...where, archivedAt: IsNull() },
     }));
+  }
+
+  private findStaff(where: { id: string } | { username: string }) {
+    return onConnection(this.database, () => this.database.manager.findOneBy(StaffMemberEntity, where));
   }
 }

@@ -42,7 +42,8 @@ export function SignIn({ onSignedIn }: { onSignedIn: (account: AuthAccount) => v
                 <label>Account
                   <select value={username} onChange={(event) => setSelected(event.target.value)} disabled={busy}>
                     {choices.map((choice) => <option key={choice.username} value={choice.username}>
-                      {choice.role === 'admin' ? choice.name : `${choice.name} (${choice.username})`}
+                      {choice.role === 'admin' ? choice.name
+                        : `${choice.name} (${choice.role === 'staff' ? choice.jobTitle + ' · ' : ''}${choice.username})`}
                     </option>)}
                   </select>
                 </label>

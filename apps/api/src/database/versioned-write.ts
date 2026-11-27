@@ -31,12 +31,16 @@ export async function readReceipt<T>(manager: EntityManager, route: string, inpu
 export function idempotentWrite<T>(
   database: DataSource, route: string, input: IdempotentWrite,
   mutate: (manager: EntityManager, changed: (patientId: string, revoked?: true) => void) => Promise<T>,
+  authorizeReplay?: (manager: EntityManager) => Promise<void>,
 ): Promise<T> {
   return onConnection(database, async () => {
     let change: { patientId: string; revoked?: true } | undefined;
     const result = await database.transaction(async (manager) => {
       const receipt = await readReceipt<T>(manager, route, input);
-      if (receipt !== undefined) return receipt;
+      if (receipt !== undefined) {
+        await authorizeReplay?.(manager);
+        return receipt;
+      }
       const response = await mutate(manager, (patientId, revoked) => { change = { patientId, revoked }; });
       await manager.insert(MutationReceiptEntity, {
         key: input.idempotencyKey, request: JSON.stringify([route, input]), response: JSON.stringify(response),

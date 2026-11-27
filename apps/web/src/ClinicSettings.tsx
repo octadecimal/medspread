@@ -1,6 +1,7 @@
 import { useHookstate } from '@hookstate/core';
 import type { ClinicSettings as Settings } from '@medspread/contracts';
 import type { FormEvent } from 'react';
+import { Link } from 'react-router';
 import { ApiError, apiRequest, jsonRequest } from './api';
 import { errorMessage, LoadError, useResource } from './catalog/resource';
 import { TimeField } from './time';
@@ -38,7 +39,7 @@ export function ClinicSettings({ showDebug = false }: { showDebug?: boolean }) {
   async function runDebug(path: string, method: 'POST' | 'DELETE', message: string) {
     if (debug.busy.get() || status.saving.get()) return;
     if (method === 'DELETE' && !window.confirm(
-      'Permanently delete all data in the development database? This includes medications, meetings, patients, schedules, and dose and administration history. Clinic settings will return to their defaults.',
+      'Permanently delete all data in the development database? This includes medications, meetings, patients, schedules, dose and administration history, staff members, and requests. Clinic settings will return to their defaults.',
     )) return;
     debug.merge({ busy: true, message: '', failure: '' });
     try {
@@ -59,7 +60,10 @@ export function ClinicSettings({ showDebug = false }: { showDebug?: boolean }) {
 
   return (
     <>
-      <h1>Clinic settings</h1>
+      <div className="page-heading">
+        <h1>Clinic settings</h1>
+        <Link className="nav-link" to="/settings/staff">Staff directory</Link>
+      </div>
       {loadError ? (
         <LoadError message={loadError} retry={resource.retry} />
       ) : !settings || resource.loading.get() ? <p role="status">Loading clinic settings…</p> : (

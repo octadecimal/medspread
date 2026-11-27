@@ -59,10 +59,30 @@ export interface ValidationError {
   errors: FieldError[];
 }
 
-export interface AuthAccount {
+export type AuthAccount = {
   username: string;
   name: string;
-  role: 'admin' | 'patient';
+} & ({ role: 'admin' | 'patient' } | { role: 'staff'; jobTitle: string });
+
+export interface RequestRecipient {
+  id: string;
+  name: string;
+  jobTitle: string;
+}
+
+export interface StaffMember extends RequestRecipient {
+  username: string;
+}
+
+export type RequestStatus = 'sent' | 'in-progress' | 'completed';
+
+export interface CareRequest {
+  id: string;
+  recipient: RequestRecipient;
+  patientName: string;
+  message: string;
+  status: RequestStatus;
+  createdAt: string;
 }
 
 export interface PatientInput {

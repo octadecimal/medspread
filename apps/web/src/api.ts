@@ -9,8 +9,9 @@ export class ApiError extends Error {
 }
 
 export async function apiRequest<T>(path: string, options?: RequestInit, timeoutMs?: number): Promise<T> {
-  const authRequest = path === '/auth/session' || path === '/auth/accounts' || path === '/auth/login';
-  const budget = timeoutMs ?? (authRequest ? 10_000 : undefined);
+  const hasDeadline = path === '/auth/session' || path === '/auth/accounts' || path === '/auth/login'
+    || path === '/me/requests' || path === '/me/request-recipients' || path === '/staff' || path.startsWith('/staff/requests');
+  const budget = timeoutMs ?? (hasDeadline ? 10_000 : undefined);
   if (budget === undefined) return request<T>(path, options);
 
   const controller = new AbortController();

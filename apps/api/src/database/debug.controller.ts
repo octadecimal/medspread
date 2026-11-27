@@ -6,7 +6,7 @@ import { MedicationEntity, MeetingEntity } from '../catalog/catalog.entities';
 import { MedicationsService } from '../catalog/medications.service';
 import { clinicSettings, ensurePatientDay } from '../days/days.service';
 import { myDayChanges } from '../days/my-day-changes';
-import { availablePatientUsername } from '../patients/patient-username';
+import { availableAccountUsername } from '../patients/patient-username';
 import { PatientEntity, PatientMeetingRevisionEntity } from '../patients/patient.entities';
 import { addMeetingRevision, addRegimenRevision } from '../patients/patients.service';
 import { localDateAt } from '../scheduling/schedule-time';
@@ -76,7 +76,7 @@ export class DebugController {
       if (!patient) {
         const entries = await this.ensureMedications(manager);
         patient = {
-          id: randomUUID(), name: 'John Doe', username: await availablePatientUsername(manager, 'John Doe'),
+          id: randomUUID(), name: 'John Doe', username: await availableAccountUsername(manager, 'John Doe', 'patient'),
           archivedAt: null, version: 1, medicationWindow: { start: '06:00', end: '22:00' },
         };
         await manager.insert(PatientEntity, patient);

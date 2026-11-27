@@ -6,12 +6,16 @@ import {
 import { Reflector } from '@nestjs/core';
 import { AuthService, type AuthRequest } from './auth.service';
 
-const Access = Reflector.createDecorator<'public' | 'development' | 'patient'>();
+const Access = Reflector.createDecorator<'public' | 'development' | 'patient' | 'staff'>();
 export const Public = () => Access('public');
 export const DevelopmentOnly = () => Access('development');
 export const PatientOnly = () => Access('patient');
+export const StaffOnly = () => Access('staff');
 export const PatientId = createParamDecorator((_data: unknown, context: ExecutionContext) =>
   context.switchToHttp().getRequest<AuthRequest>().identity?.patientId,
+);
+export const StaffId = createParamDecorator((_data: unknown, context: ExecutionContext) =>
+  context.switchToHttp().getRequest<AuthRequest>().identity?.staffId,
 );
 
 function requireLocalOrigin(request: AuthRequest) {
@@ -41,7 +45,7 @@ export class AuthGuard implements CanActivate {
     }
     const identity = await this.auth.identify(request);
     if (!identity) throw new UnauthorizedException();
-    if (identity.account.role !== (access === 'patient' ? 'patient' : 'admin')) throw new ForbiddenException();
+    if (identity.account.role !== (access ?? 'admin')) throw new ForbiddenException();
     if (request.method !== 'GET' && request.method !== 'HEAD') requireLocalOrigin(request);
     request.identity = identity;
     http.getResponse<ServerResponse>().setHeader('Cache-Control', 'no-store');
