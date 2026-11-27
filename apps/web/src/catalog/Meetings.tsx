@@ -1,6 +1,13 @@
 import type { Meeting, MeetingInput } from '@medspread/contracts';
-import { formatTime, TimeField } from '../time';
+import { formatWindow, TimeField } from '../time';
 import { Catalog } from './Catalog';
+
+function meetingWindow(start: string, durationMinutes: number) {
+  const [hour, minute] = start.split(':').map(Number);
+  const endMinutes = (hour! * 60 + minute! + durationMinutes % 1440) % 1440;
+  const end = String(Math.floor(endMinutes / 60)).padStart(2, '0') + ':' + String(endMinutes % 60).padStart(2, '0');
+  return formatWindow({ start, end });
+}
 
 export function Meetings() {
   return (
@@ -8,7 +15,8 @@ export function Meetings() {
       path="/meetings"
       title="Meetings"
       noun="meeting"
-      summarize={(row) => formatTime(row.startTime) + ' · ' + row.durationMinutes + ' min'}
+      compare={(left, right) => left.startTime.localeCompare(right.startTime) || left.name.localeCompare(right.name)}
+      summarize={(row) => meetingWindow(row.startTime, row.durationMinutes)}
       readForm={(form) => ({
         name: String(form.get('name')),
         startTime: String(form.get('startTime')),

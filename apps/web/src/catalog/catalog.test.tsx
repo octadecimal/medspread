@@ -1,5 +1,5 @@
 import { MemoryRouter } from 'react-router';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { App } from '../App';
@@ -64,6 +64,45 @@ it('rerenders the Hookstate-backed meeting list after adding, editing and archiv
   await screen.findByText('No active meetings.');
   expect(screen.getByText('Revised example meeting')).toBeDefined();
   expect(screen.queryByRole('button', { name: 'Edit Revised example meeting' })).toBeNull();
+});
+
+it('shows meeting start and end times across noon and midnight', async () => {
+  const meetings = [
+    { id: 'noon', name: 'Noon', startTime: '11:45', durationMinutes: 30, archivedAt: null },
+    { id: 'midnight', name: 'Midnight', startTime: '23:30', durationMinutes: 90, archivedAt: null },
+  ];
+  stubCatalogFetch(vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json(meetings)));
+  render(<MemoryRouter initialEntries={['/meetings']}><App /></MemoryRouter>);
+  await screen.findByText('Noon');
+  expect(screen.getByText('11:45 AM \u2013 12:15 PM')).toBeTruthy();
+  expect(screen.getByText('11:30 PM \u2013 1:00 AM')).toBeTruthy();
+});
+
+it('orders meetings by start time on load and after editing', async () => {
+  const user = userEvent.setup();
+  const meeting = (id: string, name: string, startTime: string, archivedAt: string | null = null) =>
+    ({ id, name, startTime, durationMinutes: 30, archivedAt });
+  const early = meeting('early', 'Z early', '08:00');
+  const late = meeting('late', 'A late', '15:00');
+  const same = meeting('same', 'B same', '08:00');
+  const archivedLate = meeting('archived-late', 'A archived late', '18:00', '2026-11-24');
+  const archivedEarly = meeting('archived-early', 'Z archived early', '07:00', '2026-11-24');
+  const requests = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json([late, same, early, archivedLate, archivedEarly]))
+    .mockResolvedValueOnce(Response.json({ ...late, startTime: '07:00' }));
+  stubCatalogFetch(requests);
+
+  render(<MemoryRouter initialEntries={['/meetings']}><App /></MemoryRouter>);
+  await screen.findByText(early.name);
+  const names = (region: string) => within(screen.getByRole('region', { name: region }))
+    .getAllByRole('listitem').map((item) => item.querySelector('strong')?.textContent);
+  expect(names('Meetings')).toEqual(['B same', 'Z early', 'A late']);
+  expect(names('Archived meetings')).toEqual(['Z archived early', 'A archived late']);
+
+  await user.click(screen.getByRole('button', { name: 'Edit A late' }));
+  enterTime('Start time', '7', '00', 'AM');
+  await user.click(screen.getByRole('button', { name: 'Save meeting' }));
+  await waitFor(() => expect(names('Meetings')).toEqual(['A late', 'B same', 'Z early']));
 });
 
 it('shows a breadcrumb for existing medication edits and keeps drafts when returning to Basics', async () => {
