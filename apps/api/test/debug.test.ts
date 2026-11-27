@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { DayPlan, Medication, Patient, ScheduleProposal } from '@medspread/contracts';
+import type { AssignedMeeting, DayPlan, Medication, Patient, ScheduleProposal } from '@medspread/contracts';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -79,7 +79,6 @@ it('seeds the fictional patient and a schedulable draft for the clinic’s local
   await api.post('/api/debug/seed-patient').expect(409).expect(({ body }) => expect(body.message).toMatch(/configure/i));
   await api.get('/api/medications').expect(200, []);
   await api.put('/api/clinic-settings').send(settings).expect(200);
-  await api.post('/api/debug/seed-meetings').expect(204);
 
   await Promise.all([api.post('/api/debug/seed-patient').expect(204), api.post('/api/debug/seed-patient').expect(204)]);
   const { body: patients }: { body: Patient[] } = await api.get('/api/patients').expect(200);
@@ -89,7 +88,10 @@ it('seeds the fictional patient and a schedulable draft for the clinic’s local
   const patientPath = '/api/patients/' + patient.id;
   const dayPath = patientPath + '/days/' + localDate;
   const { body: day }: { body: DayPlan } = await api.get(dayPath).expect(200);
-  expect(day).toMatchObject({ scheduleStatus: 'draft', meetings: [], medicationWindow: patient.medicationWindow });
+  expect(day).toMatchObject({ scheduleStatus: 'draft', medicationWindow: patient.medicationWindow });
+  expect(day.meetings.map(({ rules }) => rules.name).sort()).toEqual([
+    'Afternoon Group 1', 'Afternoon Group 2', 'Morning Group 1', 'Morning Group 2',
+  ]);
   expect(Object.fromEntries(day.medications.map(({ rules }) => [rules.name, rules.requiredCount]))).toEqual({
     Hydroxyzine: 4, 'Muscle Relaxer': 4, Valium: 2, Naltrexone: 1,
   });
@@ -112,6 +114,42 @@ it('seeds the fictional patient and a schedulable draft for the clinic’s local
   await api.post('/api/debug/seed-patient').expect(204);
   await api.get(patientPath).expect(200).expect(({ body }) => expect(body.name).toBe('Edited John'));
   await api.get(dayPath).expect(200).expect(({ body }) => expect(body.version).toBe(day.version));
+});
+
+it('adds active catalog meetings to a previously seeded patient without overwriting edits or refreshing days', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(testTime));
+  const api = await open(true);
+  await api.put('/api/clinic-settings').send(settings).expect(200);
+  await api.post('/api/debug/seed-meetings').expect(204);
+  const { body: meetings } = await api.get('/api/meetings').expect(200);
+  const edited = meetings.find(({ name }: { name: string }) => name === 'Morning Group 1')!;
+  const archived = meetings.find(({ name }: { name: string }) => name === 'Morning Group 2')!;
+  await api.delete('/api/meetings/' + archived.id).expect(204);
+  await api.post('/api/debug/seed-patient').expect(204);
+  const { body: [patient] }: { body: Patient[] } = await api.get('/api/patients').expect(200);
+  const initialDefaults = (await api.get('/api/patients/' + patient!.id + '/meetings/' + localDate).expect(200)).body;
+  await api.put('/api/patients/' + patient!.id + '/meetings/' + localDate).send({
+    ...key(), expectedVersion: initialDefaults.version, meetingId: edited.id,
+    value: { name: edited.name, startTime: '09:15', durationMinutes: 45 },
+  }).expect(200);
+  await api.post('/api/meetings').send({ name: 'New active group', startTime: '12:00', durationMinutes: 30 }).expect(201);
+
+  await api.post('/api/debug/seed-patient').expect(204);
+  const patientPath = '/api/patients/' + patient!.id;
+  const defaults = (await api.get(patientPath + '/meetings/' + localDate).expect(200)).body.meetings;
+  expect(defaults.map(({ rules }: { rules: AssignedMeeting['rules'] }) => rules.name).sort()).toEqual([
+    'Afternoon Group 1', 'Afternoon Group 2', 'Morning Group 1', 'New active group',
+  ]);
+  expect(defaults.find(({ rules }: { rules: AssignedMeeting['rules'] }) => rules.name === 'Morning Group 1')!.rules)
+    .toMatchObject({ startTime: '09:15', durationMinutes: 45 });
+  const dayPath = patientPath + '/days/' + localDate;
+  const before = (await api.get(dayPath).expect(200)).body;
+  expect(before).toMatchObject({ needsRefresh: true });
+  const refreshed = await api.put(dayPath).send({ ...key(), expectedVersion: before.version, kind: 'refresh', baselineToken: before.refreshReview.token })
+    .expect(200);
+  expect(refreshed.body.meetings).toHaveLength(4);
+  expect(refreshed.body.meetings.map(({ rules }: { rules: AssignedMeeting['rules'] }) => rules.name)).not.toContain('Morning Group 2');
 });
 
 it('explains when a timezone change puts today before the seeded regimen', async () => {

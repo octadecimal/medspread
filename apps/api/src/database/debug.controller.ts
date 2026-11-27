@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { ConflictException, Controller, Delete, HttpCode, Inject, Post } from '@nestjs/common';
 import type { MedicationInput, MeetingInput } from '@medspread/contracts';
-import { DataSource, type EntityManager } from 'typeorm';
+import { DataSource, LessThanOrEqual, type EntityManager } from 'typeorm';
 import { MedicationEntity, MeetingEntity } from '../catalog/catalog.entities';
 import { MedicationsService } from '../catalog/medications.service';
 import { clinicSettings, ensurePatientDay } from '../days/days.service';
-import { PatientEntity } from '../patients/patient.entities';
-import { addRegimenRevision } from '../patients/patients.service';
+import { PatientEntity, PatientMeetingRevisionEntity } from '../patients/patient.entities';
+import { addMeetingRevision, addRegimenRevision } from '../patients/patients.service';
 import { localDateAt } from '../scheduling/schedule-time';
 import { onConnection } from './connection-queue';
 import { MutationReceiptEntity } from './versioned-write';
@@ -52,12 +52,7 @@ export class DebugController {
   @HttpCode(204)
   seedMeetingCatalog() {
     return onConnection(this.database, () => this.database.transaction(async (manager) => {
-      const meetings = await manager.find(MeetingEntity, { select: { name: true } });
-      const names = new Set(meetings.map(({ name }) => name.trim().toLowerCase()));
-      const missing = seedMeetings.filter(({ name }) => !names.has(name.toLowerCase()));
-      if (missing.length > 0) {
-        await manager.insert(MeetingEntity, missing.map((input) => ({ id: randomUUID(), ...input, archivedAt: null })));
-      }
+      await this.ensureMeetings(manager);
     }));
   }
 
@@ -93,6 +88,17 @@ export class DebugController {
         }
         await manager.insert(MutationReceiptEntity, { key: seedPatientKey, request: JSON.stringify([date]), response: JSON.stringify(patient.id) });
       }
+      const meetingCatalog = await this.ensureMeetings(manager);
+      const revisions = await manager.find(PatientMeetingRevisionEntity, {
+        select: { meetingId: true }, where: { patientId: patient.id, effectiveDate: LessThanOrEqual(date) },
+      });
+      const revised = new Set(revisions.map(({ meetingId }) => meetingId));
+      for (const meeting of meetingCatalog) {
+        if (meeting.archivedAt || revised.has(meeting.id)) continue;
+        await addMeetingRevision(manager, patient, date, meeting.id, {
+          meetingId: meeting.id, rules: { name: meeting.name, startTime: meeting.startTime, durationMinutes: meeting.durationMinutes },
+        });
+      }
       await ensurePatientDay(manager, patient, date, clinic);
     }));
   }
@@ -123,5 +129,14 @@ export class DebugController {
       entries.push({ id: entry.id, archivedAt: entry.archivedAt, input });
     }
     return entries;
+  }
+
+  private async ensureMeetings(manager: EntityManager) {
+    const rows = await manager.find(MeetingEntity);
+    const names = new Set(rows.map(({ name }) => name.trim().toLowerCase()));
+    const missing = seedMeetings.filter(({ name }) => !names.has(name.toLowerCase()))
+      .map((input) => ({ id: randomUUID(), ...input, archivedAt: null }));
+    if (missing.length) await manager.insert(MeetingEntity, missing);
+    return [...rows, ...missing];
   }
 }
