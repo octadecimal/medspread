@@ -12,21 +12,19 @@ function itemContent(item: MyDayItem, day: PatientDay) {
   const time = (instant: string) => plannedTime(instant, day.date, day.timezone);
   const medication = item.kind === 'medication' ? item : null;
   const status = medication?.status ?? 'pending';
-  const occurredAt = medication?.occurredAt;
-  const displayTime = occurredAt ?? item.scheduledAt;
+  const occurredAt = status === 'given' ? medication?.occurredAt : null;
   const details = medication ? [medication.strengthForm, medication.doseInstructions].filter(Boolean).join(' · ') : '';
   return {
-    name: item.name, status, details, given: Boolean(occurredAt),
-    time: displayTime ? time(displayTime) : 'Unscheduled',
-    scheduledFor: occurredAt && item.scheduledAt && occurredAt !== item.scheduledAt ? time(item.scheduledAt) : '',
+    name: item.name, status, details,
+    scheduledTime: item.scheduledAt ? time(item.scheduledAt) : 'Unscheduled',
+    givenTime: occurredAt ? time(occurredAt) : null,
     description: item.kind === 'meeting' ? `Meeting · ${item.durationMinutes} min` : ['Medication', details].filter(Boolean).join(' · '),
   };
 }
 
 function DayItem({ item, day, featured = false }: { item: MyDayItem; day: PatientDay; featured?: boolean }) {
-  const { name, status, details, given, time, scheduledFor, description } = itemContent(item, day);
-  const displayTime = (item.kind === 'medication' ? item.occurredAt : null) ?? item.scheduledAt;
-  const timeLabel = displayTime ? <time dateTime={displayTime}>{time}</time> : time;
+  const { name, status, details, scheduledTime, givenTime, description } = itemContent(item, day);
+  const timeLabel = item.scheduledAt ? <time dateTime={item.scheduledAt}>{scheduledTime}</time> : scheduledTime;
   if (featured) return <div className="grid gap-1 [overflow-wrap:anywhere]">
     <h3 className="text-[19px] leading-snug font-semibold">{name}</h3>
     <div className="flex flex-wrap items-baseline gap-x-2">
@@ -37,18 +35,15 @@ function DayItem({ item, day, featured = false }: { item: MyDayItem; day: Patien
   </div>;
 
   return <div className="grid gap-x-3 gap-y-1 sm:grid-cols-[minmax(0,8rem)_minmax(0,1fr)_auto] sm:items-start">
-    <p className="muted">
-      {given && 'Given at '}
-      {timeLabel}
-    </p>
+    <p className="muted">{timeLabel}</p>
     <div className="min-w-0 [overflow-wrap:anywhere]">
       <h3>{name}</h3>
       <p className="muted">{description}</p>
-      {scheduledFor && <p className="muted">
-        Scheduled for <time dateTime={item.scheduledAt ?? undefined}>{scheduledFor}</time>
-      </p>}
     </div>
-    <span className="status-tag justify-self-start" data-status={status}>{status === 'pending' ? 'Scheduled' : statusLabels[status]}</span>
+    <span className="status-tag justify-self-start" data-status={status}>
+      {givenTime && item.kind === 'medication' ? <>Given at <time dateTime={item.occurredAt ?? undefined}>{givenTime}</time></>
+        : status === 'pending' ? 'Scheduled' : statusLabels[status]}
+    </span>
   </div>;
 }
 

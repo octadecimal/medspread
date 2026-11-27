@@ -61,8 +61,7 @@ it('defaults to Admin and signs a patient into only their own day', async () => 
   const schedule = within(screen.getByRole('region', { name: 'Today’s schedule' }));
   expect(schedule.getByRole('listitem', { name: 'Morning medication' }).textContent).toContain('Scheduled');
   const given = within(schedule.getByRole('listitem', { name: 'Recorded medication' }));
-  expect(given.getByText('Given')).toBeTruthy();
-  expect(given.getByText('9:30 AM')).toBeTruthy();
+  expect(given.getByText('9:30 AM').closest('.status-tag')?.textContent).toBe('Given at 9:30 AM');
   expect(given.getByText('11:00 AM')).toBeTruthy();
   expect(screen.queryByRole('navigation', { name: 'Main navigation' })).toBeNull();
   expect(fetch.mock.calls.map(([path]) => path)).not.toContain('/api/clinic-settings');

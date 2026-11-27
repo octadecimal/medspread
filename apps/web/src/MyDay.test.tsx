@@ -18,7 +18,7 @@ it.each([
   const meeting = (id: string, name: string, time: string): MyDayItem => ({
     id, name, kind: 'meeting', durationMinutes: 15, scheduledAt: `2026-11-24T${time}:00Z`,
   });
-  const medication = (id: string, name: string, time: string, status: 'pending' | 'delayed' | 'given'): MyDayItem => ({
+  const medication = (id: string, name: string, time: string, status: 'pending' | 'delayed' | 'given'): Extract<MyDayItem, { kind: 'medication' }> => ({
     id, name, kind: 'medication', status, scheduledAt: `2026-11-24T${time}:00Z`,
     occurredAt: status === 'given' ? '2026-11-24T14:50:00Z' : null,
     strengthForm: '10 mg tablet', doseInstructions: 'Take with food',
@@ -32,6 +32,7 @@ it.each([
       ...upcoming,
       meeting('later-meeting', 'Later meeting', '15:20'),
       medication('later-dose', 'Later medication', '15:30', 'pending'),
+      { ...medication('unscheduled-dose', 'Unscheduled medication', '15:30', 'given'), scheduledAt: null, occurredAt: null },
     ],
   };
   vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(Response.json(day)));
@@ -56,6 +57,14 @@ it.each([
   const scheduleMeeting = schedule.getByText('Care team meeting');
   expect(scheduleMeeting.closest('.bg-indigo-50')).toBe(schedule.getByRole('listitem', { name: 'Care team meeting' }));
   expect(scheduleMeeting.closest('.meeting-block')).toBeNull();
+  const recorded = within(schedule.getByRole('listitem', { name: 'Recorded medication' }));
+  const scheduledTime = recorded.getByText('3:01 PM');
+  expect(scheduledTime.parentElement?.textContent).toBe('3:01 PM');
+  expect(scheduledTime.compareDocumentPosition(recorded.getByRole('heading'))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  expect(recorded.getByText('2:50 PM').closest('.status-tag')?.textContent).toBe('Given at 2:50 PM');
+  const unscheduled = within(schedule.getByRole('listitem', { name: 'Unscheduled medication' }));
+  expect(unscheduled.getByText('Unscheduled')).toBeTruthy();
+  expect(unscheduled.getByText('Given')).toBeTruthy();
 });
 
 it('updates elapsed slots and replaces the open clinic day at midnight', async () => {
