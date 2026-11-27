@@ -6,19 +6,29 @@ import { errorMessage, LoadError, useResource } from './resource';
 
 type NamedRecord = CatalogRecord & { name: string };
 
+export interface CatalogEditorProps<T extends NamedRecord> {
+  row: Immutable<T> | undefined;
+  rows: Immutable<T[]>;
+  errors: readonly FieldError[];
+  header: ReactNode;
+  busy: boolean;
+  cancel: () => void;
+  renderForm: (fields: ReactNode) => ReactNode;
+}
+
 interface CatalogProps<T extends NamedRecord, Input> {
   path: string;
   title: string;
   noun: string;
   standaloneEditor?: boolean;
   debugSeed?: readonly (Input & { name: string })[];
-  renderFields: (row: Immutable<T> | undefined, rows: Immutable<T[]>, errors: readonly FieldError[]) => ReactNode;
+  renderEditor: (props: CatalogEditorProps<T>) => ReactNode;
   readForm: (form: FormData) => Input;
   summarize: (row: Immutable<T>) => ReactNode;
 }
 
 export function Catalog<T extends NamedRecord, Input>({
-  path, title, noun, standaloneEditor = false, debugSeed, renderFields, readForm, summarize,
+  path, title, noun, standaloneEditor = false, debugSeed, renderEditor, readForm, summarize,
 }: CatalogProps<T, Input>) {
   const resource = useResource<T[]>(path, []);
   const ui = useHookstate({ editing: null as string | null, busy: false, failure: '', fieldErrors: [] as FieldError[] });
@@ -106,29 +116,35 @@ export function Catalog<T extends NamedRecord, Input>({
   }
 
   const plural = noun + 's';
+  const header = <>
+    <div className="page-heading">
+      <h1 ref={heading} tabIndex={standaloneEditor ? -1 : undefined}>{editorScreen ? editTitle : title}</h1>
+      {!editorScreen && <button className="primary" type="button" onClick={() => edit('new')} disabled={loading || !!loadError || editing !== null || busy}>
+        Add {noun}
+      </button>}
+    </div>
+    {loading && <p role="status">Loading {plural}…</p>}
+    {loadError && <LoadError message={loadError} retry={resource.retry} />}
+    {error && <p className="error" role="alert">{error}</p>}
+  </>;
+  const cancel = () => edit(null);
   return (
     <>
-      <div className="page-heading">
-        <h1 ref={heading} tabIndex={standaloneEditor ? -1 : undefined}>{editorScreen ? editTitle : title}</h1>
-        {!editorScreen && <button className="primary" type="button" onClick={() => edit('new')} disabled={loading || !!loadError || editing !== null || busy}>
-          Add {noun}
-        </button>}
-      </div>
-      {loading && <p role="status">Loading {plural}…</p>}
-      {loadError && <LoadError message={loadError} retry={resource.retry} />}
-      {error && <p className="error" role="alert">{error}</p>}
-      {editing !== null && (
-        <form key={editing} className="card editor" onSubmit={save}>
+      {!editorScreen && header}
+      {editing !== null && renderEditor({
+        row: current, rows, errors: ui.fieldErrors.get({ noproxy: true }), busy, cancel,
+        header: editorScreen ? header : null,
+        renderForm: (fields) => <form key={editing} className="card editor" onSubmit={save}>
           <fieldset disabled={busy}>
             <legend className={editorScreen ? 'sr-only' : undefined}>{editTitle}</legend>
-            {renderFields(current, rows, ui.fieldErrors.get({ noproxy: true }))}
+            {fields}
             <div className="actions">
               <button className="primary" type="submit">Save {noun}</button>
-              <button type="button" onClick={() => edit(null)}>Cancel</button>
+              <button type="button" onClick={cancel}>Cancel</button>
             </div>
           </fieldset>
-        </form>
-      )}
+        </form>,
+      })}
       {!editorScreen && !loading && !loadError && (
         <section className="card" aria-label={title}>
           {active.length === 0 && <p className="muted">{archived.length ? `No active ${plural}.` : `No ${plural} yet.`}</p>}

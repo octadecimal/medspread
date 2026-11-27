@@ -26,7 +26,7 @@ test('restores the patient, date, and tab across direct loads and browser histor
     await expect(page.getByRole('heading', { name })).toBeVisible();
     await expect(date).toHaveValue(day);
     await expect(page.getByRole('tab', { name: tab, selected: true })).toBeVisible();
-    await expect(breadcrumb.getByText(name, { exact: true })).toBeVisible();
+    await expect(breadcrumb.getByRole('link', { name, exact: true })).toBeVisible();
     await expect(breadcrumb.getByText(tab, { exact: true })).toHaveAttribute('aria-current', 'page');
   }
 
@@ -60,6 +60,10 @@ test('restores the patient, date, and tab across direct loads and browser histor
   await expect(newTab.getByRole('heading', { name: 'Routing First Example' })).toBeVisible();
   await expect(newTab.getByLabel('Patient day', { exact: true })).toHaveValue('2024-02-29');
   await expect(newTab.getByRole('tab', { name: 'Meetings', selected: true })).toBeVisible();
+  await newTab.getByRole('navigation', { name: 'Breadcrumb' })
+    .getByRole('link', { name: 'Routing First Example', exact: true }).press('Enter');
+  await expect(newTab).toHaveURL(first + '/schedule?date=2024-02-29');
+  await expect(newTab.getByRole('tab', { name: 'Schedule', selected: true })).toBeVisible();
   await newTab.close();
 
   await breadcrumb.getByRole('link', { name: 'Patients', exact: true }).click();

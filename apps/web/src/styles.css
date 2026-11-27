@@ -102,11 +102,12 @@
   .time-segments input::-webkit-inner-spin-button,
   .time-segments input::-webkit-outer-spin-button { appearance: none; margin: 0; }
   .time-segments select { appearance: none; width: auto; }
-  .patient-breadcrumb { margin-bottom: 12px; color: #475872; font-size: 12px; }
-  .patient-breadcrumb ol { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
-  .patient-breadcrumb li { display: flex; align-items: baseline; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
-  .patient-breadcrumb a { display: inline-flex; align-items: center; min-height: 24px; }
-  .patient-breadcrumb a:is(:hover, :focus-visible) { text-decoration: underline; }
+  .breadcrumb { margin-bottom: 12px; color: #475872; font-size: 12px; }
+  .breadcrumb ol { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+  .breadcrumb li { display: flex; align-items: baseline; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+  .breadcrumb :is(a, button) { display: inline-flex; align-items: center; min-height: 24px; text-align: left; }
+  .breadcrumb button { padding: 0; border: 0; border-radius: 0; background: transparent; font-weight: 400; }
+  .breadcrumb :is(a, button:enabled):is(:hover, :focus-visible) { text-decoration: underline; }
   .patient-heading { margin: 0; overflow-wrap: anywhere; }
   .patient-list { padding: 0; }
   .patient-list h2 { @apply px-3 py-2; }

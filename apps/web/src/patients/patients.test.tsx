@@ -36,6 +36,7 @@ function renderPatientRoute(path: string, configured = true) {
 }
 
 it('opens the exact dated tab for an archived patient before clinic setup', async () => {
+  const user = userEvent.setup();
   const fetch = renderPatientRoute('/patients/second/settings?date=2024-02-29', false);
   await screen.findByRole('heading', { name: 'Second Example' });
   expect(screen.getByText('Archived')).toBeTruthy();
@@ -46,6 +47,9 @@ it('opens the exact dated tab for an archived patient before clinic setup', asyn
   expect(date.value).toBe('2024-02-29');
   expect(screen.getByLabelText('Current URL').textContent).toBe('/patients/second/settings?date=2024-02-29');
   await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/patients/second/days/2024-02-29', expect.anything()));
+  await user.click(breadcrumb().getByRole('link', { name: 'Second Example' }));
+  expect(screen.getByRole('tab', { name: 'Schedule', selected: true })).toBeTruthy();
+  expect(screen.getByLabelText('Current URL').textContent).toBe('/patients/second/schedule?date=2024-02-29');
 });
 
 it.each([
