@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,7 +7,9 @@ import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/main';
+import { ClinicSettingsEntity } from '../src/settings/clinic-settings.entity';
 
+const defaultSettings = { timezone: 'America/Los_Angeles', medicationWindow: { start: '06:00', end: '22:00' } };
 const settings = {
   timezone: 'America/Los_Angeles',
   medicationWindow: { start: '08:00', end: '19:00' },
@@ -47,12 +50,32 @@ describe('catalog and clinic configuration', () => {
     await rm(folder, { recursive: true, force: true });
   });
 
-  it('boots with unconfigured settings and empty catalogs', async () => {
+  it('boots with empty catalogs and persists defaults for scheduling before clinic settings are saved', async () => {
     const api = await open();
     await api.get('/api/health').expect(200, { status: 'ok' });
-    await api.get('/api/clinic-settings').expect(200, 'null');
     await api.get('/api/medications').expect(200, []);
     await api.get('/api/meetings').expect(200, []);
+
+    const key = () => ({ idempotencyKey: randomUUID() });
+    const date = '2099-01-02';
+    const { body: patient } = await api.post('/api/patients')
+      .send({ ...key(), name: 'Fictional patient', medicationWindow: null }).expect(201);
+    const { body: added } = await api.post('/api/medications').send(medication).expect(201);
+    const path = '/api/patients/' + patient.id;
+    await api.put(path + '/regimen/' + date)
+      .send({ ...key(), expectedVersion: patient.version, medicationId: added.id }).expect(200);
+    const { body: day } = await api.post(path + '/days/' + date).send(key()).expect(201);
+    expect(day).toMatchObject(defaultSettings);
+    const { body: proposal } = await api.post('/api/days/' + day.id + '/schedule-preview')
+      .send({ ...key(), expectedVersion: day.version }).expect(201);
+    expect(proposal.result).toMatchObject({ status: 'optimal', assignments: [{ localTime: '08:00' }, { localTime: '19:00' }] });
+    expect(await app!.get(DataSource).manager.find(ClinicSettingsEntity)).toEqual([
+      { id: 1, timezone: 'America/Los_Angeles', windowStart: '06:00', windowEnd: '22:00' },
+    ]);
+
+    await app!.close();
+    app = undefined;
+    await (await open()).get('/api/clinic-settings').expect(200, defaultSettings);
   });
 
   it('creates, reads and updates catalog records and clinic settings across reopening', async () => {
@@ -215,7 +238,7 @@ describe('catalog and clinic configuration', () => {
     }).expect(400);
     expect(invalidMeeting.body.errors.map((error: { field: string }) => error.field))
       .toEqual(expect.arrayContaining(['name', 'startTime', 'durationMinutes', 'unknown']));
-    await api.get('/api/clinic-settings').expect(200, 'null');
+    await api.get('/api/clinic-settings').expect(200, defaultSettings);
     await api.get('/api/meetings').expect(200, []);
     await api.get('/api/meetings/0ca6f353-bd2b-4763-a1aa-bb632f00ebd7').expect(404);
   });

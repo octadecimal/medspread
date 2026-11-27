@@ -38,7 +38,7 @@ export function ClinicSettings({ showDebug = false }: { showDebug?: boolean }) {
   async function runDebug(path: string, method: 'POST' | 'DELETE', message: string) {
     if (debug.busy.get() || status.saving.get()) return;
     if (method === 'DELETE' && !window.confirm(
-      'Permanently delete all data in the development database? This includes clinic settings, medications, meetings, patients, schedules, and dose and administration history.',
+      'Permanently delete all data in the development database? This includes medications, meetings, patients, schedules, and dose and administration history. Clinic settings will return to their defaults.',
     )) return;
     debug.merge({ busy: true, message: '', failure: '' });
     try {
@@ -60,25 +60,24 @@ export function ClinicSettings({ showDebug = false }: { showDebug?: boolean }) {
   return (
     <>
       <h1>Clinic settings</h1>
-      {resource.loading.get() ? <p role="status">Loading clinic settings…</p> : loadError ? (
+      {loadError ? (
         <LoadError message={loadError} retry={resource.retry} />
-      ) : (
+      ) : !settings || resource.loading.get() ? <p role="status">Loading clinic settings…</p> : (
         <form key={debug.resets.get()} className="card editor" onSubmit={save} onChange={() => status.saved.set(false)}>
           <fieldset disabled={status.saving.get() || debug.busy.get()}>
-            {!settings && <p className="muted">Set the clinic timezone and medication window to configure the clinic.</p>}
             <div className="fields">
               <div className="wide">
                 <label className="max-w-[28rem]">
                   IANA timezone
-                  <input name="timezone" list="timezones" defaultValue={settings?.timezone ?? 'America/Los_Angeles'} required aria-describedby="timezone-help" />
+                  <input name="timezone" list="timezones" defaultValue={settings.timezone} required aria-describedby="timezone-help" />
                   <datalist id="timezones">
                     {[...timezones].map(timezone => <option key={timezone} value={timezone} />)}
                   </datalist>
                 </label>
                 <p className="muted" id="timezone-help">Type a timezone or choose a suggestion, such as America/Los_Angeles or UTC.</p>
               </div>
-              <TimeField label="Medication window start" name="windowStart" defaultValue={settings?.medicationWindow.start ?? '06:00'} required />
-              <TimeField label="Medication window end" name="windowEnd" defaultValue={settings?.medicationWindow.end ?? '22:00'} required />
+              <TimeField label="Medication window start" name="windowStart" defaultValue={settings.medicationWindow.start} required />
+              <TimeField label="Medication window end" name="windowEnd" defaultValue={settings.medicationWindow.end} required />
             </div>
             {saveError && <p className="error" role="alert">{saveError}</p>}
             <div className="actions">

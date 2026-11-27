@@ -211,9 +211,16 @@ it('validates overrides and rejects new archived assignments while preserving pa
   expect((await api.get(path).expect(200)).body).toMatchObject({ name: 'Revised patient', archivedAt: expect.any(String) });
 });
 
-it('requires explicit clinic configuration before a day can be created', async () => {
+it('initializes defaults when reopening a database without a clinic settings row', async () => {
   const patient = (await api.post('/api/patients').send({ ...key(), name: 'Example patient', medicationWindow: null }).expect(201)).body;
-  await api.post('/api/patients/' + patient.id + '/days/' + first).send(key()).expect(409);
+  await app.get(DataSource).query('DELETE FROM clinic_settings');
+  await app.close();
+  app = await createApp(join(folder, 'days.sqlite'));
+  await app.init();
+  api = request(app.getHttpServer());
+  expect(await createDay('/api/patients/' + patient.id + '/days/' + first)).toMatchObject({
+    timezone: 'America/Los_Angeles', medicationWindow: { start: '06:00', end: '22:00' }, windowSource: 'clinic',
+  });
 });
 
 it('isolates a concurrent write and read from a rolled-back SQLite transaction', async () => {

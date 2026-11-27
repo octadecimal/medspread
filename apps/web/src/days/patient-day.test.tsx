@@ -115,8 +115,7 @@ it('allows one-click generation of the full day after creating a previously miss
   expect(request.mock.calls.filter(([path]) => path === '/api/days/day/schedule-apply')).toHaveLength(1);
 });
 
-it('guides missing patient days to clinic setup without allowing creation before setup', async () => {
-  const user = userEvent.setup();
+it('enables creation of a missing patient day when clinic settings load', async () => {
   let finishClinic!: (response: Response) => void;
   const clinicSettings = new Promise<Response>((resolve) => { finishClinic = resolve; });
   vi.stubGlobal('fetch', vi.fn(async (input) => {
@@ -132,9 +131,8 @@ it('guides missing patient days to clinic setup without allowing creation before
   await screen.findByText('No plan exists for this date.');
   expect((await screen.findByRole('status')).textContent).toContain('Loading clinic settings…');
   expect(screen.queryByRole('button', { name: 'Create patient day' })).toBeNull();
-  finishClinic(Response.json(null));
-  await user.click(await screen.findByRole('link', { name: 'Configure clinic settings' }));
-  expect(await screen.findByRole('heading', { name: 'Clinic settings' })).toBeTruthy();
+  finishClinic(Response.json({ timezone: 'America/Los_Angeles', medicationWindow: { start: '06:00', end: '22:00' } }));
+  expect((await screen.findByRole<HTMLButtonElement>('button', { name: 'Create patient day' })).disabled).toBe(false);
 });
 
 it('explains why an archived patient cannot create a missing day', async () => {

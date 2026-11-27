@@ -278,12 +278,12 @@ it('sends manually entered medication rules and keeps the form open for field er
   });
 });
 
-it('defaults the clinic timezone and medication window and rerenders after an explicit save', async () => {
+it('shows the saved clinic timezone and medication window and lets the user edit them', async () => {
   const user = userEvent.setup();
   const saved = { timezone: 'Europe/Paris', medicationWindow: { start: '07:15', end: '18:30' } };
   vi.spyOn(Intl, 'supportedValuesOf').mockReturnValue(['America/Los_Angeles', 'UTC', 'Europe/Paris']);
   const requests = vi.fn<typeof fetch>()
-    .mockResolvedValueOnce(Response.json(null))
+    .mockResolvedValueOnce(Response.json({ timezone: 'America/Los_Angeles', medicationWindow: { start: '06:00', end: '22:00' } }))
     .mockResolvedValueOnce(Response.json(saved));
   stubCatalogFetch(requests);
 
@@ -308,7 +308,6 @@ it('defaults the clinic timezone and medication window and rerenders after an ex
   await user.click(screen.getByRole('button', { name: 'Save clinic settings' }));
 
   await screen.findByText('Settings saved.');
-  expect(screen.queryByText('Set the clinic timezone and medication window to configure the clinic.')).toBeNull();
   expect((screen.getByLabelText('IANA timezone') as HTMLInputElement).value).toBe(saved.timezone);
   expect(JSON.parse(requests.mock.calls[1]![1]!.body as string)).toEqual(saved);
 });
