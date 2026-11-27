@@ -46,7 +46,7 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
   const dose = (ordinal: number) => checklist.getByRole('listitem', { name: 'Training medication · Dose ' + ordinal });
   const dialog = page.getByRole('dialog');
   const patientRow = page.getByRole('link', { name: 'Taylor Example', exact: true });
-  const back = page.getByRole('link', { name: 'Back to patients', exact: true });
+  const back = page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Patients', exact: true });
   const openPatient = async () => {
     await patientRow.click();
     await expect(page.getByLabel('Patient day', { exact: true })).toHaveValue(activeDay);

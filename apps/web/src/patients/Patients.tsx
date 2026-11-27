@@ -255,7 +255,13 @@ export function Patients() {
 
   if (routeError) return <RouteError message={routeError} />;
   if (patientId) return <>
-    <Link className="nav-link mb-3" to="/patients">Back to patients</Link>
+    {selected && active ? <nav className="patient-breadcrumb" aria-label="Breadcrumb">
+      <ol role="list">
+        <li><Link to="/patients">Patients</Link></li>
+        <li><span aria-hidden="true">›</span><span>{selected.name}</span></li>
+        <li><span aria-hidden="true">›</span><span aria-current="page">{active}</span></li>
+      </ol>
+    </nav> : <Link className="nav-link mb-3" to="/patients">Back to patients</Link>}
     {patientError}
     {selected && active ? <>
       {clinicNotice}
