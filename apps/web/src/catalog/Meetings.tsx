@@ -8,6 +8,7 @@ export function Meetings() {
       path="/meetings"
       title="Meetings"
       noun="meeting"
+      compare={(left, right) => left.startTime.localeCompare(right.startTime) || left.name.localeCompare(right.name)}
       summarize={(row) => formatTime(row.startTime) + ' · ' + row.durationMinutes + ' min'}
       readForm={(form) => ({
         name: String(form.get('name')),
