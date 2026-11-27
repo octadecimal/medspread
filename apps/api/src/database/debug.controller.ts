@@ -12,6 +12,7 @@ import { addMeetingRevision, addRegimenRevision } from '../patients/patients.ser
 import { localDateAt } from '../scheduling/schedule-time';
 import { seedClinicSettings } from '../settings/clinic-settings.entity';
 import { onConnection } from './connection-queue';
+import { seedDevelopmentStaff } from './seed-development-staff';
 import { MutationReceiptEntity } from './versioned-write';
 
 const valiumWindows = [
@@ -57,6 +58,12 @@ export class DebugController {
     return onConnection(this.database, () => this.database.transaction(async (manager) => {
       await this.ensureMeetings(manager);
     }));
+  }
+
+  @Post('seed-staff')
+  @HttpCode(204)
+  seedStaff() {
+    return onConnection(this.database, () => this.database.transaction(seedDevelopmentStaff));
   }
 
   @Post('seed-patient')
@@ -124,6 +131,7 @@ export class DebugController {
       await manager.query('PRAGMA defer_foreign_keys = ON');
       for (const { target } of this.database.entityMetadatas) await manager.deleteAll(target);
       await seedClinicSettings(manager);
+      await seedDevelopmentStaff(manager);
       for (const { sql } of guards) await manager.query(sql);
     })).then(() => { myDayChanges(this.database).next({ revoked: true }); });
   }

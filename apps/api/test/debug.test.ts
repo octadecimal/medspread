@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import type { AssignedMeeting, DayPlan, Medication, Patient, ScheduleProposal } from '@medspread/contracts';
+import type { AssignedMeeting, DayPlan, Medication, Patient, ScheduleProposal, StaffMember } from '@medspread/contracts';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createApp } from '../src/main';
 import { staffSession } from './staff-session';
+import { MutationReceiptEntity } from '../src/database/versioned-write';
+import { StaffMemberEntity } from '../src/requests/request.entities';
 import { ClinicSettingsEntity } from '../src/settings/clinic-settings.entity';
 
 const settings = { timezone: 'America/Los_Angeles', medicationWindow: { start: '08:00', end: '19:00' } };
@@ -33,7 +35,49 @@ it.each([[false, 'development'], [true, 'test']] as const)('keeps debug endpoint
   await api.post('/api/debug/seed-medications').expect(404);
   await api.post('/api/debug/seed-meetings').expect(404);
   await api.post('/api/debug/seed-patient').expect(404);
+  await api.post('/api/debug/seed-staff').expect(404);
   await api.delete('/api/debug/database').expect(404);
+});
+
+it('keeps the five startup staff and existing accounts through repeated debug seeding', async () => {
+  const api = await open(true);
+  const server = app!.getHttpServer();
+  const { body: patient }: { body: Patient } = await api.post('/api/patients')
+    .send({ name: 'Test Doctor', medicationWindow: null, ...key() }).expect(201);
+  const { body: staff }: { body: StaffMember } = await api.post('/api/staff')
+    .send({ name: 'Test Nurse', jobTitle: 'Care coordinator', ...key() }).expect(201);
+  expect(patient.username).toBe('test.doctor2');
+  expect(staff.username).toBe('test.nurse2');
+  const path = '/api/debug/seed-staff';
+  await request(server).post(path).expect(401);
+  const patientSession = request.agent(server);
+  await patientSession.post('/api/auth/login').send({ username: patient.username, password: 'test' }).expect(200);
+  await patientSession.post(path).expect(403);
+  const otherStaffSession = request.agent(server);
+  await otherStaffSession.post('/api/auth/login').send({ username: staff.username, password: 'test' }).expect(200);
+
+  const { body: records }: { body: StaffMember[] } = await api.get('/api/staff').expect(200);
+  expect(records).toContainEqual(staff);
+  const seeded = records.filter(({ id }) => id !== staff.id);
+  expect(seeded.map(({ name, jobTitle, username }) => [name, jobTitle, username])).toEqual([
+    ['Test Doctor', 'Doctor', 'test.doctor'],
+    ['Test Kitchen', 'Kitchen', 'test.kitchen'],
+    ['Test Nurse', 'Nurse', 'test.nurse'],
+    ['Test Tech', 'Tech', 'test.tech'],
+    ['Test Therapist', 'Therapist', 'test.therapist'],
+  ]);
+  await Promise.all([api.post(path).expect(204), otherStaffSession.post(path).expect(204)]);
+  await api.get('/api/staff').expect(200, records);
+  await api.get('/api/patients').expect(200, [patient]);
+
+  const { body: accounts } = await api.get('/api/auth/accounts').expect(200);
+  for (const { username, name, jobTitle } of seeded) {
+    const identity = { username, name, jobTitle, role: 'staff' };
+    expect(accounts).toContainEqual(identity);
+    const account = request.agent(server);
+    await account.post('/api/auth/login').send({ username, password: 'test' }).expect(200, identity);
+    await account.get('/api/staff/requests').expect(200, []);
+  }
 });
 
 it('seeds missing medications while preserving edited and archived entries across repeats', async () => {
@@ -170,7 +214,7 @@ it('explains when a legacy timezone change puts today before the seeded regimen'
   });
 });
 
-it('resets all application data and keeps the database usable', async () => {
+it('resets application data and sessions and restores access through seeded staff', async () => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date(testTime));
   const api = await open(true);
@@ -189,6 +233,8 @@ it('resets all application data and keeps the database usable', async () => {
   const db = app!.get(DataSource);
   const guardQuery = "SELECT name, sql FROM sqlite_master WHERE type = 'trigger' ORDER BY name";
   const guards = await db.query(guardQuery);
+  const { body: previousStaff }: { body: StaffMember[] } = await api.get('/api/staff').expect(200);
+  await api.post('/api/staff').send({ name: 'Temporary account', jobTitle: 'Nurse', ...key() }).expect(201);
   expect(guards).toHaveLength(5);
 
   await db.query(`CREATE TRIGGER fail_reset BEFORE DELETE ON administration_event
@@ -201,16 +247,22 @@ it('resets all application data and keeps the database usable', async () => {
   expect(await db.query(guardQuery)).toEqual(guards);
 
   await api.delete('/api/debug/database').expect(204);
+  expect((await api.get('/api/auth/session').expect(200)).body).toBeNull();
+  await api.get('/api/clinic-settings').expect(401);
   for (const { tableName, target } of db.entityMetadatas) {
     expect(await db.query(`SELECT COUNT(*) AS count FROM "${tableName}"`), tableName)
-      .toEqual([{ count: target === ClinicSettingsEntity ? 1 : 0 }]);
+      .toEqual([{ count: target === StaffMemberEntity ? 5 : target === ClinicSettingsEntity || target === MutationReceiptEntity ? 1 : 0 }]);
   }
-  await api.get('/api/clinic-settings').expect(200, {
+  const signedBackIn = await staffSession(app!);
+  const { body: currentStaff }: { body: StaffMember[] } = await signedBackIn.get('/api/staff').expect(200);
+  expect(currentStaff.map(({ username }) => username)).toEqual(previousStaff.map(({ username }) => username));
+  expect(currentStaff.map(({ id }) => id)).not.toEqual(previousStaff.map(({ id }) => id));
+  await signedBackIn.get('/api/clinic-settings').expect(200, {
     timezone: 'America/Los_Angeles', medicationWindow: { start: '06:00', end: '22:00' },
   });
-  await api.post('/api/debug/seed-patient').expect(204);
-  await api.get('/api/patients').expect(200).expect(({ body }) => expect(body).toHaveLength(1));
-  await api.get('/api/patients/' + patient!.id).expect(404);
+  await signedBackIn.post('/api/debug/seed-patient').expect(204);
+  await signedBackIn.get('/api/patients').expect(200).expect(({ body }) => expect(body).toHaveLength(1));
+  await signedBackIn.get('/api/patients/' + patient!.id).expect(404);
   expect(await db.query(guardQuery)).toEqual(guards);
   expect(await db.query('PRAGMA foreign_key_check')).toEqual([]);
 });

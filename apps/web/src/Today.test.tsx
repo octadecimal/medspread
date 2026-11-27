@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { App } from './App';
-import { stubSignedInFetch } from './admin-test-fetch';
+import { stubSignedInFetch } from './staff-test-fetch';
 
 const clinic: ClinicSettings = { timezone: 'America/Los_Angeles', medicationWindow: { start: '08:00', end: '19:00' } };
 const today = '2026-11-24';
@@ -35,6 +35,7 @@ function setup(patients: Patient[], readDay: (id: string, date: string) => Respo
   const requests = vi.fn<typeof fetch>(async (input) => {
     const path = String(input);
     if (path === '/api/runtime-config') return Response.json({ allowFutureAdministrations: false });
+    if (path === '/api/staff/requests') return Response.json([]);
     if (path === '/api/clinic-settings') return settings ? Response.json(settings) : new Response(null, { status: 503 });
     if (path === '/api/patients') return Response.json(patients);
     const [, id, date] = /^\/api\/patients\/([^/]+)\/days\/(.+)$/.exec(path) ?? [];
@@ -66,7 +67,7 @@ it('lands on Today and returns there with the keyboard using the brand link', as
   await screen.findByRole('heading', { name: 'Today', level: 1 });
   await screen.findByText('No active patients.');
   const nav = within(screen.getByRole('navigation', { name: 'Main navigation' }));
-  expect(nav.getAllByRole('link').map((link) => link.textContent)).toEqual(['Patients', 'Medications', 'Meetings', 'Settings']);
+  expect(nav.getAllByRole('link').map((link) => link.textContent)).toEqual(['Today', 'My requests', 'Patients', 'Medications', 'Meetings', 'Settings']);
   await user.click(nav.getByRole('link', { name: 'Patients' }));
   expect(screen.getByRole('heading', { name: 'Patients', level: 1 })).toBeTruthy();
   const brand = screen.getByRole('link', { name: 'medspread' });
@@ -223,6 +224,7 @@ it.each(['/api/patients', '/api/clinic-settings', '/api/patients/alpha/days/' + 
         });
       }
       if (path === '/api/patients') return Response.json([patient('Alpha')]);
+      if (path === '/api/staff/requests') return Response.json([]);
       if (path === '/api/clinic-settings') return Response.json(clinic);
       if (path === patientDayPath) return Response.json(day('alpha'));
       return new Response(null, { status: 404 });

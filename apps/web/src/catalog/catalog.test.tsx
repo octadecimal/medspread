@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { App } from '../App';
-import { stubSignedInFetch } from '../admin-test-fetch';
+import { stubSignedInFetch } from '../staff-test-fetch';
 
 function enterTime(label: string, hour: string, minute: string, period: 'AM' | 'PM') {
   fireEvent.change(screen.getByLabelText(label + ' hour'), { target: { value: hour } });

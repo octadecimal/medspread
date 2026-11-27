@@ -33,12 +33,12 @@ export function StaffRequests({ dashboard = false }: { dashboard?: boolean }) {
       <button type="button" className="ml-auto" disabled={inbox.loading.get() || !!update.busy.get()} onClick={() => {
         update.set({ busy: '', failure: '', confirmation: '' });
         inbox.retry();
-      }}>Refresh</button>
+      }}>Refresh requests</button>
     </div>
     {update.failure.get() && <p className="error" role="alert">{update.failure.get()}</p>}
     {update.confirmation.get() && <p role="status">{update.confirmation.get()}</p>}
     {inbox.loading.get() ? <p role="status">Loading requests…</p>
-      : inbox.failure.get() ? <p className="error" role="alert">{inbox.failure.get()} Use Refresh to retry.</p>
+      : inbox.failure.get() ? <p className="error" role="alert">{inbox.failure.get()} Use Refresh requests to retry.</p>
         : <>
           {dashboard && <p className="mb-2">{waiting} {waiting === 1 ? 'request' : 'requests'} waiting for review.</p>}
           {visible.length ? <RequestList requests={visible} action={(request) =>

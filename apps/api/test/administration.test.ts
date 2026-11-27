@@ -555,10 +555,16 @@ it('preserves a correction chain and discrepancies when upgrading the populated 
   await open();
 
   await api.get(dosePath).expect(200, before);
-  const connection = app.get(DataSource);
-  await rollBackTo(connection, AdministrationLedger1795564800003.name);
-  await connection.runMigrations();
+  const migrationConnection = app.get(DataSource);
+  await rollBackTo(migrationConnection, AdministrationLedger1795564800003.name);
+  await migrationConnection.runMigrations();
+  await api.get(dosePath).expect(401);
+  expect(await migrationConnection.query('PRAGMA foreign_keys')).toEqual([{ foreign_keys: 1 }]);
+  await app.close();
+  await open();
+
   await api.get(dosePath).expect(200, before);
+  const connection = app.get(DataSource);
   expect(await connection.query('PRAGMA foreign_keys')).toEqual([{ foreign_keys: 1 }]);
   expect(await connection.query('PRAGMA foreign_key_check')).toEqual([]);
   expect(await connection.query('SELECT id, sequence FROM administration_event WHERE obligation_id = ? ORDER BY sequence', [first!.id]))
@@ -579,7 +585,10 @@ it('preserves a correction chain and discrepancies when upgrading the populated 
   await rollBackTo(connection, OptionalAdministrationDetails1795564800004.name);
   await expect(connection.undoLastMigration()).rejects.toThrow('CHECK constraint failed');
   await connection.runMigrations();
-  await api.get(dosePath).expect(200, { ...before, ownerDay: { ...before.ownerDay, version: before.ownerDay.version + 1 } });
   expect(await connection.query('PRAGMA foreign_key_check')).toEqual([]);
   expect(await connection.query('PRAGMA foreign_keys')).toEqual([{ foreign_keys: 1 }]);
+  await app.close();
+  await open();
+
+  await api.get(dosePath).expect(200, { ...before, ownerDay: { ...before.ownerDay, version: before.ownerDay.version + 1 } });
 });

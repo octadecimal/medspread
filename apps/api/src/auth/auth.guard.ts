@@ -45,7 +45,7 @@ export class AuthGuard implements CanActivate {
     }
     const identity = await this.auth.identify(request);
     if (!identity) throw new UnauthorizedException();
-    if (identity.account.role !== (access ?? 'admin')) throw new ForbiddenException();
+    if (identity.account.role !== (access ?? 'staff')) throw new ForbiddenException();
     if (request.method !== 'GET' && request.method !== 'HEAD') requireLocalOrigin(request);
     request.identity = identity;
     http.getResponse<ServerResponse>().setHeader('Cache-Control', 'no-store');

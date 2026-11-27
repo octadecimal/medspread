@@ -2,19 +2,19 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 
 test('patient sends a request on mobile and the named staff member completes it', async ({ page }) => {
-  const signIn = async (username?: string) => {
-    if (username) await page.getByRole('combobox', { name: 'Account' }).selectOption(username);
+  const signIn = async (username: string) => {
+    await page.getByRole('combobox', { name: 'Account' }).selectOption(username);
     await page.getByRole('button', { name: 'Sign in' }).click();
   };
   const signOut = () => page.getByRole('button', { name: 'Sign out' }).click();
   await page.goto('/');
-  await signIn();
+  await signIn('test.doctor');
   await page.getByRole('link', { name: 'Settings', exact: true }).click();
   const directory = page.getByRole('link', { name: 'Staff directory' });
   await expect(directory).toBeVisible();
   await directory.click();
   await page.getByLabel('Name', { exact: true }).fill('Avery Brooks');
-  await page.getByLabel('Job title').fill('Care coordinator');
+  await page.getByRole('combobox', { name: 'Job title' }).selectOption('Nurse');
   await page.getByRole('button', { name: 'Add staff member' }).click();
   await expect(page.getByText('Avery Brooks', { exact: true })).toBeVisible();
   const response = await page.request.post('/api/patients', { data: {
@@ -45,7 +45,7 @@ test('patient sends a request on mobile and the named staff member completes it'
   await expect(page.getByText('No requests yet.')).toBeVisible();
   await page.getByRole('button', { name: 'Make a request' }).click();
   await expect(page.getByRole('heading', { name: 'Choose a staff member' })).toBeFocused();
-  await page.getByRole('button', { name: 'Avery Brooks Care coordinator' }).click();
+  await page.getByRole('button', { name: 'Avery Brooks Nurse' }).click();
   await expect(page.getByRole('heading', { name: 'Write your message' })).toBeFocused();
   await page.getByRole('textbox', { name: 'Message' }).fill('Could we talk after lunch?');
 
@@ -103,14 +103,14 @@ test('patient sends a request on mobile and the named staff member completes it'
   await signOut();
 
   await signIn('avery.brooks');
-  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible();
   for (const id of newerIds) {
     for (const status of ['in-progress', 'completed']) {
       const update = await page.request.put('/api/staff/requests/' + id, { data: { status } });
       expect(update.ok()).toBe(true);
     }
   }
-  await page.getByRole('button', { name: 'Refresh' }).click();
+  await page.getByRole('button', { name: 'Refresh requests' }).click();
   await expect(page.getByText('1 request waiting for review.')).toBeVisible();
   await expect(page.getByText('Could we talk after lunch?')).toBeVisible();
   await expect(page.getByText('Third newer request')).toHaveCount(0);
@@ -122,13 +122,13 @@ test('patient sends a request on mobile and the named staff member completes it'
   await expect(original.getByText('Request Example', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Mark in progress' }).click();
   await expect(original.getByText('In progress', { exact: true })).toBeVisible();
-  await page.getByRole('link', { name: 'Dashboard' }).click();
+  await page.getByRole('link', { name: 'Today', exact: true }).click();
   await expect(page.getByText('0 requests waiting for review.')).toBeVisible();
   await expect(page.getByText('Could we talk after lunch?')).toBeVisible();
   await page.getByRole('link', { name: 'My requests' }).click();
   await page.getByRole('button', { name: 'Mark completed' }).click();
   await expect(original.getByText('Completed', { exact: true })).toBeVisible();
-  await page.getByRole('link', { name: 'Dashboard' }).click();
+  await page.getByRole('link', { name: 'Today', exact: true }).click();
   await expect(page.getByText('0 requests waiting for review.')).toBeVisible();
   await expect(page.getByText('No open requests.')).toBeVisible();
   await expect(page.getByRole('link', { name: 'View all requests' })).toBeVisible();

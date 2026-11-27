@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
 import { App } from './App';
-import { stubSignedInFetch } from './admin-test-fetch';
+import { stubSignedInFetch } from './staff-test-fetch';
 import { Capacitor } from '@capacitor/core';
 import { PushNotifications, type ActionPerformed, type Token } from '@capacitor/push-notifications';
 

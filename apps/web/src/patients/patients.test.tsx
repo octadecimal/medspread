@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
 import { App } from '../App';
-import { stubSignedInFetch } from '../admin-test-fetch';
+import { stubSignedInFetch } from '../staff-test-fetch';
 
 afterEach(() => {
   cleanup();

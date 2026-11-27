@@ -40,7 +40,7 @@ test('updates a separate patient browser after staff commits and after a dropped
       const response = await client.request.post('/api/auth/login', { data: { username, password: 'test' } });
       expect(response.status()).toBe(200);
     };
-    await signIn(staff, 'admin');
+    await signIn(staff, 'test.doctor');
     const post = async (path: string, data: object, status = 201) => {
       const response = await staff.request.post('/api' + path, { data });
       expect(response.status()).toBe(status);

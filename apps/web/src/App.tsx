@@ -58,18 +58,21 @@ export function App() {
   </>;
 
   if (!account) return <SignIn onSignedIn={(signedIn) => {
-    if (signedIn.role !== 'admin') navigate('/', { replace: true });
+    if (signedIn.role === 'patient') navigate('/', { replace: true });
     session.data.set(signedIn);
     notifySessionChange();
   }} />;
+  const clearSession = () => {
+    session.data.set(null);
+    notifySessionChange();
+  };
   const signOut = async () => {
     setSigningOut(true);
     setSignOutError('');
     try {
       await apiRequest('/auth/logout', { method: 'POST' });
       await clearDeliveredNotifications().catch(() => {});
-      session.data.set(null);
-      notifySessionChange();
+      clearSession();
     } catch (error) {
       setSignOutError(errorMessage(error));
     } finally {
@@ -81,9 +84,8 @@ export function App() {
     <button className="shrink-0" type="button" disabled={signingOut} onClick={() => void signOut()}>Sign out</button>
   </div>;
   const error = signOutError && <p className="error" role="alert">{signOutError}</p>;
-  if (account.role === 'admin') return <AdminApp accountControls={accountControls} error={error} />;
-  if (account.role === 'staff') return <StaffApp key={account.username} accountControls={accountControls} error={error} />;
-  return <PatientApp key={account.username} username={account.username} accountControls={accountControls} error={error} />;
+  if (account.role === 'patient') return <PatientApp key={account.username} username={account.username} accountControls={accountControls} error={error} />;
+  return <StaffApp key={account.username} accountControls={accountControls} error={error} onDatabaseReset={clearSession} />;
 }
 
 type AppShellProps = { accountControls: ReactNode; error: ReactNode };
@@ -149,28 +151,7 @@ function PatientApp({ accountControls, error, username }: AppShellProps & { user
   </>;
 }
 
-function StaffApp({ accountControls, error }: AppShellProps) {
-  return <>
-    <header className="masthead"><div className="shell">
-      <Link className="brand" to="/">medspread</Link>
-      <nav className="tabs order-3 w-full sm:order-none sm:w-auto" aria-label="Main navigation">
-        <NavLink end className="nav-link" to="/">Dashboard</NavLink>
-        <NavLink className="nav-link" to="/staff/requests">My requests</NavLink>
-      </nav>
-      {accountControls}
-    </div></header>
-    <main className="shell content">
-      {error}
-      <Routes>
-        <Route path="/" element={<><h1>Dashboard</h1><StaffRequests dashboard /></>} />
-        <Route path="/staff/requests" element={<><h1>My requests</h1><StaffRequests /></>} />
-        <Route path="*" element={<Navigate replace to="/" />} />
-      </Routes>
-    </main>
-  </>;
-}
-
-function AdminApp({ accountControls, error }: AppShellProps) {
+function StaffApp({ accountControls, error, onDatabaseReset }: AppShellProps & { onDatabaseReset: () => void }) {
   const config = useResource<RuntimeConfig | null>('/runtime-config', null);
   const developmentMode = config.data.get()?.allowFutureAdministrations === true;
   return (
@@ -179,6 +160,8 @@ function AdminApp({ accountControls, error }: AppShellProps) {
         <div className="shell">
           <Link className="brand" to="/">medspread</Link>
           <nav className="tabs order-3 w-full sm:order-none sm:w-auto" aria-label="Main navigation">
+            <NavLink end className="nav-link" to="/">Today</NavLink>
+            <NavLink className="nav-link" to="/staff/requests">My requests</NavLink>
             {pages.map((label) => (
               <NavLink key={label} className="nav-link" to={'/' + label.toLowerCase()}>{label}</NavLink>
             ))}
@@ -193,11 +176,14 @@ function AdminApp({ accountControls, error }: AppShellProps) {
       <main className="shell content">
         {error}
         <Routes>
-          <Route path="/" element={<Today />} />
+          <Route path="/" element={<><Today /><StaffRequests dashboard /></>} />
+          <Route path="/staff/requests" element={<><h1>My requests</h1><StaffRequests /></>} />
+          <Route path="/requests" element={<Navigate replace to="/" />} />
           <Route path="/patients/:patientId?/:tab?" element={<Patients />} />
           <Route path="/medications" element={<Medications />} />
           <Route path="/meetings" element={<Meetings />} />
-          <Route path="/settings" element={<ClinicSettings showDebug={import.meta.env.DEV && config.data.get()?.debugTools === true} />} />
+          <Route path="/settings" element={<ClinicSettings
+            showDebug={import.meta.env.DEV && config.data.get()?.debugTools === true} onDatabaseReset={onDatabaseReset} />} />
           <Route path="/settings/staff" element={<StaffDirectory />} />
           <Route path="*" element={<RouteError message="Page not found." />} />
         </Routes>

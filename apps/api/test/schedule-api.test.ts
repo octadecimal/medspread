@@ -6,6 +6,7 @@ import { DataSource } from 'typeorm';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { OptionalAdministrationDetails1795564800004 } from '../src/database/migrations/OptionalAdministrationDetails';
 import { ZeroRequiredMedicationCount1795564800005 } from '../src/database/migrations/ZeroRequiredMedicationCount';
+import { seedDevelopmentStaff } from '../src/database/seed-development-staff';
 import { DaysService, findDay, readScheduleDay } from '../src/days/days.service';
 import { createApp } from '../src/main';
 import { rollBackTo } from './roll-back-to';
@@ -367,6 +368,10 @@ it('preserves catalog rules and day history across the zero-count migration', as
   await rollBackTo(database, OptionalAdministrationDetails1795564800004.name);
   expect(await database.query('SELECT name FROM medication WHERE id = ?', [first.medicationId])).toEqual([{ name: saved.name }]);
   await database.runMigrations();
+  await api.get(firstPath).expect(401);
+  // The rollback removed staff, and this in-memory app cannot restart to reseed them.
+  await database.transaction(seedDevelopmentStaff);
+  api = await staffSession(app);
   await api.get(firstPath).expect(200, saved);
   await api.get(url(day)).expect(200, plannedDay);
   await api.get(eventPath).expect(200, history);
@@ -382,6 +387,8 @@ it('preserves catalog rules and day history across the zero-count migration', as
   await rollBackTo(database, ZeroRequiredMedicationCount1795564800005.name);
   await expect(database.undoLastMigration()).rejects.toThrow('CHECK constraint failed');
   await database.runMigrations();
+  await database.transaction(seedDevelopmentStaff);
+  api = await staffSession(app);
   await api.get('/api/medications/' + zero.id).expect(200, zero);
   await api.get(eventPath).expect(200, history);
   expect(await database.query('PRAGMA foreign_key_check')).toEqual([]);
@@ -505,18 +512,10 @@ it('checks the selected day effective event identity across concurrent writes', 
     ...write(neighbor.version), kind: 'window', value: { start: '08:30', end: '10:00' },
   }).then((response) => expect(response.status).toBe(200));
   await started.promise;
-  const service = app.get(SchedulingService);
-  const apply = service.apply.bind(service);
-  const applyStarted = Promise.withResolvers<void>();
-  vi.spyOn(service, 'apply').mockImplementation((...args) => {
-    const pending = apply(...args);
-    applyStarted.resolve();
-    return pending;
-  });
-  const applying = api.post(url(day) + '/schedule-apply')
-    .send({ ...write(day.version), proposalId: proposal.id }).expect(409)
-    .then(({ body }) => expect(body.code).toBe('schedule-context-changed'));
-  await applyStarted.promise;
+  // Exercise the scheduler queue directly while authentication also waits on the open transaction.
+  const applying = expect(app.get(SchedulingService).apply(day.id, { ...write(day.version), proposalId: proposal.id }))
+    .rejects.toMatchObject({ response: { code: 'schedule-context-changed' } });
+  await new Promise<void>((resolve) => setImmediate(resolve));
   release.resolve();
   await Promise.all([correcting, applying]);
 

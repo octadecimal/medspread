@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import type { AdministrationEvent, AdministrationHistory, DayPlan, DoseObligation, RegimenMedication } from '@medspread/contracts';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { App } from '../App';
-import { stubSignedInFetch } from '../admin-test-fetch';
+import { stubSignedInFetch } from '../staff-test-fetch';
 import { DaySettings, DayWorkspace } from './day-settings';
 
 const medication: RegimenMedication = {

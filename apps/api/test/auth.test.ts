@@ -10,7 +10,14 @@ import { createApp } from '../src/main';
 import { databaseOptions } from '../src/database/data-source';
 
 let app: Awaited<ReturnType<typeof createApp>>;
-const admin = { username: 'admin', name: 'Admin', role: 'admin' };
+const doctor = { username: 'test.doctor', name: 'Test Doctor', jobTitle: 'Doctor', role: 'staff' };
+const seededStaff = [
+  doctor,
+  { username: 'test.kitchen', name: 'Test Kitchen', jobTitle: 'Kitchen', role: 'staff' },
+  { username: 'test.nurse', name: 'Test Nurse', jobTitle: 'Nurse', role: 'staff' },
+  { username: 'test.tech', name: 'Test Tech', jobTitle: 'Tech', role: 'staff' },
+  { username: 'test.therapist', name: 'Test Therapist', jobTitle: 'Therapist', role: 'staff' },
+];
 
 async function open(environment = 'development', database = ':memory:') {
   vi.stubEnv('NODE_ENV', environment);
@@ -35,15 +42,16 @@ it('requires a live staff session and revokes it on logout', async () => {
   await api.get('/api/patients').expect(401);
   await api.put('/api/clinic-settings').send({}).expect(401);
   expect((await api.get('/api/auth/session').expect(200)).body).toBeNull();
-  await login(api, 'admin').set('Origin', 'https://example.invalid').expect(403);
-  await api.post('/api/auth/login').send({ username: 'admin', password: 'wrong' }).expect(401);
-  await api.post('/api/auth/login').send({ username: 'admin' }).expect(400);
+  await login(api, doctor.username).set('Origin', 'https://example.invalid').expect(403);
+  await api.post('/api/auth/login').send({ username: doctor.username, password: 'wrong' }).expect(401);
+  await api.post('/api/auth/login').send({ username: doctor.username }).expect(400);
   await login(api, 'unknown').expect(401);
-  const signedIn = await login(api, 'admin').expect(200, admin);
+  await login(api, 'admin').expect(401);
+  const signedIn = await login(api, doctor.username).expect(200, doctor);
   const cookie = signedIn.get('Set-Cookie')![0]!;
   expect(cookie).toMatch(/; HttpOnly/i);
   expect(cookie).toMatch(/; SameSite=Strict/i);
-  await api.get('/api/auth/session').expect(200, admin);
+  await api.get('/api/auth/session').expect(200, doctor);
   await api.get('/api/patients').expect('Cache-Control', 'no-store').expect(200, []);
   await api.post('/api/auth/logout').set('Origin', 'https://example.invalid').expect(403);
   await api.post('/api/auth/logout').expect(204);
@@ -52,8 +60,8 @@ it('requires a live staff session and revokes it on logout', async () => {
 
 it('lists active accounts and keeps unique patient usernames stable through edits and archival', async () => {
   const staff = await open();
-  await staff.get('/api/auth/accounts').expect(200, [admin]);
-  await login(staff, 'admin').expect(200);
+  await staff.get('/api/auth/accounts').expect(200, seededStaff);
+  await login(staff, doctor.username).expect(200);
   const add = async (name: string): Promise<Patient> => (await staff.post('/api/patients')
     .send({ ...key(), name, medicationWindow: null }).expect(201)).body;
   const jane = await add('Jane Smith');
@@ -61,7 +69,7 @@ it('lists active accounts and keeps unique patient usernames stable through edit
   const reserved = await add('Admin');
   expect([jane.username, duplicate.username, reserved.username]).toEqual(['jane.smith', 'jane.smith2', 'admin2']);
   await staff.get('/api/auth/accounts').expect(200, [
-    admin,
+    ...seededStaff,
     { username: 'admin2', name: 'Admin', role: 'patient' },
     { username: 'jane.smith', name: 'Jane Smith', role: 'patient' },
     { username: 'jane.smith2', name: 'Jane Smith', role: 'patient' },
@@ -79,16 +87,17 @@ it('lists active accounts and keeps unique patient usernames stable through edit
   expect((await patient.get('/api/auth/session').expect(200)).body).toBeNull();
   await login(patient, jane.username).expect(401);
   expect((await staff.get('/api/auth/accounts').expect(200)).body.map((account: AuthAccount) => account.username))
-    .toEqual(['admin', 'admin2', 'jane.smith2']);
+    .toEqual([...seededStaff.map(({ username }) => username), 'admin2', 'jane.smith2']);
   expect((await add('Jane Smith')).username).toBe('jane.smith3');
   expect((await add('李 雷')).username).toBe('李.雷');
   expect((await add('✨')).username).toBe('patient');
 });
 
-it('keeps development account discovery and login disabled in production', async () => {
+it('keeps development seeding, account discovery and login disabled in production', async () => {
   const api = await open('production');
+  expect(await app.get(DataSource).query('SELECT username FROM staff_member')).toEqual([]);
   await api.get('/api/auth/accounts').expect(404);
-  await login(api, 'admin').expect(404);
+  await login(api, doctor.username).expect(404);
   await api.get('/api/patients').expect(401);
   expect((await api.get('/api/auth/session').expect(200)).body).toBeNull();
 });
@@ -105,19 +114,21 @@ it('backfills patients and existing patient write receipts when upgrading a data
   const input = { ...key(), name: 'Jane Smith', medicationWindow: null };
   try {
     await legacy.initialize();
-    await legacy.query('INSERT INTO patient (id, name, version) VALUES (?, ?, 1), (?, ?, 1), (?, ?, 1)',
-      [first.id, first.name, randomUUID(), first.name, randomUUID(), 'Admin']);
+    await legacy.query('INSERT INTO patient (id, name, version) VALUES (?, ?, 1), (?, ?, 1), (?, ?, 1), (?, ?, 1)',
+      [first.id, first.name, randomUUID(), first.name, randomUUID(), 'Admin', randomUUID(), 'Test Doctor']);
     await legacy.query('INSERT INTO mutation_receipt (key, request, response) VALUES (?, ?, ?)',
       [input.idempotencyKey, JSON.stringify(['patient:create', input]), JSON.stringify(first)]);
     await legacy.destroy();
     const staff = await open('development', database);
+    const seededDoctor = { ...doctor, username: 'test.doctor2' };
     await staff.get('/api/auth/accounts').expect(200, [
-      admin,
+      seededDoctor, ...seededStaff.slice(1),
       { username: 'admin2', name: 'Admin', role: 'patient' },
       { username: 'jane.smith', name: 'Jane Smith', role: 'patient' },
       { username: 'jane.smith2', name: 'Jane Smith', role: 'patient' },
+      { username: 'test.doctor', name: 'Test Doctor', role: 'patient' },
     ]);
-    await login(staff, 'admin').expect(200);
+    await login(staff, seededDoctor.username).expect(200, seededDoctor);
     await staff.post('/api/patients').send(input).expect(201, { ...first, username: 'jane.smith' });
     expect(await app.get(DataSource).query('PRAGMA foreign_key_check')).toEqual([]);
   } finally {

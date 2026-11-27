@@ -1,20 +1,19 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { AuthAccount } from '@medspread/contracts';
-import { Inject, Injectable, UnauthorizedException, type OnModuleDestroy } from '@nestjs/common';
+import { Inject, Injectable, UnauthorizedException, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import type { Subscription } from 'rxjs';
 import { DataSource, IsNull } from 'typeorm';
 import { onConnection } from '../database/connection-queue';
+import { seedDevelopmentStaff } from '../database/seed-development-staff';
 import { myDayChanges } from '../days/my-day-changes';
 import { NotificationDeviceEntity } from '../notifications/notification.entities';
 import { PatientEntity } from '../patients/patient.entities';
-import { ADMIN_USERNAME } from '../patients/patient-username';
 import { StaffMemberEntity } from '../requests/request.entities';
 
 export const DEV_AUTH = Symbol('DEV_AUTH');
 const cookieName = 'medspread_session';
 const sessionLifetime = 8 * 60 * 60;
-const admin = { username: ADMIN_USERNAME, name: 'Admin', role: 'admin' } as const;
 
 type Session = { patientId: string | null; staffId: string | null; expiresAt: number; lifetime: AbortController; deviceSessionKey: string };
 type Identity = Pick<Session, 'patientId' | 'staffId'> & { account: AuthAccount; session: Session };
@@ -42,7 +41,7 @@ function setSessionCookie(response: ServerResponse, token: string, maxAge: numbe
 }
 
 @Injectable()
-export class AuthService implements OnModuleDestroy {
+export class AuthService implements OnModuleInit, OnModuleDestroy {
   // shortcut: sessions are local to this development process, replace with production authentication before serving other users.
   private readonly sessions = new Map<string, Session>();
   private readonly changes: Subscription;
@@ -54,9 +53,13 @@ export class AuthService implements OnModuleDestroy {
     this.changes = myDayChanges(database).subscribe(({ patientId, revoked }) => {
       if (!revoked) return;
       for (const [token, session] of this.sessions) {
-        if (patientId === undefined ? session.patientId || session.staffId : session.patientId === patientId) this.revokeToken(token);
+        if (patientId === undefined || session.patientId === patientId) this.revokeToken(token);
       }
     });
+  }
+
+  async onModuleInit() {
+    if (this.development) await onConnection(this.database, () => this.database.transaction(seedDevelopmentStaff));
   }
 
   onModuleDestroy() {
@@ -71,7 +74,7 @@ export class AuthService implements OnModuleDestroy {
         select: { username: true, name: true }, where: { archivedAt: IsNull() }, order,
       });
       const staff = await this.database.manager.find(StaffMemberEntity, { order });
-      return [admin, ...staff.map(staffAccount), ...patients.map(patientAccount)];
+      return [...staff.map(staffAccount), ...patients.map(patientAccount)];
     });
   }
 
@@ -83,7 +86,6 @@ export class AuthService implements OnModuleDestroy {
     if (!this.isActive(token, session)) return null;
     const { patientId, staffId } = session;
     const principal = { patientId, staffId, session };
-    if (patientId === null && staffId === null) return { account: admin, ...principal };
     if (patientId) {
       const patient = await this.activePatient({ id: patientId });
       if (patient && this.isActive(token, session)) return { account: patientAccount(patient), ...principal };
@@ -96,9 +98,10 @@ export class AuthService implements OnModuleDestroy {
   }
 
   async signIn(username: string, request: AuthRequest, response: ServerResponse, notificationDeviceToken?: string): Promise<AuthAccount> {
-    const patient = username === ADMIN_USERNAME ? null : await this.activePatient({ username });
-    const staff = username === ADMIN_USERNAME || patient ? null : await this.findStaff({ username });
-    if (username !== ADMIN_USERNAME && !patient && !staff) throw new UnauthorizedException('Invalid credentials.');
+    const patient = await this.activePatient({ username });
+    const staff = patient ? null : await this.findStaff({ username });
+    const account = patient ? patientAccount(patient) : staff ? staffAccount(staff) : null;
+    if (!account) throw new UnauthorizedException('Invalid credentials.');
     await this.revoke(request, notificationDeviceToken);
     const now = performance.now();
     for (const [token, { expiresAt }] of this.sessions) {
@@ -111,8 +114,7 @@ export class AuthService implements OnModuleDestroy {
       deviceSessionKey: deviceSessionKey(token),
     });
     setSessionCookie(response, token, sessionLifetime);
-    if (patient) return patientAccount(patient);
-    return staff ? staffAccount(staff) : admin;
+    return account;
   }
 
   async signOut(request: AuthRequest, response: ServerResponse) {

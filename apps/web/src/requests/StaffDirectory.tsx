@@ -42,7 +42,12 @@ export function StaffDirectory() {
       <fieldset className="grid gap-3" disabled={status.saving.get()}>
         <div className="fields">
           <label>Name<input name="name" required maxLength={120} /></label>
-          <label>Job title<input name="jobTitle" required maxLength={120} /></label>
+          <label>Job title
+            <select name="jobTitle" defaultValue="" required>
+              <option value="" disabled>Select a job title</option>
+              {['Doctor', 'Nurse', 'Tech', 'Therapist', 'Kitchen'].map((title) => <option key={title}>{title}</option>)}
+            </select>
+          </label>
         </div>
         {status.failure.get() && <p className="error" role="alert">{status.failure.get()}</p>}
         <button className="primary justify-self-start" type="submit">Add staff member</button>

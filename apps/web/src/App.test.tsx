@@ -3,10 +3,10 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { App } from './App';
-import { stubSignedInFetch } from './admin-test-fetch';
+import { stubSignedInFetch } from './staff-test-fetch';
 
 const indicatorLabel = 'Development mode';
-const admin = { name: 'Admin', username: 'admin', role: 'admin' };
+const staff = { name: 'Avery Brooks', username: 'avery.brooks', role: 'staff', jobTitle: 'Care coordinator' };
 const patient = { name: 'Alex Example', username: 'alex-example', role: 'patient' };
 
 afterEach(() => {
@@ -17,14 +17,14 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it('defaults to Admin and signs a patient into only their own day', async () => {
+it('defaults to staff and signs a patient into only their own day', async () => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-11-24T18:00:00Z'));
   const fetch = vi.fn<typeof globalThis.fetch>(async (path, options) => {
     switch (String(path)) {
       case '/api/auth/session': return Response.json(null);
       case '/api/auth/accounts': return Response.json([
-        { name: 'Zoe Example', username: 'zoe-example', role: 'patient' }, patient, admin,
+        { name: 'Zoe Example', username: 'zoe-example', role: 'patient' }, patient, staff,
       ]);
       case '/api/auth/login': {
         expect(JSON.parse(String(options?.body))).toEqual({ username: patient.username, password: 'test' });
@@ -47,9 +47,11 @@ it('defaults to Admin and signs a patient into only their own day', async () => 
   vi.stubGlobal('fetch', fetch);
   render(<MemoryRouter initialEntries={['/settings']}><App /></MemoryRouter>);
   const account = await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Account' });
-  expect(account.value).toBe('admin');
-  expect(within(account).getAllByRole('option').map((option) => option.textContent)).toEqual([
-    'Admin', 'Alex Example (alex-example)', 'Zoe Example (zoe-example)',
+  expect(account.value).toBe(staff.username);
+  expect(within(account).getAllByRole<HTMLOptionElement>('option').map(({ textContent, value }) => [textContent, value])).toEqual([
+    ['[Care coordinator] Avery Brooks', 'avery.brooks'],
+    ['[Patient] Alex Example', 'alex-example'],
+    ['[Patient] Zoe Example', 'zoe-example'],
   ]);
   const user = userEvent.setup();
   await user.selectOptions(account, patient.username);
@@ -71,6 +73,35 @@ it('defaults to Admin and signs a patient into only their own day', async () => 
   await user.click(screen.getByRole('button', { name: 'Sign out' }));
   await screen.findByRole('combobox', { name: 'Account' });
   expect(screen.queryByRole('heading', { name: 'My Day' })).toBeNull();
+});
+
+it('opens the requested staff inbox after login and offers the Today overview and back-office pages', async () => {
+  const settings = { timezone: 'UTC', medicationWindow: { start: '07:00', end: '19:00' } };
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (path) => {
+    switch (path) {
+      case '/api/auth/session': return Response.json(null);
+      case '/api/auth/accounts': return Response.json([staff]);
+      case '/api/auth/login': return Response.json(staff);
+      case '/api/runtime-config': return Response.json({});
+      case '/api/clinic-settings': return Response.json(settings);
+      case '/api/patients':
+      case '/api/staff/requests': return Response.json([]);
+      default: return new Response(null, { status: 404 });
+    }
+  }));
+  render(<MemoryRouter initialEntries={['/staff/requests']}><App /></MemoryRouter>);
+  const user = userEvent.setup();
+  await screen.findByRole('option', { name: '[Care coordinator] Avery Brooks' });
+  await user.click(screen.getByRole('button', { name: 'Sign in' }));
+  await screen.findByRole('heading', { name: 'My requests', level: 1 });
+  const nav = within(screen.getByRole('navigation', { name: 'Main navigation' }));
+  expect(nav.getByRole('link', { name: 'My requests' }).getAttribute('aria-current')).toBe('page');
+  await user.click(nav.getByRole('link', { name: 'Today' }));
+  await screen.findByRole('heading', { name: 'Today', level: 1 });
+  await screen.findByText('No active patients.');
+  await screen.findByText('No open requests.');
+  await user.click(nav.getByRole('link', { name: 'Settings' }));
+  await screen.findByRole('heading', { name: 'Clinic settings' });
 });
 
 it('leaves the development picker unavailable when the server disables it', async () => {
@@ -125,7 +156,7 @@ it.each(['signed out in another tab', 'expired while refreshing'])('returns to s
   vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (path) => {
     switch (String(path)) {
       case '/api/auth/session': return Response.json(active ? patient : null);
-      case '/api/auth/accounts': return Response.json([admin, patient]);
+      case '/api/auth/accounts': return Response.json([staff, patient]);
       case '/api/me/day': return active
         ? Response.json({ date: '2026-11-24', timezone: 'America/Los_Angeles', scheduleStatus: 'unavailable', items: [] })
         : new Response(null, { status: 401 });
@@ -170,20 +201,27 @@ it('keeps a stale clinic settings draft visible until staff reload saved setting
   expect((await screen.findByLabelText<HTMLInputElement>('IANA timezone')).value).toBe(latest.timezone);
 });
 
-it('runs the Settings debug actions and requires confirmation before resetting the database', async () => {
-  let settings = { timezone: 'UTC', medicationWindow: { start: '07:00', end: '19:00' } };
+it('runs the Settings debug actions and signs staff out after a confirmed reset', async () => {
+  const settings = { timezone: 'UTC', medicationWindow: { start: '07:00', end: '19:00' } };
+  let account: typeof staff | null = staff;
   const fetch = vi.fn<typeof globalThis.fetch>(async (path, options) => {
     switch (String(path)) {
+      case '/api/auth/session': return Response.json(account);
+      case '/api/auth/accounts': return Response.json([staff]);
+      case '/api/auth/login':
+        account = staff;
+        return Response.json(account);
       case '/api/runtime-config': return Response.json({ allowFutureAdministrations: true, debugTools: true });
       case '/api/clinic-settings': return Response.json(settings);
+      case '/api/staff/requests': return Response.json([]);
       case '/api/debug/database': if (options?.method === 'DELETE') {
-        settings = { timezone: 'America/Los_Angeles', medicationWindow: { start: '06:00', end: '22:00' } };
+        account = null;
       } break;
     }
     return new Response(null, { status: 204 });
   });
   const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
-  stubSignedInFetch(fetch);
+  vi.stubGlobal('fetch', fetch);
   render(<MemoryRouter initialEntries={['/settings']}><App /></MemoryRouter>);
   const debug = within(await screen.findByRole('region', { name: 'Debug' }));
   const user = userEvent.setup();
@@ -196,14 +234,43 @@ it('runs the Settings debug actions and requires confirmation before resetting t
   await user.click(debug.getByRole('button', { name: 'Seed patient' }));
   await debug.findByText('Test patient and today’s day plan are ready.');
   expect(fetch).toHaveBeenCalledWith('/api/debug/seed-patient', { method: 'POST' });
+  await user.click(debug.getByRole('button', { name: 'Seed staff' }));
+  await debug.findByText('Test staff accounts are ready.');
+  expect(fetch).toHaveBeenCalledWith('/api/debug/seed-staff', { method: 'POST' });
   const drop = debug.getByRole('button', { name: 'Drop database' });
   await user.click(drop);
   expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/settings/i));
   expect(fetch).not.toHaveBeenCalledWith('/api/debug/database', expect.anything());
   await user.click(drop);
-  await debug.findByText('Database reset.');
+  await screen.findByRole('heading', { name: 'Sign in' });
   expect(fetch).toHaveBeenCalledWith('/api/debug/database', { method: 'DELETE' });
-  expect((await screen.findByLabelText<HTMLInputElement>('IANA timezone')).value).toBe('America/Los_Angeles');
+  await screen.findByRole('option', { name: '[Care coordinator] Avery Brooks' });
+  await user.click(screen.getByRole('button', { name: 'Sign in' }));
+  await screen.findByRole('heading', { name: 'Clinic settings' });
+});
+
+it('offers five job titles when adding staff and displays existing free-text titles', async () => {
+  const existing = { id: 'existing', name: 'Avery Brooks', username: 'avery.brooks', jobTitle: 'Care coordinator' };
+  const fetch = vi.fn<typeof globalThis.fetch>(async (path, options) => {
+    if (path !== '/api/staff') return Response.json({});
+    if (options?.method === 'POST') {
+      return Response.json({ id: 'new', name: 'Morgan Bell', username: 'morgan.bell', jobTitle: 'Nurse' }, { status: 201 });
+    }
+    return Response.json([existing]);
+  });
+  stubSignedInFetch(fetch);
+  render(<MemoryRouter initialEntries={['/settings/staff']}><App /></MemoryRouter>);
+  await screen.findByText('Care coordinator');
+  const jobTitle = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Job title' });
+  expect(within(jobTitle).getAllByRole<HTMLOptionElement>('option').filter(({ value }) => value)
+    .map(({ value }) => value)).toEqual(['Doctor', 'Nurse', 'Tech', 'Therapist', 'Kitchen']);
+  const user = userEvent.setup();
+  await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Morgan Bell');
+  await user.selectOptions(jobTitle, 'Nurse');
+  await user.click(screen.getByRole('button', { name: 'Add staff member' }));
+  await screen.findByText('Staff member added.');
+  const submission = fetch.mock.calls.find(([path, options]) => path === '/api/staff' && options?.method === 'POST');
+  expect(JSON.parse(String(submission?.[1]?.body))).toEqual({ name: 'Morgan Bell', jobTitle: 'Nurse', idempotencyKey: expect.any(String) });
 });
 
 it.each([[false, true], [true, false]])('hides Settings debug actions with DEV=%s and server mode=%s', async (dev, serverMode) => {

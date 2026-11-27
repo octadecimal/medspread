@@ -62,7 +62,7 @@ export interface ValidationError {
 export type AuthAccount = {
   username: string;
   name: string;
-} & ({ role: 'admin' | 'patient' } | { role: 'staff'; jobTitle: string });
+} & ({ role: 'patient' } | { role: 'staff'; jobTitle: string });
 
 export interface RequestRecipient {
   id: string;

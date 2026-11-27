@@ -1,12 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 
-test('switches from Admin to a read-only patient session across tabs', async ({ page, context }) => {
+test('switches from named staff to a read-only patient session across tabs', async ({ page, context }) => {
   await page.goto('/');
   const picker = page.getByRole('combobox', { name: 'Account' });
   const signIn = page.getByRole('button', { name: 'Sign in' });
   const signOut = page.getByRole('button', { name: 'Sign out' });
-  await expect(picker).toHaveValue('admin');
+  for (const title of ['Doctor', 'Nurse', 'Tech', 'Therapist', 'Kitchen']) {
+    await expect(picker.getByRole('option', { name: `[${title}] Test ${title}` })).toHaveCount(1);
+  }
+  await picker.selectOption({ label: '[Doctor] Test Doctor' });
   await expect(page.locator('input[type=password]')).toHaveCount(0);
   await signIn.click();
   await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
@@ -22,7 +25,7 @@ test('switches from Admin to a read-only patient session across tabs', async ({ 
 
   await signOut.click();
   await expect(secondTab.getByRole('heading', { name: 'Sign in' })).toBeVisible();
-  await picker.selectOption({ label: `Example Patient (${username})` });
+  await picker.selectOption({ label: '[Patient] Example Patient', value: username });
   await signIn.click();
   await expect(page.getByRole('heading', { name: 'My Day' })).toBeVisible();
   await expect(secondTab.getByRole('heading', { name: 'My Day' })).toBeVisible();
@@ -35,6 +38,6 @@ test('switches from Admin to a read-only patient session across tabs', async ({ 
   await expect(page.getByRole('heading', { name: 'My Day' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   await signOut.click();
-  await expect(picker).toHaveValue('admin');
+  await expect(picker.getByRole('option', { name: '[Doctor] Test Doctor' })).toHaveCount(1);
   await expect(secondTab.getByRole('heading', { name: 'Sign in' })).toBeVisible();
 });

@@ -33,7 +33,7 @@ async function exercise(modulePath) {
     const occurredAt = new Date(Date.now() - 1000).toISOString();
     const date = occurredAt.slice(0, 10);
     await call('/health', 'GET', 200);
-    await call('/auth/login', 'POST', 200, { username: 'admin', password: 'test' });
+    await call('/auth/login', 'POST', 200, { username: 'test.doctor', password: 'test' });
     await call('/clinic-settings', 'PUT', 200, { timezone: 'UTC', medicationWindow: { start: '08:00', end: '09:00' } });
     const { id: patientId } = await call('/patients', 'POST', 201, {
       name: 'Fictional runtime patient', medicationWindow: null, ...write(),

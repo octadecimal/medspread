@@ -78,7 +78,7 @@ it('moves a shared device to its latest account and removes only that session’
   expect(await counts()).toEqual([[first.patient.id, 0], [second.patient.id, 0]]);
 });
 
-it.each(['patient', 'admin'])('detaches the previous installation on %s sign-in even without the prior cookie', async (role) => {
+it.each(['patient', 'staff'])('detaches the previous installation on %s sign-in even without the prior cookie', async (role) => {
   const staff = await staffSession(app);
   const previous = await addPatient(staff, 'Previous account');
   const next = await addPatient(staff, 'Next account');
@@ -87,13 +87,15 @@ it.each(['patient', 'admin'])('detaches the previous installation on %s sign-in 
   await secondDevice.post('/api/auth/login').send({ username: previous.patient.username, password: 'test' }).expect(200);
   await previous.api.post(device).send({ token }).expect(204);
   await secondDevice.post(device).send({ token: 'other-phone' }).expect(204);
-  const login = { username: role === 'admin' ? 'admin' : next.patient.username, notificationDeviceToken: token };
+  const login = { username: role === 'staff' ? 'test.doctor' : next.patient.username, notificationDeviceToken: token };
   const expired = request(app.getHttpServer());
   const count = async () => (await staff.get(debug + '/recipients').expect(200)).body.find(({ id }: Patient) => id === previous.patient.id).deviceCount;
   await expired.post('/api/auth/login').send({ ...login, password: 'wrong' }).expect(401);
   await expired.post('/api/auth/login').send({ ...login, username: 'nonexistent', password: 'test' }).expect(401);
+  await expired.post('/api/auth/login').send({ ...login, username: 'admin', password: 'test' }).expect(401);
   expect(await count()).toBe(2);
-  await expired.post('/api/auth/login').send({ ...login, password: 'test' }).expect(200);
+  const { body } = await expired.post('/api/auth/login').send({ ...login, password: 'test' }).expect(200);
+  expect(body).toMatchObject({ username: login.username, role });
   expect(await count()).toBe(1);
 });
 

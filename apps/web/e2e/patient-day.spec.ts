@@ -6,7 +6,7 @@ import { test } from './patient-fixtures';
 test.use({ locale: 'en-GB' });
 
 test.beforeEach(async ({ page }) => {
-  const login = await page.request.post('/api/auth/login', { data: { username: 'admin', password: 'test' } });
+  const login = await page.request.post('/api/auth/login', { data: { username: 'test.doctor', password: 'test' } });
   expect(login.ok()).toBe(true);
 });
 

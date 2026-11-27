@@ -19,7 +19,7 @@ The API development launcher reloads on TypeScript changes in `apps/api/src` and
 
 To turn the mode off, set `MEDSPREAD_ALLOW_FUTURE_ADMINISTRATIONS=0` in the shell before running `npm run dev:api` (`$env:MEDSPREAD_ALLOW_FUTURE_ADMINISTRATIONS = '0'` in PowerShell), then reload the web app. Shell values override the development file. Other API starts default to strict validation unless explicitly started with `MEDSPREAD_ALLOW_FUTURE_ADMINISTRATIONS=1`. The API refuses to start when `NODE_ENV=production` and the flag is `1`.
 
-In the development web app, **Settings → Debug** is available when testing mode is active and the API runs with `NODE_ENV=development`. The development launcher sets both. **Seed medications** and **Seed meetings** add missing sample catalog entries and preserve existing entries and edits. **Seed patient** uses the clinic timezone to create fictional John Doe and today’s draft with four medications and all active meeting catalog entries as recurring defaults. It adds missing meetings to an existing seeded patient and preserves edits and removals. Refresh an existing day to apply the new defaults. **Drop database** asks for confirmation before permanently erasing all records and restoring the default clinic settings.
+In the development web app, **Settings → Debug** is available when testing mode is active and the API runs with `NODE_ENV=development`. The development launcher sets both. **Seed medications** and **Seed meetings** add missing sample catalog entries and preserve existing entries and edits. **Seed patient** uses the clinic timezone to create fictional John Doe and today’s draft with four medications and all active meeting catalog entries as recurring defaults. It adds missing meetings to an existing seeded patient and preserves edits and removals. Refresh an existing day to apply the new defaults. **Drop database** asks for confirmation before permanently erasing all records, restoring the default clinic settings and test staff accounts, and signing everyone out.
 
 ## Production web hosting
 
@@ -65,9 +65,11 @@ Set `MEDSPREAD_ANDROID_ORIGIN` to the shared API's HTTPS origin, such as `https:
 
 ## Prototype sign-in
 
-Open the local development app, leave **Admin** selected, and choose **Sign in** to use the staff back office. To test the patient view, create a fictional patient (or use **Settings → Debug → Seed patient**), then sign out and select that patient. Each account uses the development password `test` automatically. Anyone with access to the development picker can sign in as any listed account, so use fictional data.
+Open the local development app, select a named staff account such as **[Doctor] Test Doctor**, and choose **Sign in**. Every staff account can manage patients, medications, meetings, and settings. **Today** shows the clinic overview and a summary of requests assigned to the signed-in staff member. **My requests** opens that member’s inbox. To test the patient view, create a fictional patient (or use **Settings → Debug → Seed patient**), then sign out and select that patient. Each account uses the development password `test` automatically. Anyone with access to the development picker can sign in as any listed account, so use fictional data.
 
 Patient usernames come from their names. Two patients named Jane Smith receive `jane.smith` and `jane.smith2`. The username stays with the record when staff change the patient's name. **My Day** shows the patient's schedule for today in the clinic timezone. Items appear in scheduled order. For an unscheduled medication, the list uses the time it was given. Items with neither time appear last. Staff generate the schedule and record dose outcomes in the back office.
+
+The development API seeds Test Doctor, Test Nurse, Test Tech, Test Therapist, and Test Kitchen before sign-in. Staff can also run **Settings → Debug → Seed staff**. That action preserves existing accounts and is safe to repeat. In **Settings → Staff directory**, choose Doctor, Nurse, Tech, Therapist, or Kitchen when adding a staff member.
 
 ## Daily workflow
 

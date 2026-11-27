@@ -8,7 +8,7 @@ import { clearDeliveredNotifications, notificationDeviceToken } from './native-n
 export function SignIn({ onSignedIn }: { onSignedIn: (account: AuthAccount) => void }) {
   const accounts = useResource<AuthAccount[]>('/auth/accounts', []);
   const choices = [...accounts.data.get({ noproxy: true })].sort((a, b) =>
-    Number(b.role === 'admin') - Number(a.role === 'admin') || a.name.localeCompare(b.name) || a.username.localeCompare(b.username));
+    Number(b.role === 'staff') - Number(a.role === 'staff') || a.name.localeCompare(b.name) || a.username.localeCompare(b.username));
   const [selected, setSelected] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -47,8 +47,7 @@ export function SignIn({ onSignedIn }: { onSignedIn: (account: AuthAccount) => v
                 <label>Account
                   <select value={username} onChange={(event) => setSelected(event.target.value)} disabled={busy}>
                     {choices.map((choice) => <option key={choice.username} value={choice.username}>
-                      {choice.role === 'admin' ? choice.name
-                        : `${choice.name} (${choice.role === 'staff' ? choice.jobTitle + ' · ' : ''}${choice.username})`}
+                      {`[${choice.role === 'staff' ? choice.jobTitle : 'Patient'}] ${choice.name}`}
                     </option>)}
                   </select>
                 </label>

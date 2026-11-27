@@ -22,7 +22,7 @@ export class CareRequests1795564800010 implements MigrationInterface {
   }
 
   async down(db: QueryRunner): Promise<void> {
-    await db.query(`DELETE FROM mutation_receipt WHERE json_extract(request, '$[0]') = 'staff:create'
+    await db.query(`DELETE FROM mutation_receipt WHERE json_extract(request, '$[0]') IN ('staff:create', 'debug:seed-staff')
       OR json_extract(request, '$[0]') GLOB 'care-request:send:*'`);
     await db.query('DROP TABLE care_request');
     await db.query('DROP TABLE staff_member');

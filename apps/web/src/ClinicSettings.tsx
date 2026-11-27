@@ -7,10 +7,10 @@ import { errorMessage, LoadError, useResource } from './catalog/resource';
 import { DebugNotifications } from './DebugNotifications';
 import { TimeField } from './time';
 
-export function ClinicSettings({ showDebug = false }: { showDebug?: boolean }) {
+export function ClinicSettings({ showDebug, onDatabaseReset }: { showDebug: boolean; onDatabaseReset: () => void }) {
   const resource = useResource<Settings | null>('/clinic-settings', null);
   const status = useHookstate({ saving: false, saved: false, stale: false, failure: '' });
-  const debug = useHookstate({ busy: false, message: '', failure: '', resets: 0 });
+  const debug = useHookstate({ busy: false, message: '', failure: '' });
   const loadError = resource.failure.get();
   const settings = resource.data.get({ noproxy: true });
   const saveError = status.failure.get();
@@ -37,21 +37,16 @@ export function ClinicSettings({ showDebug = false }: { showDebug?: boolean }) {
     }
   }
 
-  async function runDebug(path: string, method: 'POST' | 'DELETE', message: string) {
+  async function runDebug(path: string, method: 'POST' | 'DELETE', message = '') {
     if (debug.busy.get() || status.saving.get()) return;
     if (method === 'DELETE' && !window.confirm(
-      'Permanently delete all data in the development database? This includes medications, meetings, patients, schedules, dose and administration history, staff members, and requests. Clinic settings will return to their defaults.',
+      'Permanently delete all data in the development database? This includes medications, meetings, patients, schedules, dose and administration history, staff members, and requests. Clinic settings and test staff accounts will be restored. You will be signed out.',
     )) return;
     debug.merge({ busy: true, message: '', failure: '' });
     try {
       await apiRequest<void>('/debug/' + path, { method });
-      if (method === 'DELETE') {
-        status.set({ saving: false, saved: false, stale: false, failure: '' });
-        resource.data.set(null);
-        debug.resets.set((previous) => previous + 1);
-        resource.retry();
-      }
-      debug.message.set(message);
+      if (method === 'DELETE') onDatabaseReset();
+      else debug.message.set(message);
     } catch (error) {
       debug.failure.set(errorMessage(error));
     } finally {
@@ -68,7 +63,7 @@ export function ClinicSettings({ showDebug = false }: { showDebug?: boolean }) {
       {loadError ? (
         <LoadError message={loadError} retry={resource.retry} />
       ) : !settings || resource.loading.get() ? <p role="status">Loading clinic settings…</p> : (
-        <form key={debug.resets.get()} className="card editor" onSubmit={save} onChange={() => status.saved.set(false)}>
+        <form className="card editor" onSubmit={save} onChange={() => status.saved.set(false)}>
           <fieldset disabled={status.saving.get() || debug.busy.get()}>
             <div className="fields">
               <div className="wide">
@@ -102,11 +97,12 @@ export function ClinicSettings({ showDebug = false }: { showDebug?: boolean }) {
           <button type="button" onClick={() => void runDebug('seed-medications', 'POST', 'Medications seeded.')}>Seed medications</button>
           <button type="button" onClick={() => void runDebug('seed-meetings', 'POST', 'Meetings seeded.')}>Seed meetings</button>
           <button type="button" onClick={() => void runDebug('seed-patient', 'POST', 'Test patient and today’s day plan are ready.')}>Seed patient</button>
-          <button type="button" className="text-red-800" onClick={() => void runDebug('database', 'DELETE', 'Database reset.')}>Drop database</button>
+          <button type="button" onClick={() => void runDebug('seed-staff', 'POST', 'Test staff accounts are ready.')}>Seed staff</button>
+          <button type="button" className="text-red-800" onClick={() => void runDebug('database', 'DELETE')}>Drop database</button>
         </fieldset>
         {debug.failure.get() && <p className="error" role="alert">{debug.failure.get()}</p>}
         {debug.message.get() && <p role="status">{debug.message.get()}</p>}
-        <DebugNotifications key={debug.resets.get()} disabled={status.saving.get() || debug.busy.get()} />
+        <DebugNotifications disabled={status.saving.get() || debug.busy.get()} />
       </section>}
     </>
   );
