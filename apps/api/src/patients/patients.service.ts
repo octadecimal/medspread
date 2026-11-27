@@ -9,6 +9,7 @@ import { MedicationEntity, MeetingEntity } from '../catalog/catalog.entities';
 import { MedicationsService, checkSeparationTargets } from '../catalog/medications.service';
 import { onConnection } from '../database/connection-queue';
 import { checkVersion, idempotentWrite } from '../database/versioned-write';
+import { NotificationDeviceEntity } from '../notifications/notification.entities';
 import { badFields } from '../validation';
 import { availableAccountUsername } from './patient-username';
 import {
@@ -142,6 +143,7 @@ export class PatientsService {
       checkVersion(patient.version, input.expectedVersion);
       if (patient.archivedAt) return patient;
       patient.archivedAt = new Date().toISOString();
+      await manager.delete(NotificationDeviceEntity, { patientId: id });
       changed(id, true);
       patient.version += 1;
       return manager.save(PatientEntity, patient);

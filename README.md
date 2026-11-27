@@ -51,6 +51,14 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 
 If your API listens on a different port, change the second port in `adb reverse`. Open **Medspread** on the device and follow the prototype sign-in steps below. The APK contains the web app, and its `/api` requests reach the same development API as the desktop site. If sign-in stalls after reconnecting the phone, run `adb devices`, restore the forwarding rule, and retry sign-in. For a desktop session served on port 4455, use `adb reverse tcp:80 tcp:4455` to share its API. Use `adb reverse --remove tcp:80` to remove it.
 
+### Test native patient reminders
+
+Register the Android app `com.octadecimal.medspread` in a Firebase project and place that project's client configuration at `android/app/google-services.json` before building the APK. On the API host, enable the Firebase Cloud Messaging API for the same project and configure Application Default Credentials for an identity with permission to send FCM messages. For local testing with a service account file, set `GOOGLE_APPLICATION_CREDENTIALS` to its absolute path outside the repository. Set `MEDSPREAD_FCM_ENABLED=1` when starting the API. Keep server credentials out of the Android application.
+
+On Android, sign in as a fictional patient, open **My Day**, and allow notifications. The medication and group reminder option sends a reminder 10 minutes before each scheduled medication or group and a medication-ready notification at the scheduled dose time. Medication-ready notifications expire after two minutes or when the medication window closes, whichever comes first. Patients can enable medication window reminders (15 minutes before closing) independently. Tapping a notification opens the current My Day schedule.
+
+In a separate staff session, open **Settings → Debug**, choose that patient and a notification type, review the sample message, and send the test. The device count indicates how many devices have registered. Provider acceptance means FCM accepted the request. Check the phone to confirm it displayed the notification. Tests use sample times and leave patient records unchanged.
+
 ### Configure a hosted Android build
 
 Set `MEDSPREAD_ANDROID_ORIGIN` to the shared API's HTTPS origin, such as `https://clinic.example.com`, then run `npm run android:sync` before building the Android release. Use a DNS hostname and the default HTTPS port. The build requires a configured origin and uses the bundled web app with `/api` served by that host. A functional hosted build needs a server that supports production sign-in and authenticated writes. The prototype currently limits sign-in and writes to local development.

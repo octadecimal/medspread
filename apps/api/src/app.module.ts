@@ -14,6 +14,9 @@ import { DaysController } from './days/days.controller';
 import { DaysService } from './days/days.service';
 import { MyDayController } from './days/my-day.controller';
 import { MyDayService } from './days/my-day.service';
+import { firebasePushTransport, PUSH_TRANSPORT } from './notifications/firebase-push';
+import { DebugNotificationsController, NotificationsController } from './notifications/notifications.controller';
+import { NotificationsService } from './notifications/notifications.service';
 import { PatientsController } from './patients/patients.controller';
 import { PatientsService } from './patients/patients.service';
 import { databaseOptions } from './database/data-source';
@@ -52,11 +55,13 @@ class RuntimeConfigController {
   imports: [SchedulingModule],
   controllers: [
     HealthController, RuntimeConfigController, ClinicSettingsController, MedicationsController, MeetingsController,
-    PatientsController, DaysController, AdministrationController, AuthController, MyDayController, PatientRequestsController, StaffController,
+    PatientsController, DaysController, AdministrationController, AuthController, MyDayController, NotificationsController,
+    PatientRequestsController, StaffController,
   ],
   providers: [
     ClinicSettingsService, MedicationsService, MeetingsService, PatientsService, DaysService, AdministrationService,
-    AuthService, MyDayService, RequestsService, { provide: APP_GUARD, useClass: AuthGuard },
+    AuthService, MyDayService, NotificationsService, RequestsService, { provide: APP_GUARD, useClass: AuthGuard },
+    { provide: PUSH_TRANSPORT, useFactory: firebasePushTransport },
   ],
 })
 export class AppModule {
@@ -70,7 +75,7 @@ export class AppModule {
     return {
       module: AppModule,
       imports: [TypeOrmModule.forRoot(databaseOptions(database))],
-      controllers: debugTools ? [DebugController] : [],
+      controllers: debugTools ? [DebugController, DebugNotificationsController] : [],
       providers: [
         { provide: ALLOW_FUTURE_ADMINISTRATIONS, useValue: allowFutureAdministrations },
         { provide: DEV_AUTH, useValue: development },

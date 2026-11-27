@@ -15,6 +15,7 @@ const config: CapacitorConfig = {
   appId: 'com.octadecimal.medspread',
   appName: 'Medspread',
   webDir: 'apps/web/dist',
+  plugins: { PushNotifications: { presentationOptions: ['alert'] } },
   server: hostname === undefined ? { hostname: 'localhost', androidScheme: 'http' } : { hostname, androidScheme: 'https' },
 };
 

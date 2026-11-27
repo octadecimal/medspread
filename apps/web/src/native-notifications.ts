@@ -1,0 +1,131 @@
+import { Capacitor, registerPlugin } from '@capacitor/core';
+import { PushNotifications } from '@capacitor/push-notifications';
+import { useEffect, useRef, useState } from 'react';
+import { apiRequest, jsonRequest } from './api';
+
+const support = registerPlugin<{ check(): Promise<{ available: boolean; enabled: boolean }> }>('NotificationSupport');
+const devicePath = '/me/notifications/device';
+const lastDeviceTokenKey = 'medspread:notification-device';
+type DeviceStatus = 'checking' | 'idle' | 'registering' | 'enabled' | 'blocked' | 'unavailable' | 'failed';
+
+export function isAndroidApp() {
+  return Capacitor.getPlatform() === 'android';
+}
+
+export function notificationDeviceToken() {
+  return isAndroidApp() ? localStorage.getItem(lastDeviceTokenKey) : null;
+}
+
+export async function clearDeliveredNotifications() {
+  if (isAndroidApp()) await PushNotifications.removeAllDeliveredNotifications();
+}
+
+export function useNativeNotifications(username: string, openDay: () => void) {
+  const [status, setStatus] = useState<DeviceStatus>('checking');
+  const enable = useRef<() => void>();
+
+  useEffect(() => {
+    const storageKey = 'medspread:notification-device:' + username;
+    const controller = new AbortController();
+    const { signal } = controller;
+    let enrolled = localStorage.getItem(storageKey);
+    let bound: string | undefined;
+    let accepting = false;
+    let checking = false;
+    let requested = Boolean(enrolled);
+    let timer: number | undefined;
+    let writes = Promise.resolve();
+    const stop = () => {
+      accepting = false;
+      window.clearTimeout(timer);
+    };
+    const fail = () => {
+      stop();
+      bound = undefined;
+      if (!signal.aborted) setStatus('failed');
+    };
+    const action = PushNotifications.addListener('pushNotificationActionPerformed', (event) => {
+      if (!signal.aborted && event.actionId === 'tap' && event.notification.data?.route === 'my-day') openDay();
+    });
+    const registration = PushNotifications.addListener('registration', ({ value: token }) => {
+      if (signal.aborted || !accepting) return;
+      writes = writes.then(async () => {
+        if (signal.aborted || !accepting || token === bound) return;
+        // A later sign-in can unlink this token if the server registers it but the response is lost.
+        localStorage.setItem(lastDeviceTokenKey, token);
+        await apiRequest(devicePath, { ...jsonRequest('POST', { token }), signal }, 10_000);
+        if (signal.aborted) return;
+        bound = enrolled = token;
+        localStorage.setItem(storageKey, token);
+        window.clearTimeout(timer);
+        setStatus('enabled');
+      }).catch(fail);
+    });
+    const registrationError = PushNotifications.addListener('registrationError', () => {
+      if (!signal.aborted && accepting && !bound) fail();
+    });
+    const listeners = [action, registration, registrationError];
+    const ready = Promise.all(listeners);
+
+    async function check(prompt: boolean) {
+      if (signal.aborted || checking || (accepting && !bound)) return;
+      checking = true;
+      if (prompt) requested = true;
+      try {
+        await ready;
+        const system = await support.check();
+        if (signal.aborted) return;
+        if (!system.available) {
+          setStatus('unavailable');
+          return;
+        }
+        let { receive } = await PushNotifications.checkPermissions();
+        let { enabled } = system;
+        if (signal.aborted) return;
+        if (prompt && (receive === 'prompt' || receive === 'prompt-with-rationale')) {
+          ({ receive } = await PushNotifications.requestPermissions());
+          ({ enabled } = await support.check());
+        }
+        if (signal.aborted) return;
+        if (receive !== 'granted' || !enabled) {
+          stop();
+          await writes;
+          bound = undefined;
+          if (enrolled && !signal.aborted) {
+            await apiRequest(devicePath, { ...jsonRequest('DELETE', { token: enrolled }), signal }, 10_000);
+          }
+          if (!signal.aborted) setStatus(requested || receive !== 'prompt' ? 'blocked' : 'idle');
+          return;
+        }
+        if (bound) return;
+        if (!requested) {
+          setStatus('idle');
+          return;
+        }
+        accepting = true;
+        setStatus('registering');
+        timer = window.setTimeout(fail, 20_000);
+        await PushNotifications.register();
+      } catch {
+        fail();
+      } finally {
+        checking = false;
+      }
+    }
+
+    const resumed = () => {
+      if (document.visibilityState === 'visible') void check(false);
+    };
+    enable.current = () => void check(true);
+    void check(false);
+    document.addEventListener('visibilitychange', resumed);
+    return () => {
+      controller.abort();
+      stop();
+      document.removeEventListener('visibilitychange', resumed);
+      for (const listener of listeners) void listener.then((handle) => handle.remove()).catch(() => {});
+    };
+  }, [username, openDay]);
+
+  return { status, enable: () => enable.current?.() };
+}

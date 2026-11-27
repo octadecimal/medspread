@@ -3,6 +3,7 @@ import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { ApiError, apiRequest, jsonRequest } from './api';
 import { errorMessage, LoadError, useResource } from './catalog/resource';
+import { clearDeliveredNotifications, notificationDeviceToken } from './native-notifications';
 
 export function SignIn({ onSignedIn }: { onSignedIn: (account: AuthAccount) => void }) {
   const accounts = useResource<AuthAccount[]>('/auth/accounts', []);
@@ -19,7 +20,11 @@ export function SignIn({ onSignedIn }: { onSignedIn: (account: AuthAccount) => v
     setBusy(true);
     setError('');
     try {
-      const account = await apiRequest<AuthAccount>('/auth/login', jsonRequest('POST', { username, password: 'test' }));
+      const token = notificationDeviceToken();
+      const account = await apiRequest<AuthAccount>('/auth/login', jsonRequest('POST', {
+        username, password: 'test', ...(token ? { notificationDeviceToken: token } : {}),
+      }));
+      await clearDeliveredNotifications().catch(() => {});
       onSignedIn(account);
     } catch (failure) {
       setError(errorMessage(failure));

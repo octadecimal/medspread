@@ -18,6 +18,8 @@ import { Initial1795564800000 } from './migrations/Initial';
 import { ScheduleProposals1795564800002 } from './migrations/ScheduleProposals';
 import { ScheduleProposalEntity } from '../scheduling/schedule-proposal.entity';
 import { ScopedAdministrationReplan1795564800007 } from './migrations/ScopedAdministrationReplan';
+import { NotificationDeliveryEntity, NotificationDeviceEntity, NotificationPreferenceEntity } from '../notifications/notification.entities';
+import { PatientNotifications1795564800010 } from './migrations/PatientNotifications';
 import { CareRequests1795564800010 } from './migrations/CareRequests';
 import { CareRequestEntity, StaffMemberEntity } from '../requests/request.entities';
 
@@ -36,6 +38,7 @@ export function databaseOptions(database: string): DataSourceOptions {
       PatientEntity, PatientRegimenRevisionEntity, PatientMeetingRevisionEntity, PatientWindowRevisionEntity,
       DayPlanEntity, DayMedicationEntity, DayMeetingEntity, DoseObligationEntity, MutationReceiptEntity, ScheduleProposalEntity,
       AdministrationEventEntity, AdministrationDiscrepancyEntity, StaffMemberEntity, CareRequestEntity,
+      NotificationDeliveryEntity, NotificationDeviceEntity, NotificationPreferenceEntity,
     ],
     migrations: [
       Initial1795564800000, PatientDays1795564800001, ScheduleProposals1795564800002,
@@ -45,6 +48,7 @@ export function databaseOptions(database: string): DataSourceOptions {
       MedicationWindowTiming1795564800008,
       PatientUsernames1795564800009,
       CareRequests1795564800010,
+      PatientNotifications1795564800010,
     ],
   };
 }

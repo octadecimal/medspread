@@ -22,9 +22,13 @@ function itemContent(item: MyDayItem, day: PatientDay) {
   };
 }
 
-function DayItem({ item, day, featured = false }: { item: MyDayItem; day: PatientDay; featured?: boolean }) {
+function DayItem({ item, day, featured = false, closed = false }: {
+  item: MyDayItem; day: PatientDay; featured?: boolean; closed?: boolean;
+}) {
   const { name, status, details, scheduledTime, givenTime, description } = itemContent(item, day);
   const timeLabel = item.scheduledAt ? <time dateTime={item.scheduledAt}>{scheduledTime}</time> : scheduledTime;
+  // For a skipped local end, display the clock change following the last valid millisecond.
+  const closedAt = closed && new Date(Math.ceil(windowEnd(item) / 1000) * 1000).toISOString();
   if (featured) return <div className="grid gap-1 [overflow-wrap:anywhere]">
     <h3 className="text-[19px] leading-snug font-semibold">{name}</h3>
     <div className="flex flex-wrap items-baseline gap-x-2">
@@ -39,6 +43,7 @@ function DayItem({ item, day, featured = false }: { item: MyDayItem; day: Patien
     <div className="min-w-0 [overflow-wrap:anywhere]">
       <h3>{name}</h3>
       <p className="muted">{description}</p>
+      {closedAt && <p className="muted">Window closed at {plannedTime(closedAt, day.date, day.timezone)}</p>}
     </div>
     <span className="status-tag justify-self-start" data-status={status}>
       {givenTime && item.kind === 'medication' ? <>Given at <time dateTime={item.occurredAt ?? undefined}>{givenTime}</time></>
@@ -47,12 +52,16 @@ function DayItem({ item, day, featured = false }: { item: MyDayItem; day: Patien
   </div>;
 }
 
+function windowEnd(item: MyDayItem) {
+  return item.kind === 'medication' && item.windowEndAt ? Date.parse(item.windowEndAt) : Infinity;
+}
+
 function nextItems(day: PatientDay | undefined, now: number) {
   const next: Partial<Record<MyDayItem['kind'], MyDayItem>> = {};
   if (day?.scheduleStatus === 'approved') {
     for (const item of day.items) {
       if (!item.scheduledAt || (item.kind === 'meeting' && Date.parse(item.scheduledAt) < now)) continue;
-      if (item.kind === 'medication' && item.status !== 'pending' && item.status !== 'delayed') continue;
+      if (item.kind === 'medication' && (windowEnd(item) < now || (item.status !== 'pending' && item.status !== 'delayed'))) continue;
       next[item.kind] ??= item;
       if (next.medication && next.meeting) break;
     }
@@ -64,7 +73,7 @@ function visibleSchedule(day: PatientDay, now: number) {
   const { medication, meeting } = nextItems(day, now);
   return JSON.stringify([
     day.scheduleStatus,
-    day.items.map((item) => itemContent(item, day)),
+    day.items.map((item) => [itemContent(item, day), windowEnd(item)]),
     medication && itemContent(medication, day),
     meeting && itemContent(meeting, day),
   ]);
@@ -139,7 +148,18 @@ export function MyDay() {
   }, [request, setRequest]);
   useDayRefresh(snapshot?.day.timezone, request, pending, setRequest);
 
-  const next = nextItems(day, Date.now());
+  const [, refreshClock] = useState(0);
+  const now = Date.now();
+  const windowEnds = day?.items.map(windowEnd) ?? [];
+  const upcomingWindowEnd = Math.min(...windowEnds.filter((end) => end >= now));
+  const closedWindow = windowEnds.some((end) => end < now);
+  useEffect(() => {
+    if (!Number.isFinite(upcomingWindowEnd)) return;
+    const timer = window.setTimeout(() => refreshClock((clock) => clock + 1), upcomingWindowEnd - Date.now() + 1);
+    return () => window.clearTimeout(timer);
+  }, [upcomingWindowEnd]);
+
+  const next = nextItems(day, now);
   const updatedAt = snapshot?.updatedAt;
 
   return <>
@@ -165,7 +185,8 @@ export function MyDay() {
             const id = `my-day-next-${kind}`;
             return <section key={kind} aria-labelledby={id} className="card mb-0 border-blue-200 bg-blue-50">
               <h2 id={id} className="mb-1 text-[12px] font-medium text-slate-600">{title}</h2>
-              {item ? <DayItem item={item} day={day} featured /> : <p className="muted">No upcoming {kind} today.</p>}
+              {item ? <DayItem item={item} day={day} featured />
+                : <p className="muted">{kind === 'medication' && closedWindow ? 'Medication window closed.' : `No upcoming ${kind} today.`}</p>}
             </section>;
           })}
         </div>}
@@ -174,7 +195,7 @@ export function MyDay() {
         {day.items.length ? <ol className="daily-list -mx-3 -mb-3">
           {day.items.map((item) => <li key={item.id} aria-label={item.name}
             className={`px-3 last:pb-3${item.kind === 'meeting' ? ' bg-indigo-50 last:rounded-b-lg' : ''}`}>
-            <DayItem item={item} day={day} />
+            <DayItem item={item} day={day} closed={windowEnd(item) < now} />
           </li>)}
         </ol> : <p className="muted">No items to display.</p>}
       </section>

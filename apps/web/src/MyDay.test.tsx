@@ -20,7 +20,7 @@ it.each([
   });
   const medication = (id: string, name: string, time: string, status: 'pending' | 'delayed' | 'given'): Extract<MyDayItem, { kind: 'medication' }> => ({
     id, name, kind: 'medication', status, scheduledAt: `2026-11-24T${time}:00Z`,
-    occurredAt: status === 'given' ? '2026-11-24T14:50:00Z' : null,
+    occurredAt: status === 'given' ? '2026-11-24T14:50:00Z' : null, windowEndAt: null,
     strengthForm: '10 mg tablet', doseInstructions: 'Take with food',
   });
   const upcoming = [medication('next-dose', 'Upcoming dose', medicationAt, 'delayed'), meeting('next-meeting', 'Care team meeting', meetingAt)];
@@ -72,7 +72,7 @@ it.each(['pending', 'delayed'] as const)('keeps an overdue %s dose next until re
   vi.setSystemTime(new Date('2026-11-24T15:00:00Z'));
   const dose = (id: string, name: string, scheduledAt: string, doseStatus: 'pending' | 'delayed' | 'given'): MyDayItem => ({
     kind: 'medication', id, name, scheduledAt, status: doseStatus,
-    strengthForm: '', doseInstructions: '', occurredAt: null,
+    strengthForm: '', doseInstructions: '', occurredAt: null, windowEndAt: null,
   });
   const overdue = dose('overdue', 'Overdue dose', '2026-11-24T14:00:00Z', status);
   const later = dose('later', 'Later dose', '2026-11-24T15:30:00Z', 'pending');
@@ -92,6 +92,29 @@ it.each(['pending', 'delayed'] as const)('keeps an overdue %s dose next until re
   expect(within(screen.getByRole('region', { name: 'Next Meeting' })).getByRole('heading', { name: 'Upcoming meeting' })).toBeTruthy();
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Refresh' })); });
   expect(nextMedication.getByRole('heading', { name: 'Later dose' })).toBeTruthy();
+});
+
+it('shows the window closed after the last eligible instant and preserves the schedule', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-11-25T06:00:00Z'));
+  const day = {
+    date: '2026-11-24', timezone: 'America/Los_Angeles', scheduleStatus: 'approved',
+    items: [{ kind: 'medication', id: 'dose', name: 'Evening medication', scheduledAt: '2026-11-25T06:00:00Z',
+      status: 'pending', strengthForm: '', doseInstructions: '', occurredAt: null, windowEndAt: '2026-11-25T06:00:00Z' },
+    { kind: 'medication', id: 'later', name: 'Later medication', scheduledAt: '2026-11-25T06:30:00Z',
+      status: 'pending', strengthForm: '', doseInstructions: '', occurredAt: null, windowEndAt: '2026-11-25T07:00:00Z' }],
+  };
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json(day)));
+  const opened = await act(async () => render(<MyDay />));
+  const nextMedication = within(screen.getByRole('region', { name: 'Next Medication' }));
+  expect(nextMedication.getByText('Evening medication')).toBeTruthy();
+  expect(nextMedication.queryByText('Medication window closed.')).toBeNull();
+  await act(async () => vi.advanceTimersByTimeAsync(1));
+  expect(nextMedication.getByText('Later medication')).toBeTruthy();
+  expect(within(screen.getByRole('listitem', { name: 'Evening medication' })).getByText('Window closed at 10:00 PM')).toBeTruthy();
+  opened.unmount();
+  await act(async () => render(<MyDay />));
+  expect(within(screen.getByRole('listitem', { name: 'Evening medication' })).getByText('Window closed at 10:00 PM')).toBeTruthy();
 });
 
 it('updates elapsed slots and replaces the open clinic day at midnight', async () => {

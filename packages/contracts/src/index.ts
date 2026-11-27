@@ -161,7 +161,7 @@ export type MyDayItem = {
 } & (
   | { kind: 'meeting'; scheduledAt: string; durationMinutes: number }
   | { kind: 'medication'; scheduledAt: string | null; strengthForm: string; doseInstructions: string;
-      status: DoseStatus; occurredAt: string | null }
+      status: DoseStatus; occurredAt: string | null; windowEndAt: string | null }
 );
 
 export interface MyDay {

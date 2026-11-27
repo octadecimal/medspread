@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { AuthAccount } from '@medspread/contracts';
 import { Inject, Injectable, UnauthorizedException, type OnModuleDestroy } from '@nestjs/common';
@@ -6,6 +6,7 @@ import type { Subscription } from 'rxjs';
 import { DataSource, IsNull } from 'typeorm';
 import { onConnection } from '../database/connection-queue';
 import { myDayChanges } from '../days/my-day-changes';
+import { NotificationDeviceEntity } from '../notifications/notification.entities';
 import { PatientEntity } from '../patients/patient.entities';
 import { ADMIN_USERNAME } from '../patients/patient-username';
 import { StaffMemberEntity } from '../requests/request.entities';
@@ -15,7 +16,7 @@ const cookieName = 'medspread_session';
 const sessionLifetime = 8 * 60 * 60;
 const admin = { username: ADMIN_USERNAME, name: 'Admin', role: 'admin' } as const;
 
-type Session = { patientId: string | null; staffId: string | null; expiresAt: number; lifetime: AbortController };
+type Session = { patientId: string | null; staffId: string | null; expiresAt: number; lifetime: AbortController; deviceSessionKey: string };
 type Identity = Pick<Session, 'patientId' | 'staffId'> & { account: AuthAccount; session: Session };
 export type AuthRequest = IncomingMessage & { identity?: Identity };
 
@@ -30,6 +31,10 @@ function staffAccount({ username, name, jobTitle }: StaffMemberEntity): AuthAcco
 function sessionToken(request: AuthRequest) {
   return request.headers.cookie?.split(';').map((cookie) => cookie.trim())
     .find((cookie) => cookie.startsWith(cookieName + '='))?.slice(cookieName.length + 1);
+}
+
+function deviceSessionKey(token: string) {
+  return createHash('sha256').update(token).digest('hex');
 }
 
 function setSessionCookie(response: ServerResponse, token: string, maxAge: number) {
@@ -90,11 +95,11 @@ export class AuthService implements OnModuleDestroy {
     return null;
   }
 
-  async signIn(username: string, request: AuthRequest, response: ServerResponse): Promise<AuthAccount> {
+  async signIn(username: string, request: AuthRequest, response: ServerResponse, notificationDeviceToken?: string): Promise<AuthAccount> {
     const patient = username === ADMIN_USERNAME ? null : await this.activePatient({ username });
     const staff = username === ADMIN_USERNAME || patient ? null : await this.findStaff({ username });
     if (username !== ADMIN_USERNAME && !patient && !staff) throw new UnauthorizedException('Invalid credentials.');
-    this.revoke(request);
+    await this.revoke(request, notificationDeviceToken);
     const now = performance.now();
     for (const [token, { expiresAt }] of this.sessions) {
       if (expiresAt <= now) this.revokeToken(token);
@@ -103,20 +108,26 @@ export class AuthService implements OnModuleDestroy {
     this.sessions.set(token, {
       patientId: patient?.id ?? null, staffId: staff?.id ?? null,
       expiresAt: now + sessionLifetime * 1000, lifetime: new AbortController(),
+      deviceSessionKey: deviceSessionKey(token),
     });
     setSessionCookie(response, token, sessionLifetime);
     if (patient) return patientAccount(patient);
     return staff ? staffAccount(staff) : admin;
   }
 
-  signOut(request: AuthRequest, response: ServerResponse) {
-    this.revoke(request);
+  async signOut(request: AuthRequest, response: ServerResponse) {
+    await this.revoke(request);
     setSessionCookie(response, '', 0);
   }
 
-  private revoke(request: AuthRequest) {
+  private async revoke(request: AuthRequest, notificationDeviceToken?: string) {
     const token = sessionToken(request);
     if (token) this.revokeToken(token);
+    if (!token && !notificationDeviceToken) return;
+    await onConnection(this.database, () => this.database.manager.createQueryBuilder()
+      .delete().from(NotificationDeviceEntity).where('session_key = :sessionKey OR token = :deviceToken', {
+        sessionKey: token ? deviceSessionKey(token) : null, deviceToken: notificationDeviceToken ?? null,
+      }).execute());
   }
 
   private isActive(token: string, session: Session) {

@@ -1,5 +1,10 @@
 apply plugin: 'com.android.application'
 
+def pushConfigured = file('google-services.json').exists()
+if (pushConfigured) {
+    apply plugin: 'com.google.gms.google-services'
+}
+
 android {
     namespace = "com.octadecimal.medspread"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -9,11 +14,15 @@ android {
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
         versionName "1.0"
+        buildConfigField 'boolean', 'PUSH_CONFIGURED', pushConfigured.toString()
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
+    }
+    buildFeatures {
+        buildConfig true
     }
     buildTypes {
         release {

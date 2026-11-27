@@ -31,6 +31,7 @@ export function parseBody<T>(schema: z.ZodType<T>, value: unknown, field = 'body
 }
 
 export const idSchema = z.uuid().toLowerCase();
+export const deviceTokenSchema = z.string().min(1).max(4096).regex(/^\S+$/);
 export const exactInstant = z.iso.datetime({ offset: true })
   .refine((time) => /T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(time)
     && Number.isFinite(Date.parse(time)), 'Use an exact timestamp with seconds, up to three fractional digits, and an offset.')

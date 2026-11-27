@@ -1,5 +1,5 @@
 import type { AuthAccount, RuntimeConfig } from '@medspread/contracts';
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { apiRequest, sessionExpired } from './api';
 import { ClinicSettings } from './ClinicSettings';
@@ -7,6 +7,8 @@ import { Medications } from './catalog/Medications';
 import { Meetings } from './catalog/Meetings';
 import { errorMessage, LoadError, useResource } from './catalog/resource';
 import { MyDay } from './MyDay';
+import { isAndroidApp, clearDeliveredNotifications } from './native-notifications';
+import { NotificationPreferences } from './NotificationPreferences';
 import { Patients } from './patients/Patients';
 import { PatientRequests } from './requests/PatientRequests';
 import { StaffDirectory } from './requests/StaffDirectory';
@@ -65,6 +67,7 @@ export function App() {
     setSignOutError('');
     try {
       await apiRequest('/auth/logout', { method: 'POST' });
+      await clearDeliveredNotifications().catch(() => {});
       session.data.set(null);
       notifySessionChange();
     } catch (error) {
@@ -80,15 +83,26 @@ export function App() {
   const error = signOutError && <p className="error" role="alert">{signOutError}</p>;
   if (account.role === 'admin') return <AdminApp accountControls={accountControls} error={error} />;
   if (account.role === 'staff') return <StaffApp key={account.username} accountControls={accountControls} error={error} />;
-  return <PatientApp key={account.username} accountControls={accountControls} error={error} />;
+  return <PatientApp key={account.username} username={account.username} accountControls={accountControls} error={error} />;
 }
 
 type AppShellProps = { accountControls: ReactNode; error: ReactNode };
 
-function PatientApp({ accountControls, error }: AppShellProps) {
+function PatientApp({ accountControls, error, username }: AppShellProps & { username: string }) {
   const main = useRef<HTMLElement>(null);
   const navigation = useRef<HTMLElement>(null);
   const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const [dayRevision, setDayRevision] = useState(0);
+  const showDay = useRef<() => void>();
+  // Keep the native listener subscribed across route changes.
+  const openDay = useCallback(() => showDay.current?.(), []);
+  useLayoutEffect(() => {
+    showDay.current = () => {
+      if (pathname === '/') setDayRevision((revision) => revision + 1);
+      else navigate('/');
+    };
+  }, [navigate, pathname]);
   useEffect(() => { main.current?.focus(); }, [pathname]);
   useLayoutEffect(() => {
     const bar = navigation.current!;
@@ -124,10 +138,13 @@ function PatientApp({ accountControls, error }: AppShellProps) {
     <main className="shell content patient-content max-w-2xl" ref={main} tabIndex={-1}>
       {error}
       <Routes>
-        <Route path="/" element={<MyDay />} />
+        <Route path="/" element={<MyDay key={dayRevision} />} />
         <Route path="/requests" element={<PatientRequests />} />
         <Route path="*" element={<Navigate replace to="/" />} />
       </Routes>
+      {isAndroidApp() && <div hidden={pathname !== '/'}>
+        <NotificationPreferences username={username} openDay={openDay} />
+      </div>}
     </main>
   </>;
 }

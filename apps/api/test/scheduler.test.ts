@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { generateSchedule as solve, searchSchedule } from '../src/scheduling/scheduler';
 import { runScheduler } from '../src/scheduling/run-scheduler';
+import { effectiveMedicationWindow } from '../src/scheduling/schedule-time';
 
 const rules: MedicationInput = {
   name: 'Example A', strengthForm: 'Example form', doseInstructions: 'Example instructions',
@@ -513,6 +514,19 @@ describe('scheduler', () => {
       { localTime: '01:30', offset: '-07:00' }, { localTime: '01:30', offset: '-08:00' },
     ]);
   });
+
+  it.each([
+    ['2026-03-08', '01:30', '02:30', '09:30:00Z', '09:30:00Z', '09:59:59.999Z'],
+    ['2026-11-01', '01:10', '01:30', '08:30:00Z', '08:10:00Z', '08:30:00Z'],
+    ['2026-11-01', '01:10', '01:30', '09:30:00Z', '09:10:00Z', '09:30:00Z'],
+    ['2026-11-01', '00:30', '02:30', '08:30:00Z', '07:30:00Z', '10:30:00Z'],
+  ])('uses the continuous allowed interval across clock changes (%s, %s–%s, %s)',
+    (date, start, end, scheduled, open, close) => {
+      const day = { date, timezone: 'America/Los_Angeles', medicationWindow: { start, end } };
+      const instant = (time: string) => Date.parse(`${date}T${time}`);
+      expect(effectiveMedicationWindow(day, [{ start: '00:00', end: '22:00' }], instant(scheduled)))
+        .toEqual({ start: instant(open), end: instant(close) });
+    });
 
   it('uses exact given times on the selected date and ignores legacy regimen starts', () => {
     const a = medication('a', { requiredCount: 2, minIntervalMinutes: 60, maxIntervalMinutes: 90 }, at('12:00'));

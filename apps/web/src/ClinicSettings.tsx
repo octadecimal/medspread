@@ -4,6 +4,7 @@ import type { FormEvent } from 'react';
 import { Link } from 'react-router';
 import { ApiError, apiRequest, jsonRequest } from './api';
 import { errorMessage, LoadError, useResource } from './catalog/resource';
+import { DebugNotifications } from './DebugNotifications';
 import { TimeField } from './time';
 
 export function ClinicSettings({ showDebug = false }: { showDebug?: boolean }) {
@@ -105,6 +106,7 @@ export function ClinicSettings({ showDebug = false }: { showDebug?: boolean }) {
         </fieldset>
         {debug.failure.get() && <p className="error" role="alert">{debug.failure.get()}</p>}
         {debug.message.get() && <p role="status">{debug.message.get()}</p>}
+        <DebugNotifications key={debug.resets.get()} disabled={status.saving.get() || debug.busy.get()} />
       </section>}
     </>
   );

@@ -7,6 +7,7 @@ import { readReceivedAdministrations } from '../administrations/administration.r
 import { onConnection } from '../database/connection-queue';
 import { checkVersion, idempotentWrite, versionConflict } from '../database/versioned-write';
 import { PatientWindowRevisionEntity } from '../patients/patient.entities';
+import { sameTimeZone } from '../scheduling/schedule-time';
 import {
   addMeetingRevision, addRegimenRevision, addWindowRevision, findPatient, patientMeetings, patientRegimen,
   PatientsService, requireActivePatient, resolveMeeting,
@@ -128,6 +129,13 @@ export async function readDay(manager: EntityManager, day: DayPlanEntity, patien
     scheduledCarryovers: [], scheduleCarryForward: [],
     receivedAdministrations: await readReceivedAdministrations(manager, day),
   };
+}
+
+export async function readApprovedSchedule(manager: EntityManager, day: DayPlanEntity | null, patient: Patient, timezone: string) {
+  if (day?.scheduleStatus !== 'approved' || !sameTimeZone(day.timezone, timezone)) return null;
+  const state = await dayState(manager, day);
+  const { review } = await refreshChanges(manager, patient, day, state);
+  return review ? null : readScheduleDay(manager, day, state);
 }
 
 function isOutstanding(dose: DoseObligationEntity) {

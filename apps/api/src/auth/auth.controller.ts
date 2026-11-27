@@ -2,11 +2,11 @@ import type { ServerResponse } from 'node:http';
 import type { AuthAccount } from '@medspread/contracts';
 import { Body, Controller, Get, Header, HttpCode, Inject, Post, Req, Res, UnauthorizedException } from '@nestjs/common';
 import { z } from 'zod';
-import { parseBody } from '../validation';
+import { deviceTokenSchema, parseBody } from '../validation';
 import { DevelopmentOnly, Public } from './auth.guard';
 import { AuthService, type AuthRequest } from './auth.service';
 
-const loginInput = z.strictObject({ username: z.string().min(1), password: z.string() });
+const loginInput = z.strictObject({ username: z.string().min(1), password: z.string(), notificationDeviceToken: deviceTokenSchema.optional() });
 
 @Controller('auth')
 export class AuthController {
@@ -31,15 +31,15 @@ export class AuthController {
   @Header('Cache-Control', 'no-store')
   @HttpCode(200)
   login(@Body() body: unknown, @Req() request: AuthRequest, @Res({ passthrough: true }) response: ServerResponse) {
-    const { username, password } = parseBody(loginInput, body);
+    const { username, password, notificationDeviceToken } = parseBody(loginInput, body);
     if (password !== 'test') throw new UnauthorizedException('Invalid credentials.');
-    return this.auth.signIn(username, request, response);
+    return this.auth.signIn(username, request, response, notificationDeviceToken);
   }
 
   @Post('logout')
   @DevelopmentOnly()
   @HttpCode(204)
   logout(@Req() request: AuthRequest, @Res({ passthrough: true }) response: ServerResponse) {
-    this.auth.signOut(request, response);
+    return this.auth.signOut(request, response);
   }
 }

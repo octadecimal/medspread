@@ -48,6 +48,38 @@ export function occurrences(day: Pick<ScheduleDay, 'date' | 'timezone'>, time: s
   return (earlier.equals(later) ? [earlier] : [earlier, later]).filter((value) => includeGap || value.toPlainDateTime().equals(local));
 }
 
+function windowEdge(day: Pick<ScheduleDay, 'date' | 'timezone'>, window: LocalWindow, at: number, edge: keyof LocalWindow): number {
+  const start = edge === 'start';
+  const local = zoned(at, day.timezone);
+  const bound = Temporal.Instant.from(`${day.date}T${window[edge]}${local.offset}`).epochMilliseconds;
+  const transition = (start ? zoned(at + 1, day.timezone) : local)
+    .getTimeZoneTransition(start ? 'previous' : 'next')?.epochMilliseconds;
+  if (transition === undefined || (start ? bound >= transition : bound < transition)) return bound;
+
+  // Adjacent instants stay in the same window only when both sides of the clock change qualify.
+  const adjacent = start ? transition - 1 : transition;
+  return localDateAt(adjacent, day.timezone) === day.date && actualWithin(adjacent, day.timezone, window)
+    ? windowEdge(day, window, adjacent, edge) : start ? transition : transition - 1;
+}
+
+export function effectiveMedicationWindow(
+  day: Pick<ScheduleDay, 'date' | 'timezone' | 'medicationWindow'>, allowedWindows: LocalWindow[], at: number,
+) {
+  if (localDateAt(at, day.timezone) !== day.date) return null;
+  const daily = day.medicationWindow;
+  const available = allowedWindows.length ? allowedWindows.map(({ start, end }) => ({
+    start: start < daily.start ? daily.start : start, end: end > daily.end ? daily.end : end,
+  })).filter(({ start, end }) => start <= end).sort((a, b) => a.start.localeCompare(b.start)) : [daily];
+  const contiguous: LocalWindow[] = [];
+  for (const window of available) {
+    const last = contiguous.at(-1);
+    if (!last || last.end < window.start) contiguous.push({ ...window });
+    else if (last.end < window.end) last.end = window.end;
+  }
+  const window = contiguous.find((window) => actualWithin(at, day.timezone, window));
+  return window ? { start: windowEdge(day, window, at, 'start'), end: windowEdge(day, window, at, 'end') } : null;
+}
+
 function meetingOverlap(day: Pick<ScheduleDay, 'date' | 'timezone'>, rules: MeetingInput, start: number, end: number) {
   const elapsed = rules.durationMinutes * minute;
   const overlaps = (time: number) => time < end && time + elapsed > start;

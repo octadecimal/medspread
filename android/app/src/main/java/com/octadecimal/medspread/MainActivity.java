@@ -11,6 +11,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void load() {
+        registerPlugin(NotificationSupport.class);
         super.load();
 
         Uri origin = Uri.parse(bridge.getLocalUrl());

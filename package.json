@@ -27,6 +27,7 @@
   },
   "dependencies": {
     "@capacitor/android": "8.6.3",
-    "@capacitor/core": "8.6.3"
+    "@capacitor/core": "8.6.3",
+    "@capacitor/push-notifications": "8.1.3"
   }
 }
