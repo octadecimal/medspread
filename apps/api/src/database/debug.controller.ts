@@ -1,0 +1,127 @@
+import { randomUUID } from 'node:crypto';
+import { ConflictException, Controller, Delete, HttpCode, Inject, Post } from '@nestjs/common';
+import type { MedicationInput, MeetingInput } from '@medspread/contracts';
+import { DataSource, type EntityManager } from 'typeorm';
+import { MedicationEntity, MeetingEntity } from '../catalog/catalog.entities';
+import { MedicationsService } from '../catalog/medications.service';
+import { clinicSettings, ensurePatientDay } from '../days/days.service';
+import { PatientEntity } from '../patients/patient.entities';
+import { addRegimenRevision } from '../patients/patients.service';
+import { localDateAt } from '../scheduling/schedule-time';
+import { onConnection } from './connection-queue';
+import { MutationReceiptEntity } from './versioned-write';
+
+const valiumWindows = [
+  { start: '06:00', end: '08:00' }, { start: '11:00', end: '13:00' },
+  { start: '16:00', end: '18:00' }, { start: '20:00', end: '22:00' },
+];
+const seedMedications: MedicationInput[] = [
+  { name: 'Hydroxyzine', minIntervalMinutes: 240 },
+  { name: 'Muscle Relaxer', minIntervalMinutes: 240 },
+  { name: 'Valium', allowedWindows: valiumWindows },
+  { name: 'Naltrexone', requiredCount: 1, dailyMaximum: 1, fixedTimes: ['21:00'] },
+].map((medication) => ({
+  strengthForm: '', doseInstructions: '', requiredCount: 0, dailyMaximum: 4,
+  minIntervalMinutes: null, maxIntervalMinutes: null, allowedWindows: [], fixedTimes: [], separations: [],
+  ...medication,
+}));
+const seedMeetings: MeetingInput[] = [
+  { name: 'Morning Group 1', startTime: '09:00', durationMinutes: 60 },
+  { name: 'Morning Group 2', startTime: '10:30', durationMinutes: 60 },
+  { name: 'Afternoon Group 1', startTime: '13:00', durationMinutes: 60 },
+  { name: 'Afternoon Group 2', startTime: '14:30', durationMinutes: 60 },
+];
+const seedPatientKey = 'debug:seed-patient';
+
+@Controller('debug')
+export class DebugController {
+  constructor(
+    @Inject(DataSource) private readonly database: DataSource,
+    @Inject(MedicationsService) private readonly medications: MedicationsService,
+  ) {}
+
+  @Post('seed-medications')
+  @HttpCode(204)
+  seedCatalog() {
+    return onConnection(this.database, () => this.database.transaction(async (manager) => {
+      await this.ensureMedications(manager);
+    }));
+  }
+
+  @Post('seed-meetings')
+  @HttpCode(204)
+  seedMeetingCatalog() {
+    return onConnection(this.database, () => this.database.transaction(async (manager) => {
+      const meetings = await manager.find(MeetingEntity, { select: { name: true } });
+      const names = new Set(meetings.map(({ name }) => name.trim().toLowerCase()));
+      const missing = seedMeetings.filter(({ name }) => !names.has(name.toLowerCase()));
+      if (missing.length > 0) {
+        await manager.insert(MeetingEntity, missing.map((input) => ({ id: randomUUID(), ...input, archivedAt: null })));
+      }
+    }));
+  }
+
+  @Post('seed-patient')
+  @HttpCode(204)
+  seedPatient() {
+    return onConnection(this.database, () => this.database.transaction(async (manager) => {
+      const clinic = await clinicSettings(manager);
+      const date = localDateAt(Date.now(), clinic.timezone);
+      const receipt = await manager.findOneBy(MutationReceiptEntity, { key: seedPatientKey });
+      let patient = receipt ? await manager.findOneByOrFail(PatientEntity, { id: JSON.parse(receipt.response) as string }) : null;
+      if (receipt) {
+        const [startDate] = JSON.parse(receipt.request) as string[];
+        if (startDate && date < startDate) {
+          throw new ConflictException(`The seeded regimen starts on ${startDate}, after today in the configured timezone.`);
+        }
+      }
+      if (!patient) {
+        const entries = await this.ensureMedications(manager);
+        patient = { id: randomUUID(), name: 'John Doe', archivedAt: null, version: 1,
+          medicationWindow: { start: '06:00', end: '22:00' } };
+        await manager.insert(PatientEntity, patient);
+        for (const { id: medicationId, archivedAt, input } of entries) {
+          if (archivedAt) throw new ConflictException(`${input.name} is archived. Add an active catalog entry to seed the patient.`);
+          const rules: MedicationInput = { ...input, requiredCount: input.dailyMaximum };
+          if (input.name === 'Valium') {
+            rules.requiredCount = 2;
+            rules.allowedWindows = [valiumWindows[0]!, valiumWindows[3]!];
+            // A two-hour window cannot fit two doses 150 minutes apart.
+            rules.minIntervalMinutes = 150;
+          }
+          await addRegimenRevision(manager, patient, date, medicationId, { medicationId, rules, regimenStartAt: null });
+        }
+        await manager.insert(MutationReceiptEntity, { key: seedPatientKey, request: JSON.stringify([date]), response: JSON.stringify(patient.id) });
+      }
+      await ensurePatientDay(manager, patient, date, clinic);
+    }));
+  }
+
+  @Delete('database')
+  @HttpCode(204)
+  dropDatabase() {
+    return onConnection(this.database, () => this.database.transaction(async (manager) => {
+      // Keep schema and migrations, and restore the ledger's deletion guards before commit.
+      const guards: { sql: string }[] = await manager.query(`
+        SELECT sql FROM sqlite_master WHERE type = 'trigger'
+        AND name IN ('administration_event_no_delete', 'administration_discrepancy_no_delete')
+      `);
+      await manager.query('DROP TRIGGER administration_event_no_delete');
+      await manager.query('DROP TRIGGER administration_discrepancy_no_delete');
+      await manager.query('PRAGMA defer_foreign_keys = ON');
+      for (const { target } of this.database.entityMetadatas) await manager.deleteAll(target);
+      for (const { sql } of guards) await manager.query(sql);
+    }));
+  }
+
+  private async ensureMedications(manager: EntityManager) {
+    const rows = await manager.find(MedicationEntity, { order: { archivedAt: 'ASC', id: 'ASC' } });
+    const entries = [];
+    for (const input of seedMedications) {
+      const entry = rows.find(({ name }) => name.trim().toLowerCase() === input.name.toLowerCase())
+        ?? await this.medications.createInTransaction(manager, input);
+      entries.push({ id: entry.id, archivedAt: entry.archivedAt, input });
+    }
+    return entries;
+  }
+}

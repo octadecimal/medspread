@@ -1,0 +1,170 @@
+import { randomUUID } from 'node:crypto';
+import type { DayPlan, Medication, Patient, ScheduleProposal } from '@medspread/contracts';
+import request from 'supertest';
+import { DataSource } from 'typeorm';
+import { afterEach, expect, it, vi } from 'vitest';
+import { createApp } from '../src/main';
+
+const settings = { timezone: 'America/Los_Angeles', medicationWindow: { start: '08:00', end: '19:00' } };
+const localDate = '2026-11-26';
+const testTime = '2026-11-27T07:00:00Z';
+const key = () => ({ idempotencyKey: randomUUID() });
+let app: Awaited<ReturnType<typeof createApp>> | undefined;
+
+async function open(development: boolean, environment = 'development') {
+  vi.stubEnv('NODE_ENV', environment);
+  vi.stubEnv('MEDSPREAD_ALLOW_FUTURE_ADMINISTRATIONS', development ? '1' : undefined);
+  app = await createApp(':memory:');
+  await app.init();
+  return request(app.getHttpServer());
+}
+
+afterEach(async () => {
+  await app?.close();
+  app = undefined;
+  vi.unstubAllEnvs();
+  vi.useRealTimers();
+});
+
+it.each([[false, 'development'], [true, 'test']] as const)('keeps debug endpoints unavailable with flag %s in %s', async (flag, env) => {
+  const api = await open(flag, env);
+  await api.post('/api/debug/seed-medications').expect(404);
+  await api.post('/api/debug/seed-meetings').expect(404);
+  await api.post('/api/debug/seed-patient').expect(404);
+  await api.delete('/api/debug/database').expect(404);
+});
+
+it('seeds missing medications while preserving edited and archived entries across repeats', async () => {
+  const api = await open(true);
+  const { body: existing }: { body: Medication } = await api.post('/api/medications').send({
+    name: ' hydroXYZine ', strengthForm: 'Edited', requiredCount: 1, dailyMaximum: 1,
+    allowedWindows: [], fixedTimes: [], minIntervalMinutes: null, maxIntervalMinutes: null, separations: [],
+  }).expect(201);
+  await api.post('/api/debug/seed-medications').expect(204);
+  const { body: records }: { body: Medication[] } = await api.get('/api/medications').expect(200);
+  const valium = records.find(({ name }) => name === 'Valium')!;
+  expect(records).toHaveLength(4);
+  expect(records).toContainEqual(existing);
+  expect(valium).toMatchObject({ requiredCount: 0, allowedWindows: [
+    { start: '06:00', end: '08:00' }, { start: '11:00', end: '13:00' },
+    { start: '16:00', end: '18:00' }, { start: '20:00', end: '22:00' },
+  ] });
+  await api.delete('/api/medications/' + valium.id).expect(204);
+  const archived = (await api.get('/api/medications').expect(200)).body;
+  await api.post('/api/debug/seed-medications').expect(204);
+  await api.get('/api/medications').expect(200, archived);
+});
+
+it('seeds four meeting templates once and preserves edited and archived entries', async () => {
+  const api = await open(true);
+  await Promise.all([api.post('/api/debug/seed-meetings').expect(204), api.post('/api/debug/seed-meetings').expect(204)]);
+  const { body: records } = await api.get('/api/meetings').expect(200);
+  expect(records).toEqual([
+    { id: expect.any(String), name: 'Afternoon Group 1', startTime: '13:00', durationMinutes: 60, archivedAt: null },
+    { id: expect.any(String), name: 'Afternoon Group 2', startTime: '14:30', durationMinutes: 60, archivedAt: null },
+    { id: expect.any(String), name: 'Morning Group 1', startTime: '09:00', durationMinutes: 60, archivedAt: null },
+    { id: expect.any(String), name: 'Morning Group 2', startTime: '10:30', durationMinutes: 60, archivedAt: null },
+  ]);
+  await api.put('/api/meetings/' + records[0].id).send({ name: 'afternoon GROUP 1', startTime: '13:15', durationMinutes: 45 }).expect(200);
+  await api.delete('/api/meetings/' + records[1].id).expect(204);
+  const existing = (await api.get('/api/meetings').expect(200)).body;
+  await api.post('/api/debug/seed-meetings').expect(204);
+  await api.get('/api/meetings').expect(200, existing);
+});
+
+it('seeds the fictional patient and a schedulable draft for the clinic’s local date', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(testTime));
+  const api = await open(true);
+  await api.post('/api/debug/seed-patient').expect(409).expect(({ body }) => expect(body.message).toMatch(/configure/i));
+  await api.get('/api/medications').expect(200, []);
+  await api.put('/api/clinic-settings').send(settings).expect(200);
+  await api.post('/api/debug/seed-meetings').expect(204);
+
+  await Promise.all([api.post('/api/debug/seed-patient').expect(204), api.post('/api/debug/seed-patient').expect(204)]);
+  const { body: patients }: { body: Patient[] } = await api.get('/api/patients').expect(200);
+  expect(patients).toHaveLength(1);
+  const patient = patients[0]!;
+  expect(patient).toMatchObject({ name: 'John Doe', archivedAt: null, medicationWindow: { start: '06:00', end: '22:00' } });
+  const patientPath = '/api/patients/' + patient.id;
+  const dayPath = patientPath + '/days/' + localDate;
+  const { body: day }: { body: DayPlan } = await api.get(dayPath).expect(200);
+  expect(day).toMatchObject({ scheduleStatus: 'draft', meetings: [], medicationWindow: patient.medicationWindow });
+  expect(Object.fromEntries(day.medications.map(({ rules }) => [rules.name, rules.requiredCount]))).toEqual({
+    Hydroxyzine: 4, 'Muscle Relaxer': 4, Valium: 2, Naltrexone: 1,
+  });
+  expect(day.obligations).toHaveLength(11);
+  const valium = day.medications.find(({ rules }) => rules.name === 'Valium')!;
+  expect(valium.rules.allowedWindows).toEqual([{ start: '06:00', end: '08:00' }, { start: '20:00', end: '22:00' }]);
+  const { body: proposal }: { body: ScheduleProposal } = await api.post('/api/days/' + day.id + '/schedule-preview')
+    .send({ ...key(), expectedVersion: day.version }).expect(201);
+  expect(proposal.result.assignments).toHaveLength(11);
+  const naltrexone = day.medications.find(({ rules }) => rules.name === 'Naltrexone')!;
+  expect(proposal.result.assignments.filter((dose) => dose.medicationId === naltrexone.medicationId)
+    .map((dose) => dose.localTime)).toEqual(['21:00']);
+  const valiumTimes = proposal.result.assignments.filter(({ medicationId }) => medicationId === valium.medicationId)
+    .map(({ localTime }) => localTime).sort();
+  expect(valiumTimes).toHaveLength(2);
+  expect(valiumTimes[0]).toMatch(/^(06|07):|^08:00$/);
+  expect(valiumTimes[1]).toMatch(/^(20|21):|^22:00$/);
+
+  await api.put(patientPath).send({ ...key(), expectedVersion: patient.version, name: 'Edited John', medicationWindow: null }).expect(200);
+  await api.post('/api/debug/seed-patient').expect(204);
+  await api.get(patientPath).expect(200).expect(({ body }) => expect(body.name).toBe('Edited John'));
+  await api.get(dayPath).expect(200).expect(({ body }) => expect(body.version).toBe(day.version));
+});
+
+it('explains when a timezone change puts today before the seeded regimen', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(testTime));
+  const api = await open(true);
+  await api.put('/api/clinic-settings').send({ ...settings, timezone: 'UTC' }).expect(200);
+  await api.post('/api/debug/seed-patient').expect(204);
+  await api.put('/api/clinic-settings').send(settings).expect(200);
+  await api.post('/api/debug/seed-patient').expect(409).expect(({ body }) => {
+    expect(body.message).toContain('2026-11-27');
+  });
+});
+
+it('resets all application data and keeps the database usable', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(testTime));
+  const api = await open(true);
+  await api.put('/api/clinic-settings').send(settings).expect(200);
+  await api.post('/api/debug/seed-patient').expect(204);
+  await api.post('/api/meetings').send({ name: 'Fictional meeting', startTime: '09:00', durationMinutes: 20 }).expect(201);
+  const { body: [patient] }: { body: Patient[] } = await api.get('/api/patients').expect(200);
+  const { body: day }: { body: DayPlan } = await api.get('/api/patients/' + patient!.id + '/days/' + localDate).expect(200);
+  await api.post('/api/days/' + day.id + '/schedule-preview').send({ ...key(), expectedVersion: day.version }).expect(201);
+  const dose = day.obligations[0]!;
+  const { body: recorded } = await api.post('/api/doses/' + dose.id + '/events')
+    .send({ ...key(), expectedVersion: day.version, status: 'given', occurredAt: localDate + 'T13:30:00Z' }).expect(201);
+  expect(recorded.event.discrepancies.length).toBeGreaterThan(0);
+  await api.post('/api/events/' + recorded.event.id + '/corrections')
+    .send({ ...key(), expectedVersion: recorded.ownerDayVersion, status: 'missed' }).expect(201);
+  const db = app!.get(DataSource);
+  const guardQuery = "SELECT name, sql FROM sqlite_master WHERE type = 'trigger' ORDER BY name";
+  const guards = await db.query(guardQuery);
+  expect(guards).toHaveLength(5);
+
+  await db.query(`CREATE TRIGGER fail_reset BEFORE DELETE ON administration_event
+    BEGIN SELECT RAISE(ABORT, 'Test reset failure'); END`);
+  app!.useLogger(false);
+  await api.delete('/api/debug/database').expect(500);
+  await db.query('DROP TRIGGER fail_reset');
+  await api.get('/api/clinic-settings').expect(200, settings);
+  await api.get('/api/doses/' + dose.id + '/events').expect(200).expect(({ body }) => expect(body.events).toHaveLength(2));
+  expect(await db.query(guardQuery)).toEqual(guards);
+
+  await api.delete('/api/debug/database').expect(204);
+  for (const { tableName } of db.entityMetadatas) {
+    expect(await db.query(`SELECT COUNT(*) AS count FROM "${tableName}"`), tableName).toEqual([{ count: 0 }]);
+  }
+  await api.get('/api/clinic-settings').expect(200, 'null');
+  await api.put('/api/clinic-settings').send(settings).expect(200);
+  await api.post('/api/debug/seed-patient').expect(204);
+  await api.get('/api/patients').expect(200).expect(({ body }) => expect(body).toHaveLength(1));
+  await api.get('/api/patients/' + patient!.id).expect(404);
+  expect(await db.query(guardQuery)).toEqual(guards);
+  expect(await db.query('PRAGMA foreign_key_check')).toEqual([]);
+});

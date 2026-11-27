@@ -214,20 +214,6 @@ function MedicationEditor({ row, rows, errors, header, busy, cancel, renderForm 
   </>;
 }
 
-const debugMedications: MedicationInput[] = [
-  { name: 'Hydroxyzine', minIntervalMinutes: 240 },
-  { name: 'Muscle Relaxer', minIntervalMinutes: 240 },
-  { name: 'Valium', allowedWindows: [
-    { start: '06:00', end: '08:00' }, { start: '11:00', end: '13:00' },
-    { start: '16:00', end: '18:00' }, { start: '20:00', end: '22:00' },
-  ] },
-  { name: 'Naltrexone', requiredCount: 1, dailyMaximum: 1, fixedTimes: ['21:00'] },
-].map((medication) => ({
-  strengthForm: '', doseInstructions: '', requiredCount: 0, dailyMaximum: 4,
-  minIntervalMinutes: null, maxIntervalMinutes: null, allowedWindows: [], fixedTimes: [], separations: [],
-  ...medication,
-}));
-
 export function Medications() {
   return (
     <Catalog<Medication, MedicationInput>
@@ -235,7 +221,6 @@ export function Medications() {
       title="Medications"
       noun="medication"
       standaloneEditor
-      debugSeed={import.meta.env.DEV ? debugMedications : undefined}
       readForm={readMedication}
       renderEditor={(props) => <MedicationEditor key={props.row?.id} {...props} />}
       summarize={(row) => [row.strengthForm, `${row.requiredCount} required daily`, `${row.dailyMaximum} maximum`].filter(Boolean).join(' · ')}

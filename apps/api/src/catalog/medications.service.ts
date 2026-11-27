@@ -31,11 +31,15 @@ export class MedicationsService {
   }
 
   create(input: MedicationInput) {
-    return this.write(randomUUID(), input, true);
+    return onConnection(this.database, () => this.database.transaction((manager) => this.createInTransaction(manager, input)));
+  }
+
+  createInTransaction(manager: EntityManager, input: MedicationInput) {
+    return this.write(manager, randomUUID(), input, true);
   }
 
   update(id: string, input: MedicationInput) {
-    return this.write(id, input, false);
+    return onConnection(this.database, () => this.database.transaction((manager) => this.write(manager, id, input, false)));
   }
 
   async archive(id: string): Promise<void> {
@@ -75,42 +79,40 @@ export class MedicationsService {
     }));
   }
 
-  private async write(id: string, input: MedicationInput, creating: boolean): Promise<Medication> {
-    return onConnection(this.database, () => this.database.transaction(async (manager) => {
-      if (!creating) {
-        const existing = await this.findRow(manager, id);
-        if (existing.archivedAt) throw new ConflictException('Archived medications cannot be edited.');
-      }
-      const { allowedWindows, fixedTimes, separations, ...fields } = input;
-      const previous = await manager.findBy(MedicationSeparationEntity, { medicationId: id });
-      await checkSeparationTargets(manager, id, separations, previous.map(({ otherMedicationId, minimumMinutes }) => ({
-        medicationId: otherMedicationId, minimumMinutes,
+  private async write(manager: EntityManager, id: string, input: MedicationInput, creating: boolean): Promise<Medication> {
+    if (!creating) {
+      const existing = await this.findRow(manager, id);
+      if (existing.archivedAt) throw new ConflictException('Archived medications cannot be edited.');
+    }
+    const { allowedWindows, fixedTimes, separations, ...fields } = input;
+    const previous = await manager.findBy(MedicationSeparationEntity, { medicationId: id });
+    await checkSeparationTargets(manager, id, separations, previous.map(({ otherMedicationId, minimumMinutes }) => ({
+      medicationId: otherMedicationId, minimumMinutes,
+    })));
+
+    if (creating) {
+      await manager.insert(MedicationEntity, { id, ...fields });
+    } else {
+      await manager.update(MedicationEntity, { id }, fields);
+      await manager.delete(MedicationWindowEntity, { medicationId: id });
+      await manager.delete(MedicationFixedTimeEntity, { medicationId: id });
+      await manager.delete(MedicationSeparationEntity, { medicationId: id });
+    }
+
+    if (allowedWindows.length) {
+      await manager.insert(MedicationWindowEntity,
+        allowedWindows.map((window, position) => ({ medicationId: id, position, ...window })));
+    }
+    if (fixedTimes.length) {
+      await manager.insert(MedicationFixedTimeEntity,
+        fixedTimes.map((time, position) => ({ medicationId: id, position, time })));
+    }
+    if (separations.length) {
+      await manager.insert(MedicationSeparationEntity, separations.map(({ medicationId, minimumMinutes }, position) => ({
+        medicationId: id, otherMedicationId: medicationId, position, minimumMinutes,
       })));
-
-      if (creating) {
-        await manager.insert(MedicationEntity, { id, ...fields });
-      } else {
-        await manager.update(MedicationEntity, { id }, fields);
-        await manager.delete(MedicationWindowEntity, { medicationId: id });
-        await manager.delete(MedicationFixedTimeEntity, { medicationId: id });
-        await manager.delete(MedicationSeparationEntity, { medicationId: id });
-      }
-
-      if (allowedWindows.length) {
-        await manager.insert(MedicationWindowEntity,
-          allowedWindows.map((window, position) => ({ medicationId: id, position, ...window })));
-      }
-      if (fixedTimes.length) {
-        await manager.insert(MedicationFixedTimeEntity,
-          fixedTimes.map((time, position) => ({ medicationId: id, position, time })));
-      }
-      if (separations.length) {
-        await manager.insert(MedicationSeparationEntity, separations.map(({ medicationId, minimumMinutes }, position) => ({
-          medicationId: id, otherMedicationId: medicationId, position, minimumMinutes,
-        })));
-      }
-      return { id, ...input, archivedAt: null };
-    }));
+    }
+    return { id, ...input, archivedAt: null };
   }
 }
 

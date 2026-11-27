@@ -208,6 +208,29 @@ async function setMeeting(
   });
 }
 
+export async function ensurePatientDay(
+  manager: EntityManager, patient: Patient, date: string, configuredClinic?: ClinicSettingsEntity,
+) {
+  const patientId = patient.id;
+  const existing = await manager.findOneBy(DayPlanEntity, { patientId, date });
+  if (existing) return existing;
+  requireActivePatient(patient);
+  const clinic = configuredClinic ?? await clinicSettings(manager);
+  const day = manager.create(DayPlanEntity, {
+    id: randomUUID(), patientId, date, timezone: clinic.timezone, version: 1, scheduleCarryForward: [], scheduleStatus: 'draft',
+    scheduleFrom: null,
+    ...await baselineWindow(manager, patient, date, clinic),
+  });
+  await manager.insert(DayPlanEntity, day);
+  for (const entry of await patientRegimen(manager, patientId, date)) {
+    await setMedication(manager, day, undefined, entry.medicationId, entry, false);
+  }
+  for (const entry of await patientMeetings(manager, patientId, date)) {
+    await setMeeting(manager, day, undefined, entry.meetingId, entry, false);
+  }
+  return day;
+}
+
 @Injectable()
 export class DaysService {
   constructor(
@@ -226,23 +249,7 @@ export class DaysService {
   create(patientId: string, date: string, input: IdempotentWrite): Promise<DayPlan> {
     return idempotentWrite(this.database, ['day:create', patientId, date].join(':'), input, async (manager) => {
       const patient = await findPatient(manager, patientId);
-      const existing = await manager.findOneBy(DayPlanEntity, { patientId, date });
-      if (existing) return readDay(manager, existing, patient);
-      requireActivePatient(patient);
-      const clinic = await clinicSettings(manager);
-      const day = manager.create(DayPlanEntity, {
-        id: randomUUID(), patientId, date, timezone: clinic.timezone, version: 1, scheduleCarryForward: [], scheduleStatus: 'draft',
-        scheduleFrom: null,
-        ...await baselineWindow(manager, patient, date, clinic),
-      });
-      await manager.insert(DayPlanEntity, day);
-      for (const entry of await patientRegimen(manager, patientId, date)) {
-        await setMedication(manager, day, undefined, entry.medicationId, entry, false);
-      }
-      for (const entry of await patientMeetings(manager, patientId, date)) {
-        await setMeeting(manager, day, undefined, entry.meetingId, entry, false);
-      }
-      return readDay(manager, day, patient);
+      return readDay(manager, await ensurePatientDay(manager, patient, date), patient);
     });
   }
 

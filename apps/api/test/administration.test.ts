@@ -105,7 +105,7 @@ it('records and corrects outcomes without staff names or reasons, even when a di
 });
 
 it('rejects future actual times on both records and corrections without changing history', async () => {
-  await api.get('/api/runtime-config').expect(200, { allowFutureAdministrations: false });
+  await api.get('/api/runtime-config').expect(200, { allowFutureAdministrations: false, debugTools: false });
   const { day } = await setup();
   const path = events(day.obligations[0]!.id);
   const valid = given(day, date + 'T08:00:00Z');
@@ -138,7 +138,7 @@ it('allows future records and corrections in testing mode and timestamps both at
   expect(corrected.event).toMatchObject({
     occurredAt: correctedTime, recordedAt: date + 'T07:05:00.000Z', supersedesEventId: recorded.event.id,
   });
-  await api.get('/api/runtime-config').expect(200, { allowFutureAdministrations: true });
+  await api.get('/api/runtime-config').expect(200, { allowFutureAdministrations: true, debugTools: false });
 });
 
 it('rejects testing mode at production startup', async () => {
