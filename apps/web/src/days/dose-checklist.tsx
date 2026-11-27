@@ -1,5 +1,7 @@
 import type { Immutable } from '@hookstate/core';
 import type { AdministrationStatus, DayPlan, DoseStatus } from '@medspread/contracts';
+import { useEffect } from 'react';
+import { useLocation } from 'react-router';
 import { clinicTimestamp, plannedTime } from './clinic-time';
 import type { DialogTrigger } from './day-dialog';
 
@@ -13,9 +15,23 @@ export type DoseDialogSelection = DialogTrigger & {
   id: string; ownerDayId: string; mode: 'history' | 'correct' | 'record' | 'pin'; status?: typeof recordStatuses[number];
 };
 
+export const doseHeadingId = (id: string) => 'dose-' + id;
+
 export function DoseChecklist({ day, archived, busy, open }: {
   day: Immutable<DayPlan>; archived: boolean; busy: boolean; open: (selection: DoseDialogSelection) => void;
 }) {
+  const { hash, key } = useLocation();
+  useEffect(() => {
+    if (!hash.startsWith('#dose-')) return;
+    let id: string;
+    try {
+      id = decodeURIComponent(hash.slice(1));
+    } catch {
+      return;
+    }
+    (document.getElementById(id) ?? document.getElementById('dose-checklist-heading'))?.focus();
+  }, [hash, key]);
+
   const doses = day.obligations.map((dose) => ({
     dose, time: dose.currentPlannedAt ? Date.parse(dose.currentPlannedAt) : Number.MAX_SAFE_INTEGER,
   })).sort((a, b) => a.time - b.time || a.dose.ordinal - b.dose.ordinal || a.dose.id.localeCompare(b.dose.id));
@@ -29,16 +45,17 @@ export function DoseChecklist({ day, archived, busy, open }: {
         const details = [rules.strengthForm, rules.doseInstructions].filter(Boolean).join(' · ');
         const openDose = (trigger: HTMLElement, mode: DoseDialogSelection['mode'], status?: DoseDialogSelection['status']) =>
           open({ trigger, mode, id: dose.id, ownerDayId: day.id, status });
-        return <li key={dose.id} aria-labelledby={'dose-' + dose.id}>
+        const headingId = doseHeadingId(dose.id);
+        return <li key={dose.id} aria-labelledby={headingId}>
           <div className="dose-heading">
-            <h3 id={'dose-' + dose.id}>{rules.name} <span className="muted">· Dose {dose.ordinal}</span></h3>
+            <h3 id={headingId} tabIndex={-1}>{rules.name} <span className="muted">· Dose {dose.ordinal}</span></h3>
             <span className="status-tag" data-status={dose.status}>{statusLabels[dose.status]}</span>
           </div>
           {details && <p>{details}</p>}
           <p className="muted">{dose.currentPlannedAt ? 'Planned ' + plannedTime(dose.currentPlannedAt, day.date, day.timezone) : 'Unscheduled'}</p>
           {dose.pinnedAt && <p className="muted">Pinned {clinicTimestamp(dose.pinnedAt, day.timezone)}</p>}
           {dose.cancellationReason && <p className="muted">{dose.cancellationReason}</p>}
-          <div className="actions dose-actions" onFocus={(event) => event.target.scrollIntoView({ block: 'nearest', inline: 'nearest' })}>
+          <div className="actions dose-actions">
             {!archived && outstanding && recordStatuses.filter((status) => status !== dose.status).map((status) =>
               <button type="button" key={status} className={status === 'given' ? 'primary' : undefined} disabled={busy} onClick={(event) =>
                 openDose(event.currentTarget, 'record', status)}>{statusLabels[status]}</button>)}

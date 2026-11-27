@@ -1,6 +1,6 @@
 import type { CatalogRecord, FieldError } from '@medspread/contracts';
 import { type Immutable, useHookstate } from '@hookstate/core';
-import { useLayoutEffect, useRef, type FormEvent, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, type FormEvent, type ReactNode } from 'react';
 import { ApiError, apiRequest, jsonRequest } from '../api';
 import { errorMessage, LoadError, useResource } from './resource';
 
@@ -31,7 +31,9 @@ export function Catalog<T extends NamedRecord, Input>({
   path, title, noun, standaloneEditor = false, renderEditor, readForm, summarize, compare,
 }: CatalogProps<T, Input>) {
   const resource = useResource<T[]>(path, []);
-  const ui = useHookstate({ editing: null as string | null, busy: false, failure: '', fieldErrors: [] as FieldError[] });
+  const ui = useHookstate({
+    editing: null as string | null, archiving: null as string | null, busy: false, failure: '', fieldErrors: [] as FieldError[],
+  });
   const loading = resource.loading.get();
   const loadError = resource.failure.get();
   const rows = resource.data.get({ noproxy: true });
@@ -39,13 +41,19 @@ export function Catalog<T extends NamedRecord, Input>({
   const active = ordered.filter((row) => !row.archivedAt);
   const archived = ordered.filter((row) => row.archivedAt);
   const editing = ui.editing.get();
+  const archiving = ui.archiving.get();
   const busy = ui.busy.get();
+  const actionsDisabled = busy || editing !== null || archiving !== null;
   const error = ui.failure.get();
   const current = active.find((row) => row.id === editing);
   const editorScreen = standaloneEditor && editing !== null;
   const editTitle = (current ? 'Edit ' : 'Add ') + noun;
   const heading = useRef<HTMLHeadingElement>(null);
   const wasEditorScreen = useRef(false);
+  const archivePrompt = useId();
+  const archiveCancel = useRef<HTMLButtonElement>(null);
+  const archivedHeading = useRef<HTMLHeadingElement>(null);
+  const archiveTriggerId = useRef('');
 
   useLayoutEffect(() => {
     if (wasEditorScreen.current !== editorScreen) {
@@ -53,6 +61,15 @@ export function Catalog<T extends NamedRecord, Input>({
       heading.current?.focus();
     }
   }, [editorScreen]);
+
+  useLayoutEffect(() => {
+    if (archiving !== null) {
+      if (!busy) archiveCancel.current?.focus();
+    } else if (archiveTriggerId.current && !busy) {
+      (document.getElementById(archiveTriggerId.current) ?? archivedHeading.current)?.focus();
+      archiveTriggerId.current = '';
+    }
+  }, [archiving, busy]);
 
   function edit(id: string | null) {
     ui.merge({ editing: id, failure: '', fieldErrors: [] });
@@ -82,13 +99,15 @@ export function Catalog<T extends NamedRecord, Input>({
   }
 
   async function archive(id: string) {
-    if (ui.busy.get()) return;
+    if (ui.busy.get() || ui.archiving.get() !== id) return;
     const url = path + '/' + id;
     ui.busy.set(true);
     ui.failure.set('');
     try {
       await apiRequest<void>(url, { method: 'DELETE' });
-      replace(await apiRequest<T>(url));
+      const archivedAt = new Date().toISOString();
+      resource.data.set((previous) => previous.map((row) => row.id === id ? { ...row, archivedAt } : row));
+      ui.archiving.set(null);
     } catch (error) {
       ui.failure.set(errorMessage(error));
     } finally {
@@ -100,13 +119,13 @@ export function Catalog<T extends NamedRecord, Input>({
   const header = <>
     <div className="page-heading">
       <h1 ref={heading} tabIndex={standaloneEditor ? -1 : undefined}>{editorScreen ? editTitle : title}</h1>
-      {!editorScreen && <button className="primary" type="button" onClick={() => edit('new')} disabled={loading || !!loadError || editing !== null || busy}>
+      {!editorScreen && <button className="primary" type="button" onClick={() => edit('new')} disabled={loading || !!loadError || actionsDisabled}>
         Add {noun}
       </button>}
     </div>
     {loading && <p role="status">Loading {plural}…</p>}
     {loadError && <LoadError message={loadError} retry={resource.retry} />}
-    {error && <p className="error" role="alert">{error}</p>}
+    {error && archiving === null && <p className="error" role="alert">{error}</p>}
   </>;
   const cancel = () => edit(null);
   return (
@@ -137,10 +156,23 @@ export function Catalog<T extends NamedRecord, Input>({
                     <strong>{row.name}</strong>
                     <p className="muted">{summarize(row)}</p>
                   </div>
-                  <div className="actions">
-                    <button type="button" aria-label={'Edit ' + row.name} disabled={busy || editing !== null} onClick={() => edit(row.id)}>Edit</button>
-                    <button type="button" aria-label={'Archive ' + row.name} disabled={busy || editing !== null} onClick={() => void archive(row.id)}>Archive</button>
-                  </div>
+                  {archiving === row.id ? <div>
+                    <p id={archivePrompt}>Archive {row.name}?</p>
+                    <div className="actions">
+                      <button type="button" ref={archiveCancel} aria-describedby={archivePrompt} disabled={busy}
+                        onClick={() => ui.merge({ archiving: null, failure: '' })}>Cancel</button>
+                      <button type="button" aria-describedby={archivePrompt} disabled={busy}
+                        onClick={() => void archive(row.id)}>Confirm archive</button>
+                    </div>
+                    {error && <p className="error" role="alert">{error}</p>}
+                  </div> : <div className="actions">
+                    <button type="button" aria-label={'Edit ' + row.name} disabled={actionsDisabled} onClick={() => edit(row.id)}>Edit</button>
+                    <button id={`${archivePrompt}-${row.id}`} type="button" aria-label={'Archive ' + row.name}
+                      disabled={actionsDisabled} onClick={(event) => {
+                        archiveTriggerId.current = event.currentTarget.id;
+                        ui.merge({ archiving: row.id, failure: '' });
+                      }}>Archive</button>
+                  </div>}
                 </li>
               ))}
             </ul>
@@ -149,7 +181,7 @@ export function Catalog<T extends NamedRecord, Input>({
       )}
       {!editorScreen && archived.length > 0 && (
         <section className="card" aria-label={'Archived ' + plural}>
-          <h2>Archived {plural}</h2>
+          <h2 ref={archivedHeading} tabIndex={-1}>Archived {plural}</h2>
           <ul className="catalog-list">
             {archived.map((row) => (
               <li key={row.id}>

@@ -6,8 +6,8 @@ import { DoseChecklist, type DoseDialogSelection } from './dose-checklist';
 import { PinDialog, ScheduleReview } from './schedule-review';
 import { Timeline } from './timeline';
 
-export function PatientDay({ day, archived, loading, refresh, update }: {
-  day: Immutable<DayPlan>; archived: boolean; loading: boolean;
+export function PatientDay({ day, patientName, archived, loading, refresh, update }: {
+  day: Immutable<DayPlan>; patientName: string; archived: boolean; loading: boolean;
   refresh: () => void; update: (day: DayPlan) => void;
 }) {
   const [selection, setSelection] = useState<DoseDialogSelection | null>(null);
@@ -20,6 +20,6 @@ export function PatientDay({ day, archived, loading, refresh, update }: {
     </div>
     {selection && (selection.mode === 'pin'
       ? <PinDialog day={day} selection={selection} refresh={refresh} update={update} close={close} />
-      : <AdministrationDialog day={day} selection={selection} archived={archived} close={close} refreshDay={refresh} />)}
+      : <AdministrationDialog day={day} patientName={patientName} selection={selection} archived={archived} close={close} refreshDay={refresh} />)}
   </>;
 }

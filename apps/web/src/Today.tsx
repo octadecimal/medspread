@@ -6,6 +6,7 @@ import { ApiError, apiRequest } from './api';
 import { errorMessage } from './catalog/resource';
 import { plannedTime } from './days/clinic-time';
 import { clinicDate } from './days/day-store';
+import { doseHeadingId } from './days/dose-checklist';
 import { summarizeDoses } from './days/dose-summary';
 import { patientUrl } from './patients/patient-tabs';
 
@@ -100,7 +101,10 @@ function useToday() {
 }
 
 function reviewDays(days: PatientDay[], date: string, timezone: string, now: Date) {
-  const upcoming: { id: string; at: string; when: number; name: string; strengthForm: string; patient: Patient }[] = [];
+  const upcoming: {
+    id: string; at: string; when: number; name: string; strengthForm: string; patient: Patient;
+    ordinal: number; checklistDose: boolean;
+  }[] = [];
   let incomplete = false;
   const attention = days.flatMap((row) => {
     const { patient } = row;
@@ -114,6 +118,7 @@ function reviewDays(days: PatientDay[], date: string, timezone: string, now: Dat
       issues.push('Schedule timezone differs from clinic settings — review schedule');
       return [{ patient, issues, past: 0 }];
     }
+    const checklistIds = new Set(day.obligations.map(({ id }) => id));
     let past = 0;
     for (const { status, obligation } of doses) {
       const at = obligation?.currentPlannedAt;
@@ -123,7 +128,8 @@ function reviewDays(days: PatientDay[], date: string, timezone: string, now: Dat
         if (status === 'pending') past++;
       } else if (day.scheduleStatus === 'approved' && !day.needsRefresh) {
         const { name, strengthForm } = obligation.medication.rules;
-        upcoming.push({ id: obligation.id, at, when, name, strengthForm, patient });
+        const { id, ordinal } = obligation;
+        upcoming.push({ id, at, when, name, strengthForm, patient, ordinal, checklistDose: checklistIds.has(id) });
       }
     }
     return issues.length || past ? [{ patient, issues, past }] : [];
@@ -140,8 +146,9 @@ export function Today() {
   const date = timezone && now ? clinicDate(timezone, now) : '';
   const review = days && timezone && now && patientCount ? reviewDays(days, date, timezone, now) : null;
   const complete = !pending && review && !review.incomplete;
-  const scheduleLink = (patient: Patient) => (
-    <Link className="font-semibold text-blue-800 underline" to={patientUrl(patient.id, 'Schedule', date)}>{patient.name}</Link>
+  const scheduleLink = (patient: Patient, doseId?: string, label?: string) => (
+    <Link className="font-semibold text-blue-800 underline" aria-label={label}
+      to={patientUrl(patient.id, 'Schedule', date) + (doseId ? '#' + encodeURIComponent(doseHeadingId(doseId)) : '')}>{patient.name}</Link>
   );
 
   return <>
@@ -175,13 +182,16 @@ export function Today() {
     <section className="card" aria-labelledby="today-upcoming">
       <h2 id="today-upcoming">Coming up</h2>
       <ol className="daily-list">
-        {timezone && review?.upcoming.slice(0, upcomingLimit).map(({ id, patient, name, strengthForm, at }) => <li key={patient.id + '/' + id}>
-          <div className="timeline-dose-row">
-            <time className="font-semibold" dateTime={at}>{plannedTime(at, date, timezone)}</time>
-            {scheduleLink(patient)}
-            <span className="timeline-medication">{name}{strengthForm && ' · ' + strengthForm}</span>
-          </div>
-        </li>)}
+        {timezone && review?.upcoming.slice(0, upcomingLimit).map(({ id, patient, name, strengthForm, at, ordinal, checklistDose }) => {
+          const time = plannedTime(at, date, timezone);
+          return <li key={patient.id + '/' + id}>
+            <div className="timeline-dose-row">
+              <time className="font-semibold" dateTime={at}>{time}</time>
+              {checklistDose ? scheduleLink(patient, id, [patient.name, name, 'Dose ' + ordinal, time].join(' · ')) : scheduleLink(patient)}
+              <span className="timeline-medication">{name}{strengthForm && ' · ' + strengthForm}</span>
+            </div>
+          </li>;
+        })}
       </ol>
       {complete && !review.upcoming.length && <p className="muted">No upcoming doses.</p>}
       {review && review.upcoming.length > upcomingLimit && <p className="muted mt-2">

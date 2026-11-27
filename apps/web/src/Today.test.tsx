@@ -103,10 +103,43 @@ it('shows effective outcomes and the earliest ten clinic-day slots across active
   expect(rows.map((row) => within(row).getByText(/6:\d\d PM/).textContent)).toEqual(
     ['6:00 PM', '6:04 PM', '6:05 PM', '6:11 PM', '6:12 PM', '6:13 PM', '6:14 PM', '6:15 PM', '6:16 PM', '6:17 PM'],
   );
-  expect(within(rows[0]!).getByRole('link', { name: 'Beta' }).getAttribute('href')).toBe('/patients/beta/schedule?date=' + today);
+  expect(within(rows[0]!).getByRole('link', { name: /Beta.*Example medication.*6:00 PM/ }).getAttribute('href'))
+    .toBe('/patients/beta/schedule?date=' + today + '#dose-first');
+  expect(within(rows[1]!).getByRole('link', { name: 'Alpha' }).getAttribute('href')).toBe('/patients/alpha/schedule?date=' + today);
   expect(within(rows[1]!).getByText('Example medication · 10 mg tablet')).toBeTruthy();
   expect(upcoming().getByText('Showing 10 of 12 upcoming doses.')).toBeTruthy();
   expect(requests.mock.calls.some(([url]) => String(url).includes('/archived/days/'))).toBe(false);
+});
+
+it('focuses the selected upcoming dose on the requested patient day once it loads', async () => {
+  const user = userEvent.setup();
+  const schedule = day('alpha', {
+    obligations: [dose('first', 'pending', '2026-11-25T02:15:00Z'),
+      { ...dose('second', 'pending', '2026-11-25T02:30:00Z'), ordinal: 2 }],
+  });
+  let resolveSchedule!: (response: Response) => void;
+  const pendingSchedule = new Promise<Response>((resolve) => { resolveSchedule = resolve; });
+  let reads = 0;
+  const requests = setup([patient('Alpha'), patient('Beta')], (id, date) => {
+    if (id !== 'alpha' || date !== today) return Response.json(day(id));
+    return ++reads === 1 ? Response.json(schedule) : pendingSchedule;
+  });
+
+  const selectedRow = (await upcoming().findByText('6:30 PM')).closest('li')!;
+  const link = within(selectedRow).getByRole('link');
+  link.focus();
+  await user.keyboard('{Enter}');
+  await screen.findByText('Loading patient day...');
+  expect(screen.queryByRole('region', { name: 'Dose checklist' })).toBeNull();
+  resolveSchedule(Response.json(schedule));
+
+  const checklist = within(await screen.findByRole('region', { name: 'Dose checklist' }));
+  const selected = checklist.getByRole('heading', { name: 'Example medication · Dose 2' });
+  expect(document.activeElement).toBe(selected);
+  expect(screen.getByLabelText<HTMLInputElement>('Patient day').value).toBe(today);
+  expect(screen.getByRole('heading', { name: 'Alpha', level: 1 })).toBeTruthy();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(requests.mock.calls.some(([, options]) => options?.method && options.method !== 'GET')).toBe(false);
 });
 
 it('names unavailable patients, flags unready schedules and clears partial data after Refresh', async () => {
@@ -172,7 +205,7 @@ it('clears previous dates at clinic midnight and ignores older in-flight refresh
     return Response.json(day('alpha', { obligations: [dose('pending', 'pending', '2026-11-25T07:30:00Z')] }));
   });
   await upcoming().findByText('11:30 PM');
-  const focused = upcoming().getByRole('link', { name: 'Alpha' });
+  const focused = upcoming().getByRole('link');
   focused.focus();
   fireEvent(window, new Event('focus'));
   await vi.waitFor(() => expect(dayReads).toBe(2));

@@ -31,10 +31,7 @@ it('rerenders the Hookstate-backed meeting list after adding, editing and archiv
     .mockResolvedValueOnce(Response.json([]))
     .mockResolvedValueOnce(Response.json(meeting, { status: 201 }))
     .mockResolvedValueOnce(Response.json({ ...meeting, name: 'Revised example meeting' }))
-    .mockResolvedValueOnce(new Response(null, { status: 204 }))
-    .mockResolvedValueOnce(Response.json({
-      ...meeting, name: 'Revised example meeting', archivedAt: '2026-11-24T12:00:00.000Z',
-    }));
+    .mockResolvedValueOnce(new Response(null, { status: 204 }));
   stubCatalogFetch(requests);
 
   render(<MemoryRouter initialEntries={['/patients']}><App /></MemoryRouter>);
@@ -60,10 +57,65 @@ it('rerenders the Hookstate-backed meeting list after adding, editing and archiv
   await screen.findByText('Revised example meeting');
   expect(screen.queryByText(meeting.name)).toBeNull();
 
-  await user.click(screen.getByRole('button', { name: 'Archive Revised example meeting' }));
+  const archive = () => screen.getByRole('button', { name: 'Archive Revised example meeting' });
+  archive().focus();
+  await user.keyboard('{Enter}');
+  expect(screen.getByText('Archive Revised example meeting?')).toBeTruthy();
+  expect(requests).toHaveBeenCalledTimes(3);
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }));
+  await user.keyboard('{Enter}');
+  expect(requests).toHaveBeenCalledTimes(3);
+  expect(screen.queryByText('Archive Revised example meeting?')).toBeNull();
+  expect(document.activeElement).toBe(archive());
+
+  await user.keyboard('{Enter}');
+  await user.tab();
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Confirm archive' }));
+  await user.keyboard('{Enter}');
   await screen.findByText('No active meetings.');
-  expect(screen.getByText('Revised example meeting')).toBeDefined();
+  expect(within(screen.getByRole('region', { name: 'Archived meetings' })).getByText('Revised example meeting')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Edit Revised example meeting' })).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Archived meetings' }));
+  expect(requests).toHaveBeenNthCalledWith(4, '/api/meetings/test', { method: 'DELETE' });
+  expect(requests).toHaveBeenCalledTimes(4);
+});
+
+it('keeps medication archive confirmation available after a failed request', async () => {
+  const user = userEvent.setup();
+  const medication = {
+    id: 'example', name: 'Example medication', archivedAt: null, strengthForm: '', doseInstructions: '',
+    requiredCount: 0, dailyMaximum: 1, allowedWindows: [], fixedTimes: [],
+    minIntervalMinutes: null, maxIntervalMinutes: null, separations: [],
+  };
+  const other = { ...medication, id: 'other', name: 'Other medication' };
+  let finishArchive!: (response: Response) => void;
+  const requests = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json([medication, other]))
+    .mockReturnValueOnce(new Promise((resolve) => { finishArchive = resolve; }));
+  stubCatalogFetch(requests);
+
+  render(<MemoryRouter initialEntries={['/medications']}><App /></MemoryRouter>);
+  await user.click(await screen.findByRole('button', { name: 'Archive Example medication' }));
+  expect(screen.getByText('Archive Example medication?')).toBeTruthy();
+  expect(requests).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Add medication' }).disabled).toBe(true);
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Edit Other medication' }).disabled).toBe(true);
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Archive Other medication' }).disabled).toBe(true);
+
+  const confirm = screen.getByRole<HTMLButtonElement>('button', { name: 'Confirm archive' });
+  const cancel = screen.getByRole<HTMLButtonElement>('button', { name: 'Cancel' });
+  await user.click(confirm);
+  expect(confirm.disabled).toBe(true);
+  expect(cancel.disabled).toBe(true);
+  expect(requests).toHaveBeenNthCalledWith(2, '/api/medications/example', { method: 'DELETE' });
+  finishArchive(Response.json({ message: 'Archive unavailable.' }, { status: 500 }));
+
+  expect((await screen.findByRole('alert')).textContent).toBe('Archive unavailable.');
+  expect(confirm.disabled).toBe(false);
+  expect(cancel.disabled).toBe(false);
+  await user.click(cancel);
+  expect(screen.getByRole('button', { name: 'Archive Example medication' })).toBe(document.activeElement);
+  expect(screen.queryByRole('alert')).toBeNull();
 });
 
 it('shows meeting start and end times across noon and midnight', async () => {

@@ -44,11 +44,14 @@ export function Timeline({ day }: { day: Immutable<DayPlan> }) {
       }));
     }),
   ].sort((a, b) => a.when - b.when);
-  return <section className="card timeline" aria-labelledby="timeline-heading">
-    <h2 id="timeline-heading">Daily timeline</h2>
-    {!entries.length && <p className="muted">No doses or meetings on this day.</p>}
-    <ol className="daily-list">
-      {entries.map(({ key, content }) => <li key={key}>{content}</li>)}
-    </ol>
-  </section>;
+  return <>
+    <a className="nav-link dose-checklist-jump" href="#dose-checklist-heading">Jump to dose checklist</a>
+    <section className="card timeline" aria-labelledby="timeline-heading">
+      <h2 id="timeline-heading">Daily timeline</h2>
+      {!entries.length && <p className="muted">No doses or meetings on this day.</p>}
+      <ol className="daily-list">
+        {entries.map(({ key, content }) => <li key={key}>{content}</li>)}
+      </ol>
+    </section>
+  </>;
 }

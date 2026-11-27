@@ -26,8 +26,6 @@ const initialDay: DayPlan = {
 };
 
 beforeEach(() => {
-  // jsdom has no layout or scrolling implementation.
-  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() });
   // jsdom has no native modal implementation.
   Object.defineProperties(HTMLDialogElement.prototype, {
     showModal: { configurable: true, value(this: HTMLDialogElement) { this.open = true; } },
@@ -72,6 +70,43 @@ it('does not clear a stored regimen start when editing visible medication detail
   expect(save.mock.calls[0]![0].value.name).toBe('Updated tablet');
 });
 
+it.each([
+  { section: 'Medications', kind: 'medication', trigger: 'Add medication', row: { id: medication.medicationId, ...medication.rules } },
+  { section: 'Meetings', kind: 'meeting', trigger: 'Assign meeting', row: { id: 'meeting', name: 'Therapy', startTime: '09:00', durationMinutes: 30 } },
+] as const)('explains empty $section choices and keeps unavailable assignments from saving', async ({ section, kind, trigger, row }) => {
+  const user = userEvent.setup();
+  const save = vi.fn();
+  const catalogUrl = '/' + section.toLowerCase();
+  let finishCatalog!: (response: Response) => void;
+  const catalog = vi.fn<typeof fetch>()
+    .mockImplementationOnce(() => new Promise((resolve) => { finishCatalog = resolve; }))
+    .mockResolvedValueOnce(Response.json([{ ...row, archivedAt: '2026-01-01T00:00:00Z' }]))
+    .mockResolvedValueOnce(Response.json([{ ...row, archivedAt: null }]));
+  vi.stubGlobal('fetch', catalog);
+  const assignedMeeting = { meetingId: 'meeting', rules: { name: 'Therapy', startTime: '09:00', durationMinutes: 30 } };
+  render(<MemoryRouter><DaySettings section={section} day={initialDay} revision="1" medications={[medication]}
+    meetings={[assignedMeeting]} archived={false} reload={vi.fn()} save={save} /></MemoryRouter>);
+
+  await user.click(screen.getByRole('button', { name: trigger }));
+  await screen.findByText('Loading catalog…');
+  expect(screen.queryByRole('button', { name: 'Save ' + kind })).toBeNull();
+  finishCatalog(Response.json({ message: 'Catalog unavailable.' }, { status: 503 }));
+  await screen.findByText('Catalog unavailable.');
+  expect(screen.queryByRole('link', { name: 'Open ' + kind + ' catalog' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Save ' + kind })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Retry' }));
+  await screen.findByText('There are no active ' + section.toLowerCase() + ' in the catalog.');
+  expect(screen.getByRole('link', { name: 'Open ' + kind + ' catalog' }).getAttribute('href')).toBe(catalogUrl);
+  expect(screen.queryByRole('button', { name: 'Save ' + kind })).toBeNull();
+
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  await user.click(screen.getByRole('button', { name: trigger }));
+  await screen.findByText('All active ' + section.toLowerCase() + ' are already assigned.');
+  expect(screen.queryByRole('link', { name: 'Open ' + kind + ' catalog' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Save ' + kind })).toBeNull();
+  expect(save).not.toHaveBeenCalled();
+});
+
 it('allows one-click generation of the full day after creating a previously missing patient day', async () => {
   const user = userEvent.setup();
   const dayPath = '/api/patients/patient/days/' + date;
@@ -97,8 +132,10 @@ it('allows one-click generation of the full day after creating a previously miss
     return Response.json({ version: 1, medications: [], meetings: [] });
   });
   vi.stubGlobal('fetch', request);
-  render(<DayWorkspace patient={{ id: 'patient', name: 'Example patient', version: 1, medicationWindow: null, archivedAt: null }}
-    date={date} active="Schedule" canCreate onPatientChanged={vi.fn()} />);
+  render(<MemoryRouter>
+    <DayWorkspace patient={{ id: 'patient', name: 'Example patient', version: 1, medicationWindow: null, archivedAt: null }}
+      date={date} active="Schedule" canCreate onPatientChanged={vi.fn()} />
+  </MemoryRouter>);
 
   await screen.findByText('No plan exists for this date.');
   await user.click(screen.getByRole('button', { name: 'Create patient day' }));
@@ -141,8 +178,10 @@ it('explains why an archived patient cannot create a missing day', async () => {
     return Response.json({ version: 1, medications: [], meetings: [] });
   });
   vi.stubGlobal('fetch', request);
-  render(<DayWorkspace patient={{ id: 'patient', name: 'Example patient', version: 1, medicationWindow: null,
-    archivedAt: '2026-11-24T00:00:00Z' }} date={date} active="Schedule" canCreate onPatientChanged={vi.fn()} />);
+  render(<MemoryRouter>
+    <DayWorkspace patient={{ id: 'patient', name: 'Example patient', version: 1, medicationWindow: null,
+      archivedAt: '2026-11-24T00:00:00Z' }} date={date} active="Schedule" canCreate onPatientChanged={vi.fn()} />
+  </MemoryRouter>);
 
   await screen.findByText('No plan exists for this date.');
   expect(await screen.findByText('Archived patients cannot have new days created.')).toBeTruthy();
@@ -285,7 +324,8 @@ it.each(['record', 'correct'])('automatically replans after a same-day Given %s'
   const eventPath = '/api/doses/dose/events';
   const result = { status: 'optimal', inputVersion: 2, unresolved: [], assignments: [], conflicts: [] };
   const previous = { ...recorded, status: 'missed' as const, occurredAt: null, receivingDate: null };
-  const first = { ...dose, status: correcting ? 'missed' as const : 'pending' as const };
+  const first = { ...dose, status: correcting ? 'missed' as const : 'pending' as const,
+    currentPlannedAt: date + 'T16:00:00Z' };
   const given = { ...first, status: 'given' as const };
   const pending = { ...dose, id: 'next', ordinal: 2, currentPlannedAt: date + 'T20:00:00Z' };
   let day: DayPlan = { ...initialDay, obligations: [first, pending] };
@@ -310,6 +350,11 @@ it.each(['record', 'correct'])('automatically replans after a same-day Given %s'
   const firstRow = within(await screen.findByRole('listitem', { name: 'Example tablet · Dose 1' }));
   await user.click(firstRow.getByRole('button', { name: correcting ? 'Correct' : 'Given' }));
   const dialog = within(await screen.findByRole('dialog'));
+  const summary = await dialog.findByText(correcting ? /Dose 1 · Missed/ : /Dose 1 · Pending/);
+  expect(summary.textContent).toContain('Example tablet · Test form');
+  expect(dialog.getByText('Example patient')).toBeTruthy();
+  expect(dialog.getByText('Planned 8:00 AM')).toBeTruthy();
+  expect(dialog.getByText('2026-11-24 · America/Los_Angeles')).toBeTruthy();
   if (correcting) await user.selectOptions(await dialog.findByLabelText('Outcome'), 'given');
   fireEvent.change(await dialog.findByLabelText('Given at hour'), { target: { value: actualTime.slice(0, 2) } });
   fireEvent.change(dialog.getByLabelText('Given at minute'), { target: { value: actualTime.slice(3) } });
@@ -362,7 +407,7 @@ it.each(['infeasible', 'stale', 'error', 'unconfirmed'])('keeps a saved Given af
   await dialog.findByText(failure === 'unconfirmed' ? 'Dose saved. Could not confirm the updated schedule. Close to refresh and check.'
     : 'Dose saved. The remaining schedule could not be updated.');
   if (failure === 'infeasible') await dialog.findByText('Minimum spacing does not fit.');
-  expect(dialog.getByText('Example tablet · Dose 1 · Given')).toBeTruthy();
+  expect(dialog.getByText('Example tablet · Test form · Dose 1 · Given')).toBeTruthy();
   expect(dialog.getByText('Actual ' + date + ' 8:03:04.123 AM -08:00')).toBeTruthy();
   expect(dialog.queryByText('Administration history')).toBeNull();
   expect(dialog.queryByRole('button', { name: 'Save outcome' })).toBeNull();

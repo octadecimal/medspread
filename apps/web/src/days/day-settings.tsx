@@ -1,5 +1,7 @@
 import type { Immutable } from '@hookstate/core';
+import { Temporal } from '@js-temporal/polyfill';
 import { useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { Link } from 'react-router';
 import type {
   AssignedMeeting, DayEdit, DayPlan, DayRefreshChange, DaySource, EditScope, FieldError, LocalWindow, Medication, Meeting, Patient,
   PatientMeetings, PatientRegimen, RegimenMedication,
@@ -24,11 +26,12 @@ export function readWindow(data: FormData) {
   return { start: String(data.get('windowStart')), end: String(data.get('windowEnd')) };
 }
 
-function ScopeFields() {
+function ScopeFields({ date }: { date: string }) {
+  const label = Temporal.PlainDate.from(date).toLocaleString('en-US', { dateStyle: 'long' });
   return (
     <fieldset className="rule-group scope">
       <legend>Apply this change</legend>
-      <label><input type="radio" name="scope" value="today" defaultChecked /> Today only</label>
+      <label><input type="radio" name="scope" value="today" defaultChecked /> {label} only</label>
       <label><input type="radio" name="scope" value="future" /> Also use for future days</label>
     </fieldset>
   );
@@ -42,15 +45,14 @@ type Editor =
   | { kind: 'window' }
   | { kind: 'refresh' };
 
-function MedicationFields({ editor, rows, assigned, errors }: {
+function MedicationFields({ editor, rows, choices, errors }: {
   editor: Extract<Editor, { kind: 'medication' }>;
   rows: Immutable<Medication[]>;
-  assigned: Immutable<RegimenMedication[]>;
+  choices: Immutable<Medication[]>;
   errors?: readonly FieldError[];
 }) {
   const [id, setId] = useState(editor.entry?.medicationId ?? '');
   const initial = editor.entry;
-  const choices = rows.filter((row) => !row.archivedAt && !assigned.some((entry) => entry.medicationId === row.id));
   const selected = initial ? { ...initial.rules, id, archivedAt: null } : choices.find((row) => row.id === id);
   return (
     <>
@@ -68,14 +70,12 @@ function MedicationFields({ editor, rows, assigned, errors }: {
   );
 }
 
-function MeetingFields({ editor, rows, assigned }: {
+function MeetingFields({ editor, choices }: {
   editor: Extract<Editor, { kind: 'meeting' }>;
-  rows: Immutable<Meeting[]>;
-  assigned: Immutable<AssignedMeeting[]>;
+  choices: Immutable<Meeting[]>;
 }) {
   const [id, setId] = useState(editor.entry?.meetingId ?? '');
   const initial = editor.entry;
-  const choices = rows.filter((row) => !row.archivedAt && !assigned.some((entry) => entry.meetingId === row.id));
   const selected = initial?.rules ?? choices.find((row) => row.id === id);
   return (
     <>
@@ -176,19 +176,27 @@ function EditForm({ editor, day, revision, medications, meetings, reload, save, 
   embedded: boolean;
 }) {
   const catalogPath = editor.kind === 'medication' ? '/medications' : '/meetings';
-  const needsCatalog = (editor.kind === 'medication' && !editor.remove) || (editor.kind === 'meeting' && !editor.entry);
+  const assigning = (editor.kind === 'medication' || editor.kind === 'meeting') && !editor.entry;
+  const needsCatalog = assigning || (editor.kind === 'medication' && !editor.remove);
   const catalog = useResource<(Medication | Meeting)[]>(catalogPath, [], needsCatalog);
   const write = useRecordWrite(reload);
   const [original] = useState(() => ({ revision, save, day, medications, meetings }));
   const stale = original.revision !== revision || (write.error?.status === 409 && write.error.code !== 'pinned-cancellation');
   const catalogRows = catalog.data.get({ noproxy: true });
+  const assignedIds = editor.kind === 'medication'
+    ? original.medications.map((entry) => entry.medicationId)
+    : original.meetings.map((entry) => entry.meetingId);
+  const activeRows = catalogRows.filter((row) => !row.archivedAt);
+  const choices = activeRows.filter((row) => !assignedIds.includes(row.id));
   const action = editor.kind === 'refresh' ? 'Refresh inherited settings'
     : 'remove' in editor && editor.remove ? 'Remove ' + editor.kind : 'Save ' + editor.kind;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (stale) return;
-    if (await original.save(readEdit(editor, new FormData(event.currentTarget), original.day), write.submit)) close();
+    if (stale || write.busy) return;
+    const form = new FormData(event.currentTarget);
+    if (assigning && !choices.some((row) => row.id === form.get('sourceId'))) return;
+    if (await original.save(readEdit(editor, form, original.day), write.submit)) close();
   }
 
   if (needsCatalog && (catalog.loading.get() || catalog.failure.get())) {
@@ -198,13 +206,26 @@ function EditForm({ editor, day, revision, medications, meetings, reload, save, 
       <button type="button" onClick={close}>Cancel</button>
     </div>;
   }
+  if (assigning && choices.length === 0) {
+    const plural = editor.kind === 'medication' ? 'medications' : 'meetings';
+    return <div className={embedded ? undefined : 'card'}>
+      {!embedded && <h3>Assign meeting</h3>}
+      {activeRows.length ? <p>All active {plural} are already assigned.</p> : <>
+        <p>There are no active {plural} in the catalog.</p>
+        <Link className="font-semibold text-blue-800 underline" to={catalogPath}>Open {editor.kind} catalog</Link>
+      </>}
+      <div className="actions">
+        <button type="button" onClick={close}>Cancel</button>
+      </div>
+    </div>;
+  }
   return (
     <form className={embedded ? undefined : 'card'} onSubmit={(event) => void submit(event)}>
       {!embedded && <h3>{action}</h3>}
       {editor.kind === 'medication' && <MedicationFields editor={editor}
         rows={catalogRows.filter((row): row is Immutable<Medication> => 'requiredCount' in row)}
-        assigned={original.medications} errors={write.error?.status === 400 ? write.error.fields : undefined} />}
-      {editor.kind === 'meeting' && <MeetingFields editor={editor} rows={catalogRows.filter((row): row is Immutable<Meeting> => 'startTime' in row)} assigned={original.meetings} />}
+        choices={choices.filter((row): row is Immutable<Medication> => 'requiredCount' in row)} errors={write.error?.status === 400 ? write.error.fields : undefined} />}
+      {editor.kind === 'meeting' && <MeetingFields editor={editor} choices={choices.filter((row): row is Immutable<Meeting> => 'startTime' in row)} />}
       {editor.kind === 'window' && <div className="fields"><WindowFields window={original.day?.medicationWindow ?? null} required /></div>}
       {editor.kind === 'refresh' && (
         <>
@@ -214,7 +235,7 @@ function EditForm({ editor, day, revision, medications, meetings, reload, save, 
           <p className="muted">Daily overrides and dose history will be preserved.</p>
         </>
       )}
-      {day && editor.kind !== 'refresh' && <ScopeFields />}
+      {original.day && editor.kind !== 'refresh' && <ScopeFields date={original.day.date} />}
       {write.failure && <p className="error" role="alert">{write.failure}</p>}
       {stale && <p className="error" role="alert">Current settings have changed. Your draft is preserved here. Cancel and reopen the editor to review the latest values before reapplying your changes.</p>}
       {write.pinned && <label className="inline-check"><input type="checkbox" name="confirmPinnedCancellation" required /> Confirm cancellation of pinned doses</label>}
@@ -443,7 +464,7 @@ export function DayWorkspace({ patient, date, canCreate, active, patientSettings
         }}>Create patient day</button>}
         {write.failure && <p className="error" role="alert">{write.failure}</p>}
       </div>}
-      {day && <PatientDay day={day} archived={archived} loading={loading || Boolean(failure)} refresh={refresh} update={update} />}
+      {day && <PatientDay day={day} patientName={patient.name} archived={archived} loading={loading || Boolean(failure)} refresh={refresh} update={update} />}
     </PatientPanel>
     {editSection('Medications')}
     {editSection('Meetings')}

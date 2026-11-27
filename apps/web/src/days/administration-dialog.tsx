@@ -5,7 +5,7 @@ import type {
 import { useCallback, useRef, useState, type FormEvent } from 'react';
 import { ApiError, apiRequest } from '../api';
 import { errorMessage, LoadError, useResource } from '../catalog/resource';
-import { ClinicTimeField, clinicTimestamp } from './clinic-time';
+import { ClinicTimeField, clinicTimestamp, plannedTime } from './clinic-time';
 import { DayDialog } from './day-dialog';
 import { saveSchedule, useRecordWrite } from './day-store';
 import { recordStatuses, statusLabels, type DoseDialogSelection } from './dose-checklist';
@@ -177,8 +177,9 @@ function OutcomeForm({ day, history, mode, initialStatus, path, refresh, refresh
   </form>;
 }
 
-export function AdministrationDialog({ day, selection, archived, close, refreshDay }: {
+export function AdministrationDialog({ day, patientName, selection, archived, close, refreshDay }: {
   day: Immutable<DayPlan>;
+  patientName: string;
   selection: DoseDialogSelection; archived: boolean;
   close: () => void; refreshDay: () => void;
 }) {
@@ -195,15 +196,21 @@ export function AdministrationDialog({ day, selection, archived, close, refreshD
     close();
   }
   const title = mode === 'history' ? 'Dose record' : mode === 'correct' ? 'Correct outcome' : 'Record outcome';
+  const obligation = savedOutcome?.obligation ?? history?.obligation;
+  const rules = obligation?.medication.rules;
   const failure = resource.failure.get();
   const loading = resource.loading.get();
   return <DayDialog title={title} trigger={selection.trigger} close={finish} busy={working} restoreTrigger={restoreTrigger}>
     {loading && <p role="status">Loading dose record…</p>}
     {failure && <LoadError message={failure} retry={resource.retry} />}
-    {history && <>
+    {history && obligation && rules && <>
       <div className="record-summary">
-        <strong>{history.obligation.medication.rules.name} · Dose {history.obligation.ordinal} · {statusLabels[savedOutcome?.obligation.status ?? history.obligation.status]}</strong>
+        <p>{patientName}</p>
+        <strong>{[rules.name, rules.strengthForm, 'Dose ' + obligation.ordinal, statusLabels[obligation.status]].filter(Boolean).join(' · ')}</strong>
         <p>{history.ownerDay.date} · {history.ownerDay.timezone}</p>
+        <p>{obligation.currentPlannedAt
+          ? 'Planned ' + plannedTime(obligation.currentPlannedAt, history.ownerDay.date, history.ownerDay.timezone)
+          : 'Unscheduled'}</p>
         {savedOutcome?.event.occurredAt && <p>Actual {clinicTimestamp(savedOutcome.event.occurredAt, history.ownerDay.timezone, true)}</p>}
       </div>
       {mode === 'history' && !archived && !failure && !loading && <div className="actions">

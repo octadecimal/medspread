@@ -123,7 +123,8 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
   await expect(button('Add medication')).toHaveCount(0);
   await page.getByLabel('Catalog medication').selectOption({ label: 'Training medication' });
   await expect(page.getByLabel(/Regimen start/)).toHaveCount(0);
-  await expect(page.getByRole('radio', { name: 'Today only' })).toBeChecked();
+  const dateLabel = new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(activeDay));
+  await expect(page.getByRole('radio', { name: dateLabel + ' only' })).toBeChecked();
   await page.getByRole('radio', { name: 'Also use for future days' }).check();
   await button('Save medication').click();
   await expect(page.getByText('4 required daily', { exact: true })).toBeVisible();
@@ -170,7 +171,17 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
   await tab('Schedule').click();
 
   await page.setViewportSize({ width: 390, height: 844 });
+  const jumpToChecklist = page.getByRole('link', { name: 'Jump to dose checklist' });
+  await expect(jumpToChecklist).toBeVisible();
+  expect((await jumpToChecklist.boundingBox())!.y).toBeLessThan((await timeline.boundingBox())!.y);
+  await jumpToChecklist.press('Enter');
+  const checklistHeading = checklist.getByRole('heading', { name: 'Dose checklist' });
+  await expect(checklistHeading).toBeFocused();
+  await expect(checklistHeading).toBeInViewport();
+
   const doseActions = dose(1).getByRole('button');
+  const actionRows = await doseActions.evaluateAll((buttons) => new Set(buttons.map((button) => button.getBoundingClientRect().top)).size);
+  expect(actionRows).toBeGreaterThan(1);
   await doseActions.first().focus();
   for (let index = 0; index < await doseActions.count(); index++) {
     const action = doseActions.nth(index);
@@ -186,6 +197,7 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(jumpToChecklist).toBeHidden();
   await dose(1).getByRole('button', { name: 'Pin slot' }).click();
   await enterTime(dialog, 'Pinned clinic time', '9', '0', 'AM');
   await dialog.getByRole('button', { name: 'Save pin' }).click();

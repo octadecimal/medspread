@@ -460,8 +460,8 @@ it.each(['today', 'future'])('preserves a %s draft after conflict and requires r
   expect((screen.getByRole('button', { name: 'Save window' }) as HTMLButtonElement).disabled).toBe(false);
 });
 
-it('defaults to Today only and sends future scope only when selected', async () => {
-  vi.setSystemTime(new Date('2026-11-25T02:00:00Z'));
+it('defaults to the selected date only and sends future scope only when selected', async () => {
+  vi.setSystemTime(new Date('2026-11-27T02:00:00Z'));
   const user = userEvent.setup();
   const patient = { id: 'patient', name: 'Example patient', version: 1, archivedAt: null, medicationWindow: null };
   let day = { ...todayPlan,
@@ -485,12 +485,10 @@ it('defaults to Today only and sends future scope only when selected', async () 
   });
   vi.stubGlobal('fetch', requests);
 
-  render(<MemoryRouter initialEntries={['/patients']}><App /></MemoryRouter>);
-  await user.click(await screen.findByRole('link', { name: 'Example patient' }));
-  await user.click(await screen.findByRole('tab', { name: 'Settings' }));
+  render(<MemoryRouter initialEntries={['/patients/patient/settings?date=2026-11-24']}><App /></MemoryRouter>);
   await user.click(await screen.findByRole('button', { name: 'Edit daily window' }));
   expect((screen.getByLabelText('Patient day') as HTMLInputElement).value).toBe('2026-11-24');
-  expect((screen.getByRole('radio', { name: 'Today only' }) as HTMLInputElement).checked).toBe(true);
+  expect((screen.getByRole('radio', { name: 'November 24, 2026 only' }) as HTMLInputElement).checked).toBe(true);
   await user.click(screen.getByRole('button', { name: 'Save window' }));
   await screen.findByText('Daily override');
   await user.click(screen.getByRole('button', { name: 'Edit daily window' }));
