@@ -5,6 +5,7 @@ import { DataSource, LessThanOrEqual, type EntityManager } from 'typeorm';
 import { MedicationEntity, MeetingEntity } from '../catalog/catalog.entities';
 import { MedicationsService } from '../catalog/medications.service';
 import { clinicSettings, ensurePatientDay } from '../days/days.service';
+import { myDayChanges } from '../days/my-day-changes';
 import { availablePatientUsername } from '../patients/patient-username';
 import { PatientEntity, PatientMeetingRevisionEntity } from '../patients/patient.entities';
 import { addMeetingRevision, addRegimenRevision } from '../patients/patients.service';
@@ -105,7 +106,8 @@ export class DebugController {
         });
       }
       await ensurePatientDay(manager, patient, date, clinic);
-    }));
+      return patient.id;
+    })).then((patientId) => { myDayChanges(this.database).next({ patientId }); });
   }
 
   @Delete('database')
@@ -123,7 +125,7 @@ export class DebugController {
       for (const { target } of this.database.entityMetadatas) await manager.deleteAll(target);
       await seedClinicSettings(manager);
       for (const { sql } of guards) await manager.query(sql);
-    }));
+    })).then(() => { myDayChanges(this.database).next({ revoked: true }); });
   }
 
   private async ensureMedications(manager: EntityManager) {

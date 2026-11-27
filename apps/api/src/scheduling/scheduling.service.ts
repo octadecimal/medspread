@@ -168,7 +168,7 @@ export class SchedulingService {
   }
 
   apply(dayId: string, request: ScheduleApplyInput) {
-    return idempotentWrite(this.database, 'schedule:apply:' + dayId, request, async (manager) => {
+    return idempotentWrite(this.database, 'schedule:apply:' + dayId, request, async (manager, changed) => {
       const { day, patient, input } = await this.snapshot(manager, dayId, request.expectedVersion);
       const proposal = await manager.findOneBy(ScheduleProposalEntity, { id: request.proposalId, dayId });
       if (!proposal) throw new NotFoundException('Schedule proposal not found on this day.');
@@ -211,12 +211,13 @@ export class SchedulingService {
       await manager.update(DayPlanEntity, day.id, {
         version: day.version, scheduleStatus: day.scheduleStatus, scheduleFrom: day.scheduleFrom,
       });
+      changed(day.patientId);
       return readDay(manager, day, patient);
     });
   }
 
   pin(dayId: string, doseId: string, request: SchedulePinInput) {
-    return idempotentWrite(this.database, 'schedule:pin:' + dayId + ':' + doseId, request, async (manager) => {
+    return idempotentWrite(this.database, 'schedule:pin:' + dayId + ':' + doseId, request, async (manager, changed) => {
       const { day, patient, input } = await this.snapshot(manager, dayId, request.expectedVersion);
       const dose = input.day.obligations.find(({ id }) => id === doseId);
       if (!dose) throw new NotFoundException('Dose obligation not found on this day.');
@@ -233,6 +234,7 @@ export class SchedulingService {
       day.version += 1;
       if (day.scheduleStatus === 'approved') day.scheduleStatus = 'needs-review';
       await manager.update(DayPlanEntity, dayId, { version: day.version, scheduleStatus: day.scheduleStatus });
+      changed(day.patientId);
       return readDay(manager, day, patient);
     });
   }

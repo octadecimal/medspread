@@ -3,6 +3,7 @@ import type { ClinicSettings } from '@medspread/contracts';
 import { DataSource } from 'typeorm';
 import { z } from 'zod';
 import { onConnection } from '../database/connection-queue';
+import { myDayChanges } from '../days/my-day-changes';
 import { localWindow, parseBody } from '../validation';
 import { ClinicSettingsEntity, seedClinicSettings } from './clinic-settings.entity';
 
@@ -42,6 +43,7 @@ export class ClinicSettingsService implements OnModuleInit {
         windowStart: settings.medicationWindow.start,
         windowEnd: settings.medicationWindow.end,
       }, ['id']);
+      myDayChanges(this.database).next({});
       return settings;
     });
   }

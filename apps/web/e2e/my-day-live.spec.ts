@@ -1,0 +1,117 @@
+import { randomUUID } from 'node:crypto';
+import { createServer, request, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import type { DayPlan } from '@medspread/contracts';
+import { expect, test } from '@playwright/test';
+
+const key = () => ({ idempotencyKey: randomUUID() });
+const write = (expectedVersion: number) => ({ ...key(), expectedVersion });
+const eventsPath = '/api/me/day/events';
+
+test('updates a separate patient browser after staff commits and after a dropped connection', async ({ browser, page: staff, baseURL }) => {
+  const unproxied = new URL(baseURL!);
+  let activeStream: ServerResponse | undefined;
+  let pauseEvents: Promise<void> | undefined;
+  const proxy = createServer(async (incoming, outgoing) => {
+    const isStream = incoming.url === eventsPath;
+    if (isStream) await pauseEvents;
+    if (outgoing.destroyed) return;
+    const upstream = request(new URL(incoming.url!, unproxied), { method: incoming.method, headers: incoming.headers }, (response) => {
+      outgoing.writeHead(response.statusCode!, response.headers);
+      if (isStream) {
+        activeStream = outgoing;
+        outgoing.flushHeaders();
+      }
+      response.pipe(outgoing);
+    });
+    outgoing.once('close', () => upstream.destroy());
+    upstream.on('error', () => outgoing.destroy());
+    incoming.pipe(upstream);
+  });
+  await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve));
+  const patientContext = await browser.newContext({ baseURL: 'http://127.0.0.1:' + (proxy.address() as AddressInfo).port });
+  const otherContext = await browser.newContext({ baseURL });
+  let resumeEvents: (() => void) | undefined;
+  try {
+    const patient = await patientContext.newPage();
+    const other = await otherContext.newPage();
+    const signIn = async (client: typeof staff, username: string) => {
+      const response = await client.request.post('/api/auth/login', { data: { username, password: 'test' } });
+      expect(response.status()).toBe(200);
+    };
+    await signIn(staff, 'admin');
+    const post = async (path: string, data: object, status = 201) => {
+      const response = await staff.request.post('/api' + path, { data });
+      expect(response.status()).toBe(status);
+      return response.json();
+    };
+    const settings = await staff.request.put('/api/clinic-settings', { data: {
+      timezone: 'UTC', medicationWindow: { start: '08:00', end: '18:00' },
+    } });
+    expect(settings.status()).toBe(200);
+    const date = new Date().toISOString().slice(0, 10);
+    const first = await post('/patients', { ...key(), name: 'Live example patient', medicationWindow: null });
+    const second = await post('/patients', { ...key(), name: 'Separate example patient', medicationWindow: null });
+    const medication = await post('/medications', {
+      name: 'Live example medication', strengthForm: '', doseInstructions: '', requiredCount: 1, dailyMaximum: 1,
+      minIntervalMinutes: null, maxIntervalMinutes: null, fixedTimes: ['09:00'], allowedWindows: [], separations: [],
+    });
+    const patientDays = '/patients/' + first.id + '/days/' + date;
+    const assigned = await staff.request.put('/api/patients/' + first.id + '/regimen/' + date, { data: { ...write(1), medicationId: medication.id } });
+    expect(assigned.status()).toBe(200);
+    const draft: DayPlan = await post(patientDays, key());
+    const day = '/days/' + draft.id;
+    const proposal = await post(day + '/schedule-preview', write(draft.version));
+
+    await signIn(patient, first.username);
+    await signIn(other, second.username);
+    const streamResponse = (client: typeof staff) => client.waitForResponse((response) =>
+      response.url().endsWith(eventsPath) && response.status() === 200);
+    const connected = streamResponse(patient);
+    const otherConnected = streamResponse(other);
+    await Promise.all([patient.goto('/'), other.goto('/'), connected, otherConnected]);
+    const notice = patient.getByRole('status').filter({ hasText: 'Schedule updated at' });
+    await expect(patient.getByText('Your schedule is not available yet.')).toBeVisible();
+    await expect(other.getByText('Your schedule is not available yet.')).toBeVisible();
+    await expect(notice).toHaveCount(0);
+
+    const approved: DayPlan = await post(day + '/schedule-apply', { ...write(draft.version), proposalId: proposal.id }, 200);
+    const dose = patient.getByRole('listitem', { name: 'Live example medication' });
+    await expect(dose.getByText('Scheduled', { exact: true })).toBeVisible();
+    await expect(notice).toBeVisible();
+
+    // Hold new stream connections until staff commits, so the browser must catch up on open.
+    pauseEvents = new Promise<void>((resolve) => { resumeEvents = resolve; });
+    const reconnected = streamResponse(patient);
+    activeStream!.destroy();
+    const result = await post('/doses/' + approved.obligations[0]!.id + '/events', { ...write(approved.version), status: 'refused' });
+    await expect(dose.getByText('Scheduled', { exact: true })).toBeVisible();
+    resumeEvents!();
+    await reconnected;
+    await expect(dose.getByText('Refused')).toBeVisible();
+    await expect(notice).toBeVisible();
+
+    const correction = await post('/events/' + result.event.id + '/corrections', { ...write(result.ownerDayVersion), status: 'missed' });
+    await expect(dose.getByText('Missed')).toBeVisible();
+    const replan = await post(day + '/schedule-preview', write(correction.ownerDayVersion));
+    const replanned: DayPlan = await post(day + '/schedule-apply', {
+      ...write(correction.ownerDayVersion), proposalId: replan.id,
+    }, 200);
+    await expect(patient.getByRole('region', { name: 'Next Medication' })).toBeVisible();
+    const dayEdit = await staff.request.put('/api' + patientDays, { data: {
+      ...write(replanned.version), kind: 'window', value: { start: '08:30', end: '18:00' },
+    } });
+    expect(dayEdit.status()).toBe(200);
+    await expect(patient.getByText('Your schedule is not available yet.')).toBeVisible();
+    await expect(dose.getByText('Missed')).toBeVisible();
+    await expect(other.getByRole('listitem', { name: 'Live example medication' })).toHaveCount(0);
+    await patient.getByRole('button', { name: 'Sign out' }).click();
+    await expect(patient.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  } finally {
+    resumeEvents?.();
+    await patientContext.close();
+    await otherContext.close();
+    proxy.closeAllConnections();
+    await new Promise<void>((resolve) => proxy.close(() => resolve()));
+  }
+});

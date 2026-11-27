@@ -95,19 +95,20 @@ export class AdministrationService {
 
   record(id: string, input: RecordAdministrationInput) {
     return idempotentWrite(this.database, 'administration:record:' + id, input,
-      (manager) => this.append(manager, id, input));
+      (manager, changed) => this.append(manager, id, input, changed));
   }
 
   correct(id: string, input: CorrectAdministrationInput) {
-    return idempotentWrite(this.database, 'administration:correct:' + id, input, async (manager) => {
+    return idempotentWrite(this.database, 'administration:correct:' + id, input, async (manager, changed) => {
       const event = await manager.findOneBy(AdministrationEventEntity, { id });
       if (!event) throw new NotFoundException('Administration event not found.');
-      return this.append(manager, event.obligationId, input, event.id);
+      return this.append(manager, event.obligationId, input, changed, event.id);
     });
   }
 
   private async append(
-    manager: EntityManager, id: string, input: RecordAdministrationInput | CorrectAdministrationInput, correctsId?: string,
+    manager: EntityManager, id: string, input: RecordAdministrationInput | CorrectAdministrationInput,
+    changed: (patientId: string) => void, correctsId?: string,
   ): Promise<AdministrationResult> {
     const { dose, assignment, owner } = await loadDose(manager, id);
     checkVersion(owner.version, input.expectedVersion);
@@ -176,6 +177,7 @@ export class AdministrationService {
 
     await manager.update(DayPlanEntity, owner.id, { version: owner.version + 1,
       scheduleStatus: owner.scheduleStatus === 'approved' ? 'needs-review' : owner.scheduleStatus });
+    changed(owner.patientId);
     return {
       event: eventDto(event, discrepancies), obligation: dose, ownerDayVersion: owner.version + 1,
       scheduleStatusBeforeRecord: owner.scheduleStatus,

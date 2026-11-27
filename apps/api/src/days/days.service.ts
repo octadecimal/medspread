@@ -245,14 +245,15 @@ export class DaysService {
   }
 
   create(patientId: string, date: string, input: IdempotentWrite): Promise<DayPlan> {
-    return idempotentWrite(this.database, ['day:create', patientId, date].join(':'), input, async (manager) => {
+    return idempotentWrite(this.database, ['day:create', patientId, date].join(':'), input, async (manager, changed) => {
       const patient = await findPatient(manager, patientId);
+      changed(patientId);
       return readDay(manager, await ensurePatientDay(manager, patient, date), patient);
     });
   }
 
   update(patientId: string, date: string, input: DayWrite): Promise<DayPlan> {
-    return idempotentWrite(this.database, ['day:update', patientId, date].join(':'), input, async (manager) => {
+    return idempotentWrite(this.database, ['day:update', patientId, date].join(':'), input, async (manager, changed) => {
       const day = await findDay(manager, { patientId, date });
       checkVersion(day.version, input.expectedVersion);
       const patient = await findPatient(manager, patientId);
@@ -313,6 +314,7 @@ export class DaysService {
       day.version += 1;
       if (day.scheduleStatus === 'approved') day.scheduleStatus = 'needs-review';
       await manager.save(DayPlanEntity, day);
+      changed(patientId);
       return readDay(manager, day, patient);
     });
   }

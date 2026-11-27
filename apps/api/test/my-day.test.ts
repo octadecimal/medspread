@@ -1,6 +1,10 @@
 import { randomUUID } from 'node:crypto';
+import type { AddressInfo } from 'node:net';
 import type { DayPlan, MedicationInput } from '@medspread/contracts';
 import request from 'supertest';
+import { DataSource } from 'typeorm';
+import { idempotentWrite } from '../src/database/versioned-write';
+import { myDayChanges } from '../src/days/my-day-changes';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createApp } from '../src/main';
 import { staffSession } from './staff-session';
@@ -29,6 +33,88 @@ it('requires sign-in to read the patient day', async () => {
   expect(response.status).toBe(401);
   const staff = await staffSession(app);
   await staff.get(dayUrl).expect(403);
+});
+
+it('keeps a marked change private when the transaction rolls back', async () => {
+  const database = app.get(DataSource);
+  const notify = vi.fn();
+  const subscription = myDayChanges(database).subscribe(notify);
+  try {
+    await expect(idempotentWrite(database, 'rollback-test', key(), async (_, changed) => {
+      changed(randomUUID());
+      throw new Error('Rollback');
+    })).rejects.toThrow('Rollback');
+    expect(notify).not.toHaveBeenCalled();
+  } finally {
+    subscription.unsubscribe();
+  }
+});
+
+it('streams committed changes only to the affected patient and closes the stream on logout', async () => {
+  await app.listen(0, '127.0.0.1');
+  const { port } = app.getHttpServer().address() as AddressInfo;
+  const url = 'http://127.0.0.1:' + port + dayUrl + '/events';
+  const staff = await staffSession(app);
+  await request(app.getHttpServer()).get(dayUrl + '/events').expect(401);
+  await staff.get(dayUrl + '/events').expect(403);
+  const login = async (name: string) => {
+    const { body: patient } = await staff.post('/api/patients')
+      .send({ ...key(), name, medicationWindow: null }).expect(201);
+    const { headers } = await request(app.getHttpServer()).post('/api/auth/login')
+      .send({ username: patient.username, password: 'test' }).expect(200);
+    const cookie = (headers['set-cookie'] as unknown as string[])[0]!.split(';')[0]!;
+    return { patient, cookie };
+  };
+  const first = await login('Stream Patient One');
+  const second = await login('Stream Patient Two');
+  const controller = new AbortController();
+  const open = async (cookie: string, query = '') => {
+    const stream = await fetch(url + query, { headers: { cookie }, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(4000)]) });
+    expect(stream.status).toBe(200);
+    expect(stream.headers.get('content-type')).toContain('text/event-stream');
+    expect(stream.headers.get('cache-control')).toContain('no-store');
+    return stream.body!.pipeThrough(new TextDecoderStream()).getReader();
+  };
+  try {
+    const own = await open(first.cookie, '?patientId=' + second.patient.id);
+    const other = await open(second.cookie);
+    const nextEvent = async (reader: typeof own) => {
+      let text = '';
+      while (!/event: changed\n[^]*?\n\n/.test(text)) {
+        const chunk = await reader.read();
+        if (chunk.done) throw new Error('Stream closed before a change arrived.');
+        text += chunk.value;
+      }
+      return text;
+    };
+    let otherChanged = false;
+    const otherEvent = nextEvent(other).then((event) => { otherChanged = true; return event; });
+    void otherEvent.catch(() => undefined);
+    const path = '/api/patients/' + first.patient.id;
+    const input = { ...write(1), name: first.patient.name, medicationWindow: { start: '08:00', end: '10:00' } };
+    await staff.put(path).send({ ...input, expectedVersion: 99 }).expect(409);
+    await staff.put(path).send(input).expect(200);
+    const event = await nextEvent(own);
+    expect(event).toMatch(/event: changed\r?\n(?:id: \d+\r?\n)?data: \r?\n/);
+    expect(event).not.toContain(first.patient.id);
+    await staff.put(path).send(input).expect(200);
+    expect(otherChanged).toBe(false);
+    await staff.put('/api/clinic-settings').send({ timezone, medicationWindow: input.medicationWindow }).expect(200);
+    await otherEvent;
+    await request(app.getHttpServer()).post('/api/auth/logout').set('Cookie', first.cookie).expect(204);
+    const remainingEvents = async (reader: typeof own) => {
+      let tail = '';
+      for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) tail += chunk.value;
+      return tail.match(/event: changed/g) ?? [];
+    };
+    expect(await remainingEvents(own)).toHaveLength(1);
+    await request(app.getHttpServer()).get(dayUrl + '/events').set('Cookie', first.cookie).expect(401);
+    await staff.post('/api/patients/' + second.patient.id + '/archive').send(write(1)).expect(200);
+    expect(await remainingEvents(other)).toHaveLength(0);
+    await request(app.getHttpServer()).get(dayUrl + '/events').set('Cookie', second.cookie).expect(401);
+  } finally {
+    controller.abort();
+  }
 });
 
 it('returns only the signed-in patient’s clinic day, publishing fresh approved slots and effective recorded outcomes', async () => {

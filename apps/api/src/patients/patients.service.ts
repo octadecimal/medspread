@@ -124,23 +124,25 @@ export class PatientsService {
   }
 
   update(id: string, input: PatientInput & VersionedWrite): Promise<Patient> {
-    return idempotentWrite(this.database, 'patient:update:' + id, input, async (manager) => {
+    return idempotentWrite(this.database, 'patient:update:' + id, input, async (manager, changed) => {
       const patient = await findPatient(manager, id);
       checkVersion(patient.version, input.expectedVersion);
       requireActivePatient(patient);
       patient.name = input.name;
       patient.medicationWindow = input.medicationWindow;
+      changed(id);
       patient.version += 1;
       return manager.save(PatientEntity, patient);
     });
   }
 
   archive(id: string, input: VersionedWrite): Promise<Patient> {
-    return idempotentWrite(this.database, 'patient:archive:' + id, input, async (manager) => {
+    return idempotentWrite(this.database, 'patient:archive:' + id, input, async (manager, changed) => {
       const patient = await findPatient(manager, id);
       checkVersion(patient.version, input.expectedVersion);
       if (patient.archivedAt) return patient;
       patient.archivedAt = new Date().toISOString();
+      changed(id, true);
       patient.version += 1;
       return manager.save(PatientEntity, patient);
     });
@@ -161,25 +163,27 @@ export class PatientsService {
   }
 
   editRegimen(id: string, date: string, input: RegimenEdit & VersionedWrite): Promise<PatientRegimen> {
-    return idempotentWrite(this.database, ['patient:regimen', id, date].join(':'), input, async (manager) => {
+    return idempotentWrite(this.database, ['patient:regimen', id, date].join(':'), input, async (manager, changed) => {
       const patient = await findPatient(manager, id);
       checkVersion(patient.version, input.expectedVersion);
       requireActivePatient(patient);
       const current = (await patientRegimen(manager, id, date)).find((row) => row.medicationId === input.medicationId);
       const value = await this.resolveMedication(manager, input, current);
       await addRegimenRevision(manager, patient, date, input.medicationId, value);
+      changed(id);
       return { version: patient.version, medications: await patientRegimen(manager, id, date) };
     });
   }
 
   editMeetings(id: string, date: string, input: AssignmentEdit & VersionedWrite): Promise<PatientMeetings> {
-    return idempotentWrite(this.database, ['patient:meetings', id, date].join(':'), input, async (manager) => {
+    return idempotentWrite(this.database, ['patient:meetings', id, date].join(':'), input, async (manager, changed) => {
       const patient = await findPatient(manager, id);
       checkVersion(patient.version, input.expectedVersion);
       requireActivePatient(patient);
       const current = (await patientMeetings(manager, id, date)).find((row) => row.meetingId === input.meetingId);
       const value = await resolveMeeting(manager, input, current);
       await addMeetingRevision(manager, patient, date, input.meetingId, value);
+      changed(id);
       return { version: patient.version, meetings: await patientMeetings(manager, id, date) };
     });
   }

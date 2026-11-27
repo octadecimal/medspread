@@ -124,3 +124,74 @@ it('uses the server’s clinic date when the browser clock is ahead', async () =
   expect(screen.getAllByText('Your schedule is not available yet.')).toHaveLength(1);
   expect(request).toHaveBeenCalledTimes(1);
 });
+
+it('refreshes on changes and reconnect, keeping a clinic-local notice only for a visible same-day change', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-11-24T15:00:00Z'));
+  const stream = Object.assign(new EventTarget(), { close: vi.fn() });
+  const connect = vi.fn(function () { return stream; });
+  vi.stubGlobal('EventSource', connect);
+  const day = {
+    date: '2026-11-24', timezone: 'America/Los_Angeles', scheduleStatus: 'approved',
+    items: [{ kind: 'meeting', id: 'one', name: 'Example meeting', scheduledAt: '2026-11-24T18:00:00Z', durationMinutes: 10 }],
+  };
+  let response = day;
+  const fetchDay = vi.fn(async () => Response.json(response));
+  vi.stubGlobal('fetch', fetchDay);
+  const { unmount } = await act(async () => render(<MyDay />));
+  expect(connect).toHaveBeenCalledWith('/api/me/day/events');
+  expect(screen.queryByText(/Schedule updated at/)).toBeNull();
+  await act(async () => { stream.dispatchEvent(new Event('open')); });
+  expect(fetchDay).toHaveBeenCalledTimes(2);
+
+  response = { ...day, items: [{ ...day.items[0]!, id: 'replacement', scheduledAt: '2026-11-24T18:00:10Z' }] };
+  await act(async () => { stream.dispatchEvent(new Event('changed')); });
+  expect(screen.queryByText(/Schedule updated at/)).toBeNull();
+
+  fetchDay.mockRejectedValueOnce(new Error('Connection interrupted'));
+  await act(async () => { stream.dispatchEvent(new Event('changed')); });
+  expect(screen.getByRole('alert').textContent).toContain('Use Refresh to retry');
+  expect(screen.queryByRole('region', { name: 'Today’s schedule' })).toBeNull();
+
+  vi.setSystemTime(new Date('2026-11-24T15:01:00Z'));
+  response = { ...day, items: [{ ...day.items[0]!, name: 'Updated meeting' }] };
+  await act(async () => { stream.dispatchEvent(new Event('open')); });
+  expect(screen.getByRole('listitem', { name: 'Updated meeting' })).toBeTruthy();
+  expect(screen.getByRole('status').textContent).toBe('Schedule updated at 7:01 AM');
+
+  vi.setSystemTime(new Date('2026-11-24T15:02:00Z'));
+  await act(async () => { stream.dispatchEvent(new Event('changed')); });
+  expect(screen.getByRole('status').textContent).toBe('Schedule updated at 7:01 AM');
+  unmount();
+  expect(stream.close).toHaveBeenCalledOnce();
+});
+
+it('ignores a late response after a newer live refresh and clears the notice on the next clinic day', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-11-24T23:59:00Z'));
+  const stream = Object.assign(new EventTarget(), { close: vi.fn() });
+  vi.stubGlobal('EventSource', function () { return stream; });
+  const day = (name: string, date = '2026-11-24'): PatientDay => ({
+    date, timezone: 'UTC', scheduleStatus: 'approved',
+    items: [{ kind: 'meeting', id: 'meeting', name, scheduledAt: date + 'T12:00:00Z', durationMinutes: 10 }],
+  });
+  let finishStale!: (response: Response) => void;
+  const fetchDay = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json(day('Initial')))
+    .mockImplementationOnce(() => new Promise((resolve) => { finishStale = resolve; }))
+    .mockResolvedValueOnce(Response.json(day('Latest')))
+    .mockResolvedValueOnce(Response.json(day('Next day', '2026-11-25')));
+  vi.stubGlobal('fetch', fetchDay);
+  await act(async () => { render(<MyDay />); });
+  act(() => { stream.dispatchEvent(new Event('changed')); });
+  const staleSignal = fetchDay.mock.calls[1]?.[1]?.signal;
+  await act(async () => { stream.dispatchEvent(new Event('changed')); });
+  expect(staleSignal?.aborted).toBe(true);
+  expect(screen.getByRole('listitem', { name: 'Latest' })).toBeTruthy();
+  await act(async () => { finishStale(Response.json(day('Stale'))); });
+  expect(screen.queryByRole('listitem', { name: 'Stale' })).toBeNull();
+  expect(screen.getByRole('status').textContent).toBe('Schedule updated at 11:59 PM');
+  await act(async () => vi.advanceTimersByTimeAsync(60_000));
+  expect(screen.getByRole('listitem', { name: 'Next day' })).toBeTruthy();
+  expect(screen.queryByText(/Schedule updated at/)).toBeNull();
+});

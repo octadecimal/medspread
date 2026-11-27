@@ -1,6 +1,7 @@
 import { ConflictException } from '@nestjs/common';
 import type { IdempotentWrite, RevisionConflict } from '@medspread/contracts';
 import { Column, Entity, PrimaryColumn, type DataSource, type EntityManager } from 'typeorm';
+import { myDayChanges } from '../days/my-day-changes';
 import { onConnection } from './connection-queue';
 
 @Entity('mutation_receipt')
@@ -28,15 +29,21 @@ export async function readReceipt<T>(manager: EntityManager, route: string, inpu
 }
 
 export function idempotentWrite<T>(
-  database: DataSource, route: string, input: IdempotentWrite, mutate: (manager: EntityManager) => Promise<T>,
+  database: DataSource, route: string, input: IdempotentWrite,
+  mutate: (manager: EntityManager, changed: (patientId: string, revoked?: true) => void) => Promise<T>,
 ): Promise<T> {
-  return onConnection(database, () => database.transaction(async (manager) => {
-    const receipt = await readReceipt<T>(manager, route, input);
-    if (receipt !== undefined) return receipt;
-    const result = await mutate(manager);
-    await manager.insert(MutationReceiptEntity, {
-      key: input.idempotencyKey, request: JSON.stringify([route, input]), response: JSON.stringify(result),
+  return onConnection(database, async () => {
+    let change: { patientId: string; revoked?: true } | undefined;
+    const result = await database.transaction(async (manager) => {
+      const receipt = await readReceipt<T>(manager, route, input);
+      if (receipt !== undefined) return receipt;
+      const response = await mutate(manager, (patientId, revoked) => { change = { patientId, revoked }; });
+      await manager.insert(MutationReceiptEntity, {
+        key: input.idempotencyKey, request: JSON.stringify([route, input]), response: JSON.stringify(response),
+      });
+      return response;
     });
+    if (change) myDayChanges(database).next(change);
     return result;
-  }));
+  });
 }
