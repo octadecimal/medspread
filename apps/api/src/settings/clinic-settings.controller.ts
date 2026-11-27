@@ -1,10 +1,10 @@
-import { Body, Controller, Get, Inject, Injectable, Put, Res } from '@nestjs/common';
+import { Body, Controller, Get, Inject, Injectable, Put, type OnModuleInit } from '@nestjs/common';
 import type { ClinicSettings } from '@medspread/contracts';
 import { DataSource } from 'typeorm';
 import { z } from 'zod';
 import { onConnection } from '../database/connection-queue';
 import { localWindow, parseBody } from '../validation';
-import { ClinicSettingsEntity } from './clinic-settings.entity';
+import { ClinicSettingsEntity, seedClinicSettings } from './clinic-settings.entity';
 
 const settingsInput = z.strictObject({
   timezone: z.string().trim().refine((timezone) => {
@@ -20,13 +20,16 @@ const settingsInput = z.strictObject({
 }) satisfies z.ZodType<ClinicSettings>;
 
 @Injectable()
-export class ClinicSettingsService {
+export class ClinicSettingsService implements OnModuleInit {
   constructor(@Inject(DataSource) private readonly database: DataSource) {}
 
-  async get(): Promise<ClinicSettings | null> {
+  onModuleInit() {
+    return seedClinicSettings(this.database.manager);
+  }
+
+  async get(): Promise<ClinicSettings> {
     return onConnection(this.database, async () => {
-      const settings = await this.database.manager.findOneBy(ClinicSettingsEntity, { id: 1 });
-      if (!settings) return null;
+      const settings = await this.database.manager.findOneByOrFail(ClinicSettingsEntity, { id: 1 });
       return { timezone: settings.timezone, medicationWindow: { start: settings.windowStart, end: settings.windowEnd } };
     });
   }
@@ -49,8 +52,8 @@ export class ClinicSettingsController {
   constructor(@Inject(ClinicSettingsService) private readonly settings: ClinicSettingsService) {}
 
   @Get()
-  async get(@Res() response: { json(value: ClinicSettings | null): void }) {
-    response.json(await this.settings.get());
+  get() {
+    return this.settings.get();
   }
 
   @Put()

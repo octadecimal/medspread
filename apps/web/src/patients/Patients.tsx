@@ -213,7 +213,7 @@ export function Patients() {
   const settings = clinic.data.get({ noproxy: true });
   const timezone = settings?.timezone;
   const today = timezone ? clinicDate(timezone, now) : '';
-  const clinicStatus = clinicFailure ? 'Clinic settings unavailable' : clinic.loading.get() ? 'Loading clinic settings…' : 'Clinic setup required';
+  const clinicStatus = clinicFailure ? 'Clinic settings unavailable' : 'Loading clinic settings…';
 
   useEffect(() => {
     if (patientId) {
@@ -249,10 +249,7 @@ export function Patients() {
 
   const patientError = patients.failure.get() && <LoadError message={patients.failure.get()} retry={patients.retry} />;
   const clinicNotice = clinic.loading.get() ? <p role="status">Loading clinic settings…</p>
-    : clinicFailure ? <LoadError message={clinicFailure} retry={clinic.retry} />
-      : !today && <p className="muted mb-3">
-        Set the clinic timezone and medication window to view today's doses. <Link to="/settings">Configure clinic settings</Link>.
-      </p>;
+    : clinicFailure && <LoadError message={clinicFailure} retry={clinic.retry} />;
 
   if (routeError) return <RouteError message={routeError} />;
   if (patientId) return <>

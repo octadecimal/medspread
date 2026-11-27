@@ -34,7 +34,7 @@ function setup(patients: Patient[], readDay: (id: string, date: string) => Respo
   const requests = vi.fn<typeof fetch>(async (input) => {
     const path = String(input);
     if (path === '/api/runtime-config') return Response.json({ allowFutureAdministrations: false });
-    if (path === '/api/clinic-settings') return Response.json(settings);
+    if (path === '/api/clinic-settings') return settings ? Response.json(settings) : new Response(null, { status: 503 });
     if (path === '/api/patients') return Response.json(patients);
     const [, id, date] = /^\/api\/patients\/([^/]+)\/days\/(.+)$/.exec(path) ?? [];
     return id && date ? readDay(id, date) : new Response(null, { status: 404 });
@@ -151,10 +151,10 @@ it('flags a saved day in a different timezone instead of implying all-clear', as
   expect(upcoming().queryAllByRole('listitem')).toHaveLength(0);
 });
 
-it('links to Settings when clinic setup is missing and omits the all-clear', async () => {
+it('reports when clinic settings cannot be loaded and omits the all-clear', async () => {
   const requests = setup([patient('Alpha')], () => new Response(null, { status: 404 }), null);
   const content = within(screen.getByRole('main'));
-  expect((await content.findByRole('link', { name: 'Settings' })).getAttribute('href')).toBe('/settings');
+  expect((await content.findByRole('alert')).textContent).toContain('Today’s schedules could not be loaded.');
   expect(attention().queryByText('Nothing needs attention.')).toBeNull();
   expect(requests.mock.calls.some(([url]) => String(url).includes('/days/'))).toBe(false);
 });
