@@ -70,7 +70,7 @@ jobs:
       - run: npm run test:api
       - run: npm run test:web
       - run: npm run build
-      - run: node --test apps/api/test/schedule-runtime-smoke.cjs
+      - run: node --test apps/api/test/schedule-runtime-smoke.cjs apps/api/test/dev-watch-smoke.cjs
       - name: Assemble Android debug APK
         run: |
           npm run android:sync
@@ -94,7 +94,7 @@ jobs:
       - run: npm run typecheck
       - run: npm run test:api
       - run: npm run build
-      - run: node --test apps/api/test/schedule-runtime-smoke.cjs
+      - run: node --test apps/api/test/schedule-runtime-smoke.cjs apps/api/test/dev-watch-smoke.cjs
 
   ci:
     name: ci

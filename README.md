@@ -15,6 +15,8 @@ In a second terminal, run `npm run dev:web`, then open http://127.0.0.1:5173. Th
 
 `npm run dev:api` loads `apps/api/development.env` to enable testing mode for fictional data. The API accepts future actual times for administration records and corrections and uses the server clock for the recorded timestamp. The site header shows a **Development mode** indicator when `/api/runtime-config` reports that testing mode is active.
 
+The API development launcher reloads on TypeScript changes in `apps/api/src` and `packages/contracts/src`.
+
 To turn the mode off, set `MEDSPREAD_ALLOW_FUTURE_ADMINISTRATIONS=0` in the shell before running `npm run dev:api` (`$env:MEDSPREAD_ALLOW_FUTURE_ADMINISTRATIONS = '0'` in PowerShell), then reload the web app. Shell values override the development file. Other API starts default to strict validation unless explicitly started with `MEDSPREAD_ALLOW_FUTURE_ADMINISTRATIONS=1`. The API refuses to start when `NODE_ENV=production` and the flag is `1`.
 
 In the development web app, **Settings → Debug** is available when testing mode is active and the API runs with `NODE_ENV=development`. The development launcher sets both. **Seed medications** and **Seed meetings** add missing sample catalog entries and preserve existing entries and edits. **Seed patient** uses the clinic timezone to create fictional John Doe and today’s draft with four medications and all active meeting catalog entries as recurring defaults. It adds missing meetings to an existing seeded patient and preserves edits and removals. Refresh an existing day to apply the new defaults. **Drop database** asks for confirmation before permanently erasing all records and restoring the default clinic settings.
@@ -90,7 +92,7 @@ npm run typecheck
 npm run test:api
 npm run test:web
 npm run build
-node --test apps/api/test/schedule-runtime-smoke.cjs
+node --test apps/api/test/schedule-runtime-smoke.cjs apps/api/test/dev-watch-smoke.cjs
 npx playwright install chromium
 npm run test:e2e
 ```
