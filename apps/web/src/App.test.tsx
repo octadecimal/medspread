@@ -95,8 +95,8 @@ it('opens the requested staff inbox after login and offers the Today overview an
   await user.click(screen.getByRole('button', { name: 'Sign in' }));
   await screen.findByRole('heading', { name: 'My requests', level: 1 });
   const nav = within(screen.getByRole('navigation', { name: 'Main navigation' }));
-  expect(nav.getByRole('link', { name: 'My requests' }).getAttribute('aria-current')).toBe('page');
-  await user.click(nav.getByRole('link', { name: 'Today' }));
+  expect(nav.getByRole('link', { name: 'Requests' }).getAttribute('aria-current')).toBe('page');
+  await user.click(screen.getByRole('link', { name: 'medspread' }));
   await screen.findByRole('heading', { name: 'Today', level: 1 });
   await screen.findByText('No active patients.');
   await screen.findByText('No open requests.');

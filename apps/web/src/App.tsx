@@ -160,8 +160,7 @@ function StaffApp({ accountControls, error, onDatabaseReset }: AppShellProps & {
         <div className="shell">
           <Link className="brand" to="/">medspread</Link>
           <nav className="tabs order-3 w-full sm:order-none sm:w-auto" aria-label="Main navigation">
-            <NavLink end className="nav-link" to="/">Today</NavLink>
-            <NavLink className="nav-link" to="/staff/requests">My requests</NavLink>
+            <NavLink className="nav-link" to="/staff/requests">Requests</NavLink>
             {pages.map((label) => (
               <NavLink key={label} className="nav-link" to={'/' + label.toLowerCase()}>{label}</NavLink>
             ))}

@@ -122,13 +122,13 @@ test('patient sends a request on mobile and the named staff member completes it'
   await expect(original.getByText('Request Example', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Mark in progress' }).click();
   await expect(original.getByText('In progress', { exact: true })).toBeVisible();
-  await page.getByRole('link', { name: 'Today', exact: true }).click();
+  await page.getByRole('link', { name: 'medspread' }).click();
   await expect(page.getByText('0 requests waiting for review.')).toBeVisible();
   await expect(page.getByText('Could we talk after lunch?')).toBeVisible();
-  await page.getByRole('link', { name: 'My requests' }).click();
+  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Requests' }).click();
   await page.getByRole('button', { name: 'Mark completed' }).click();
   await expect(original.getByText('Completed', { exact: true })).toBeVisible();
-  await page.getByRole('link', { name: 'Today', exact: true }).click();
+  await page.getByRole('link', { name: 'medspread' }).click();
   await expect(page.getByText('0 requests waiting for review.')).toBeVisible();
   await expect(page.getByText('No open requests.')).toBeVisible();
   await expect(page.getByRole('link', { name: 'View all requests' })).toBeVisible();
