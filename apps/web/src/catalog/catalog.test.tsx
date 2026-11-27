@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { App } from '../App';
+import { stubSignedInFetch } from '../admin-test-fetch';
 
 function enterTime(label: string, hour: string, minute: string, period: 'AM' | 'PM') {
   fireEvent.change(screen.getByLabelText(label + ' hour'), { target: { value: hour } });
@@ -11,7 +12,7 @@ function enterTime(label: string, hour: string, minute: string, period: 'AM' | '
 }
 
 function stubCatalogFetch(requests: typeof fetch) {
-  vi.stubGlobal('fetch', (async (input, options) => {
+  stubSignedInFetch((async (input, options) => {
     if (String(input) === '/api/runtime-config') return Response.json({ allowFutureAdministrations: false });
     if (String(input) === '/api/patients') return Response.json([]);
     return requests(input, options);
@@ -35,7 +36,7 @@ it('rerenders the Hookstate-backed meeting list after adding, editing and archiv
   stubCatalogFetch(requests);
 
   render(<MemoryRouter initialEntries={['/patients']}><App /></MemoryRouter>);
-  await user.click(screen.getByRole('link', { name: 'Meetings' }));
+  await user.click(await screen.findByRole('link', { name: 'Meetings' }));
   await screen.findByText('No meetings yet.');
   await user.click(screen.getByRole('button', { name: 'Add meeting' }));
   await user.type(screen.getByLabelText('Name'), meeting.name);
@@ -181,7 +182,7 @@ it('shows a breadcrumb for existing medication edits and keeps drafts when retur
   }
 
   render(<MemoryRouter initialEntries={['/patients']}><App /></MemoryRouter>);
-  await user.click(screen.getByRole('link', { name: 'Medications' }));
+  await user.click(await screen.findByRole('link', { name: 'Medications' }));
   await screen.findByText(archived.name);
   await user.click(screen.getByRole('button', { name: 'Add medication' }));
   expectEditor('Add medication');
@@ -306,7 +307,7 @@ it('saves a medication with zero required doses and blank descriptions', async (
   stubCatalogFetch(requests);
 
   render(<MemoryRouter initialEntries={['/patients']}><App /></MemoryRouter>);
-  await user.click(screen.getByRole('link', { name: 'Medications' }));
+  await user.click(await screen.findByRole('link', { name: 'Medications' }));
   await screen.findByText('No medications yet.');
   await user.click(screen.getByRole('button', { name: 'Add medication' }));
   const basics = screen.getByRole('tab', { name: 'Basics', selected: true });
@@ -360,7 +361,7 @@ it('sends manually entered medication rules and keeps the form open for field er
   stubCatalogFetch(requests);
 
   render(<MemoryRouter initialEntries={['/patients']}><App /></MemoryRouter>);
-  await user.click(screen.getByRole('link', { name: 'Medications' }));
+  await user.click(await screen.findByRole('link', { name: 'Medications' }));
   await screen.findByText('Example B');
   await user.click(screen.getByRole('button', { name: 'Add medication' }));
   await user.type(screen.getByLabelText('Name'), 'Example A');
@@ -417,7 +418,7 @@ it('shows the saved clinic timezone and medication window and lets the user edit
   stubCatalogFetch(requests);
 
   render(<MemoryRouter initialEntries={['/patients']}><App /></MemoryRouter>);
-  await user.click(screen.getByRole('link', { name: 'Settings' }));
+  await user.click(await screen.findByRole('link', { name: 'Settings' }));
   const timezone = await screen.findByLabelText('IANA timezone');
   expect(timezone.getAttribute('list')).toBe('timezones');
   expect([...document.querySelectorAll<HTMLOptionElement>('#timezones option')].map(option => option.value))
@@ -448,7 +449,7 @@ it('keeps a saved legacy timezone suggestion and tolerates missing timezone data
   stubCatalogFetch(requests);
 
   render(<MemoryRouter initialEntries={['/patients']}><App /></MemoryRouter>);
-  await userEvent.setup().click(screen.getByRole('link', { name: 'Settings' }));
+  await userEvent.setup().click(await screen.findByRole('link', { name: 'Settings' }));
   const timezone = await screen.findByLabelText('IANA timezone');
   expect([...document.querySelectorAll<HTMLOptionElement>('#timezones option')].map(option => option.value)).toEqual(['America/Los_Angeles', 'UTC', 'US/Pacific']);
   expect((timezone as HTMLInputElement).value).toBe('US/Pacific');

@@ -3,10 +3,15 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { DayPlan, MedicationInput, ScheduleProposal } from '@medspread/contracts';
-import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { AdministrationLedger1795564800003 } from '../src/database/migrations/AdministrationLedger';
+import { OptionalAdministrationDetails1795564800004 } from '../src/database/migrations/OptionalAdministrationDetails';
+import { ScheduleProposals1795564800002 } from '../src/database/migrations/ScheduleProposals';
+import { ZeroRequiredMedicationCount1795564800005 } from '../src/database/migrations/ZeroRequiredMedicationCount';
 import { createApp } from '../src/main';
+import { rollBackTo } from './roll-back-to';
+import { staffSession } from './staff-session';
 
 // Give file-backed ledger workflows room for SQLite writes, HTTP requests and worker startup on hosted Windows.
 vi.setConfig({ testTimeout: 15_000 });
@@ -24,17 +29,18 @@ const events = (id: string) => '/api/doses/' + id + '/events';
 const corrections = (id: string) => '/api/events/' + id + '/corrections';
 const schedule = (day: DayPlan) => '/api/days/' + day.id;
 let app: Awaited<ReturnType<typeof createApp>>;
-let api: ReturnType<typeof request>;
+let api: Awaited<ReturnType<typeof staffSession>>;
 let directory: string;
 let database: string;
 
 async function open() {
   app = await createApp(database);
   await app.init();
-  api = request(app.getHttpServer());
+  api = await staffSession(app);
 }
 
 beforeEach(async () => {
+  vi.stubEnv('NODE_ENV', 'development');
   vi.stubEnv('MEDSPREAD_ALLOW_FUTURE_ADMINISTRATIONS', undefined);
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date(date + 'T07:00:00Z'));
@@ -138,7 +144,7 @@ it('allows future records and corrections in testing mode and timestamps both at
   expect(corrected.event).toMatchObject({
     occurredAt: correctedTime, recordedAt: date + 'T07:05:00.000Z', supersedesEventId: recorded.event.id,
   });
-  await api.get('/api/runtime-config').expect(200, { allowFutureAdministrations: true, debugTools: false });
+  await api.get('/api/runtime-config').expect(200, { allowFutureAdministrations: true, debugTools: true });
 });
 
 it('rejects testing mode at production startup', async () => {
@@ -403,12 +409,7 @@ it('keeps approved and historical planned times through the ledger migration and
   await api.put(path + '/days/' + next).send({
     ...write(nextDay), kind: 'window', value: { start: '08:30', end: '10:00' },
   }).expect(200);
-  await app.get(DataSource).undoLastMigration();
-  await app.get(DataSource).undoLastMigration();
-  await app.get(DataSource).undoLastMigration();
-  await app.get(DataSource).undoLastMigration();
-  await app.get(DataSource).undoLastMigration();
-  await app.get(DataSource).undoLastMigration();
+  await rollBackTo(app.get(DataSource), ScheduleProposals1795564800002.name);
   await app.close();
   await open();
   const upgraded = await current(day);
@@ -427,9 +428,7 @@ it('keeps approved and historical planned times through the ledger migration and
 it('preserves existing days and proposals through the adjustment migration and reloads the applied resume time', async () => {
   const { day } = await setup();
   const legacy = await preview(day);
-  await app.get(DataSource).undoLastMigration();
-  await app.get(DataSource).undoLastMigration();
-  await app.get(DataSource).undoLastMigration();
+  await rollBackTo(app.get(DataSource), ZeroRequiredMedicationCount1795564800005.name);
   await app.close();
   await open();
 
@@ -464,22 +463,14 @@ it('preserves a correction chain and discrepancies when upgrading the populated 
   expect(correction.supersedesEventId).toBe(givenEvent.id);
   const before = (await api.get(dosePath).expect(200)).body;
   const previousConnection = app.get(DataSource);
-  await previousConnection.undoLastMigration();
-  await previousConnection.undoLastMigration();
-  await previousConnection.undoLastMigration();
-  await previousConnection.undoLastMigration();
-  await previousConnection.undoLastMigration();
+  await rollBackTo(previousConnection, AdministrationLedger1795564800003.name);
 
   await app.close();
   await open();
 
   await api.get(dosePath).expect(200, before);
   const connection = app.get(DataSource);
-  await connection.undoLastMigration();
-  await connection.undoLastMigration();
-  await connection.undoLastMigration();
-  await connection.undoLastMigration();
-  await connection.undoLastMigration();
+  await rollBackTo(connection, AdministrationLedger1795564800003.name);
   await connection.runMigrations();
   await api.get(dosePath).expect(200, before);
   expect(await connection.query('PRAGMA foreign_keys')).toEqual([{ foreign_keys: 1 }]);
@@ -499,10 +490,7 @@ it('preserves a correction chain and discrepancies when upgrading the populated 
   `, [randomUUID(), givenEvent.id])).rejects.toThrow('Invalid administration predecessor');
   await api.post(events(second!.id)).send({ ...write(await current(day)), status: 'refused' }).expect(201)
     .expect(({ body }) => expect(body.event).toMatchObject({ staffDisplayName: '', reason: null }));
-  await connection.undoLastMigration();
-  await connection.undoLastMigration();
-  await connection.undoLastMigration();
-  await connection.undoLastMigration();
+  await rollBackTo(connection, OptionalAdministrationDetails1795564800004.name);
   await expect(connection.undoLastMigration()).rejects.toThrow('CHECK constraint failed');
   await connection.runMigrations();
   await api.get(dosePath).expect(200, { ...before, ownerDay: { ...before.ownerDay, version: before.ownerDay.version + 1 } });

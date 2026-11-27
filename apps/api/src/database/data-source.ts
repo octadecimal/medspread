@@ -13,6 +13,7 @@ import { DayMeetingEntity, DayMedicationEntity, DayPlanEntity, DoseObligationEnt
 import { PatientEntity, PatientMeetingRevisionEntity, PatientRegimenRevisionEntity, PatientWindowRevisionEntity } from '../patients/patient.entities';
 import { MutationReceiptEntity } from './versioned-write';
 import { PatientDays1795564800001 } from './migrations/PatientDays';
+import { PatientUsernames1795564800009 } from './migrations/PatientUsernames';
 import { Initial1795564800000 } from './migrations/Initial';
 import { ScheduleProposals1795564800002 } from './migrations/ScheduleProposals';
 import { ScheduleProposalEntity } from '../scheduling/schedule-proposal.entity';
@@ -40,6 +41,7 @@ export function databaseOptions(database: string): DataSourceOptions {
       DayScheduleFrom1795564800006,
       ScopedAdministrationReplan1795564800007,
       MedicationWindowTiming1795564800008,
+      PatientUsernames1795564800009,
     ],
   };
 }

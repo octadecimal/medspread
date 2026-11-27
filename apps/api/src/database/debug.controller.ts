@@ -5,6 +5,7 @@ import { DataSource, LessThanOrEqual, type EntityManager } from 'typeorm';
 import { MedicationEntity, MeetingEntity } from '../catalog/catalog.entities';
 import { MedicationsService } from '../catalog/medications.service';
 import { clinicSettings, ensurePatientDay } from '../days/days.service';
+import { availablePatientUsername } from '../patients/patient-username';
 import { PatientEntity, PatientMeetingRevisionEntity } from '../patients/patient.entities';
 import { addMeetingRevision, addRegimenRevision } from '../patients/patients.service';
 import { localDateAt } from '../scheduling/schedule-time';
@@ -73,8 +74,10 @@ export class DebugController {
       }
       if (!patient) {
         const entries = await this.ensureMedications(manager);
-        patient = { id: randomUUID(), name: 'John Doe', archivedAt: null, version: 1,
-          medicationWindow: { start: '06:00', end: '22:00' } };
+        patient = {
+          id: randomUUID(), name: 'John Doe', username: await availablePatientUsername(manager, 'John Doe'),
+          archivedAt: null, version: 1, medicationWindow: { start: '06:00', end: '22:00' },
+        };
         await manager.insert(PatientEntity, patient);
         for (const { id: medicationId, archivedAt, input } of entries) {
           if (archivedAt) throw new ConflictException(`${input.name} is archived. Add an active catalog entry to seed the patient.`);

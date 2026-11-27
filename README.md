@@ -23,6 +23,12 @@ In the development web app, **Settings → Debug** is available when testing mod
 
 Serve the built web app with an SPA fallback to `index.html` for direct navigation and refreshes on routes such as `/patients/<patientId>/schedule?date=2026-11-24`. Serve existing static files normally and route `/api` requests to the API before applying the fallback.
 
+## Prototype sign-in
+
+Open the local development app, leave **Admin** selected, and choose **Sign in** to use the staff back office. To test the patient view, create a fictional patient (or use **Settings → Debug → Seed patient**), then sign out and select that patient. Each account uses the development password `test` automatically. Anyone with access to the development picker can sign in as any listed account, so use fictional data.
+
+Patient usernames come from their names. Two patients named Jane Smith receive `jane.smith` and `jane.smith2`. The username stays with the record when staff change the patient's name. **My Day** shows the patient's schedule for today in the clinic timezone. Staff generate the schedule and record dose outcomes in the back office.
+
 ## Daily workflow
 
 1. Add fictional medications in Medications and meeting templates in Meetings. To change the clinic timezone or medication window, open Settings. Type the hour, press Tab to enter the minutes, then press Tab and choose AM or PM.
@@ -34,7 +40,7 @@ Serve the built web app with an SPA fallback to `index.html` for direct navigati
 
 ## Version 1 scope
 
-Version 1 is for one clinic and uses SQLite with a single API process. Authentication, user permissions, and as-needed (PRN) medications are outside its scope. A future move to PostgreSQL would require driver and configuration changes, reviewed migrations, and a validated data transfer.
+Version 1 is for one clinic and uses SQLite with a single API process. The account picker supports local development. Production sign-in and as-needed (PRN) medications are outside its scope. A future move to PostgreSQL would require driver and configuration changes, reviewed migrations, and a validated data transfer.
 
 ## Catalog API
 

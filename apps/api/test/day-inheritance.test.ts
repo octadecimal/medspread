@@ -3,11 +3,11 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { MedicationInput } from '@medspread/contracts';
-import request from 'supertest';
 import { DataSource } from 'typeorm';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { DaysService } from '../src/days/days.service';
 import { createApp } from '../src/main';
+import { staffSession } from './staff-session';
 
 const settings = { timezone: 'America/Los_Angeles', medicationWindow: { start: '08:00', end: '19:00' } };
 const medicationInput: MedicationInput = {
@@ -24,16 +24,18 @@ const write = (expectedVersion: number) => ({ ...key(), expectedVersion });
 
 let folder: string;
 let app: Awaited<ReturnType<typeof createApp>>;
-let api: ReturnType<typeof request>;
+let api: Awaited<ReturnType<typeof staffSession>>;
 
 beforeEach(async () => {
+  vi.stubEnv('NODE_ENV', 'development');
   folder = await mkdtemp(join(tmpdir(), 'medspread-days-'));
   app = await createApp(join(folder, 'days.sqlite'));
   await app.init();
-  api = request(app.getHttpServer());
+  api = await staffSession(app);
 });
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
   await app.close();
   await rm(folder, { recursive: true, force: true });
 });
@@ -217,7 +219,7 @@ it('initializes defaults when reopening a database without a clinic settings row
   await app.close();
   app = await createApp(join(folder, 'days.sqlite'));
   await app.init();
-  api = request(app.getHttpServer());
+  api = await staffSession(app);
   expect(await createDay('/api/patients/' + patient.id + '/days/' + first)).toMatchObject({
     timezone: 'America/Los_Angeles', medicationWindow: { start: '06:00', end: '22:00' }, windowSource: 'clinic',
   });
@@ -307,7 +309,7 @@ it('preserves resolved obligation snapshots, original times and receipts when re
   await app.close();
   app = await createApp(join(folder, 'days.sqlite'));
   await app.init();
-  api = request(app.getHttpServer());
+  api = await staffSession(app);
   await api.get(url).expect(200, removed);
   await api.post(url).send(creation).expect(201, created);
 });

@@ -4,8 +4,12 @@ import type { DayPlan, Medication, MedicationInput, ScheduleProposal, SchedulePr
 import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { OptionalAdministrationDetails1795564800004 } from '../src/database/migrations/OptionalAdministrationDetails';
+import { ZeroRequiredMedicationCount1795564800005 } from '../src/database/migrations/ZeroRequiredMedicationCount';
 import { DaysService, findDay, readScheduleDay } from '../src/days/days.service';
 import { createApp } from '../src/main';
+import { rollBackTo } from './roll-back-to';
+import { staffSession } from './staff-session';
 import { ScheduleActuals } from '../src/scheduling/schedule-actuals';
 import { SchedulingService } from '../src/scheduling/scheduling.service';
 
@@ -19,15 +23,17 @@ const write = (expectedVersion: number) => ({ ...key(), expectedVersion });
 const date = '2099-01-02';
 const url = (day: DayPlan) => '/api/days/' + day.id;
 let app: Awaited<ReturnType<typeof createApp>>;
-let api: ReturnType<typeof request>;
+let api: Awaited<ReturnType<typeof staffSession>>;
 
 beforeEach(async () => {
+  vi.stubEnv('NODE_ENV', 'development');
   app = await createApp(':memory:');
   await app.init();
-  api = request(app.getHttpServer());
+  api = await staffSession(app);
 });
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
   await app.close();
 });
@@ -358,10 +364,7 @@ it('preserves catalog rules and day history across the zero-count migration', as
   const plannedDay = (await api.get(url(day)).expect(200)).body;
   const database = app.get(DataSource);
 
-  await database.undoLastMigration();
-  await database.undoLastMigration();
-  await database.undoLastMigration();
-  await database.undoLastMigration();
+  await rollBackTo(database, OptionalAdministrationDetails1795564800004.name);
   expect(await database.query('SELECT name FROM medication WHERE id = ?', [first.medicationId])).toEqual([{ name: saved.name }]);
   await database.runMigrations();
   await api.get(firstPath).expect(200, saved);
@@ -376,9 +379,7 @@ it('preserves catalog rules and day history across the zero-count migration', as
   await expect(database.query('DELETE FROM medication WHERE id = ?', [first.medicationId])).rejects.toThrow(/FOREIGN KEY/);
 
   const zero = (await api.post('/api/medications').send({ ...medicationInput, requiredCount: 0 }).expect(201)).body;
-  await database.undoLastMigration();
-  await database.undoLastMigration();
-  await database.undoLastMigration();
+  await rollBackTo(database, ZeroRequiredMedicationCount1795564800005.name);
   await expect(database.undoLastMigration()).rejects.toThrow('CHECK constraint failed');
   await database.runMigrations();
   await api.get('/api/medications/' + zero.id).expect(200, zero);
@@ -447,7 +448,7 @@ it('allows an unchanged day proposal after a neighboring change and rejects stal
   const next = path + '/days/2099-01-03';
   const neighbor: DayPlan = (await api.post(next).send(key()).expect(201)).body;
   const proposal = await preview(day);
-  const updating = request(app.getHttpServer()).put(next).send({
+  const updating = api.put(next).send({
     ...write(neighbor.version), kind: 'window', value: { start: '08:30', end: '09:30' },
   });
   const editing = updating.expect(200).then(() => undefined);
@@ -512,7 +513,7 @@ it('checks the selected day effective event identity across concurrent writes', 
     applyStarted.resolve();
     return pending;
   });
-  const applying = request(app.getHttpServer()).post(url(day) + '/schedule-apply')
+  const applying = api.post(url(day) + '/schedule-apply')
     .send({ ...write(day.version), proposalId: proposal.id }).expect(409)
     .then(({ body }) => expect(body.code).toBe('schedule-context-changed'));
   await applyStarted.promise;

@@ -1,0 +1,123 @@
+import { randomUUID } from 'node:crypto';
+import type { DayPlan, MedicationInput } from '@medspread/contracts';
+import request from 'supertest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { createApp } from '../src/main';
+import { staffSession } from './staff-session';
+
+const date = '2099-01-02';
+const timezone = 'America/Los_Angeles';
+const dayUrl = '/api/me/day';
+const key = () => ({ idempotencyKey: randomUUID() });
+const write = (expectedVersion: number) => ({ ...key(), expectedVersion });
+let app: Awaited<ReturnType<typeof createApp>>;
+
+beforeEach(async () => {
+  vi.stubEnv('NODE_ENV', 'development');
+  app = await createApp(':memory:');
+  await app.init();
+});
+
+afterEach(async () => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+  await app.close();
+});
+
+it('requires sign-in to read the patient day', async () => {
+  const response = await request(app.getHttpServer()).get(dayUrl);
+  expect(response.status).toBe(401);
+  const staff = await staffSession(app);
+  await staff.get(dayUrl).expect(403);
+});
+
+it('returns only the signed-in patient’s clinic day, publishing fresh approved slots and effective recorded outcomes', async () => {
+  const now = vi.spyOn(Date, 'now').mockReturnValue(Date.parse(date + 'T17:00:00.000Z'));
+  const staff = await staffSession(app);
+  await staff.put('/api/clinic-settings').send({ timezone, medicationWindow: { start: '08:00', end: '10:00' } }).expect(200);
+  const { body: patient } = await staff.post('/api/patients')
+    .send({ ...key(), name: 'Fictional patient', medicationWindow: null }).expect(201);
+  const { body: other } = await staff.post('/api/patients')
+    .send({ ...key(), name: 'Other person', medicationWindow: null }).expect(201);
+  const medicationFields = { name: 'Fictional medication', strengthForm: 'Example form', doseInstructions: 'Example directions' };
+  const { body: medication } = await staff.post('/api/medications').send({
+    ...medicationFields, requiredCount: 2, dailyMaximum: 2, allowedWindows: [], fixedTimes: ['08:00', '10:00'],
+    minIntervalMinutes: null, maxIntervalMinutes: null, separations: [],
+  } satisfies MedicationInput).expect(201);
+  const { body: meeting } = await staff.post('/api/meetings')
+    .send({ name: 'Fictional meeting', startTime: '09:00', durationMinutes: 20 }).expect(201);
+  const patientPath = '/api/patients/' + patient.id;
+  const otherPath = '/api/patients/' + other.id;
+  await staff.put(otherPath + '/meetings/' + date).send({ ...write(1), meetingId: meeting.id }).expect(200);
+  const { body: otherDay } = await staff.post(otherPath + '/days/' + date).send(key()).expect(201);
+  const { body: otherProposal } = await staff.post('/api/days/' + otherDay.id + '/schedule-preview').send(write(otherDay.version)).expect(201);
+  await staff.post('/api/days/' + otherDay.id + '/schedule-apply').send({ ...write(otherDay.version), proposalId: otherProposal.id }).expect(200);
+
+  const session = request.agent(app.getHttpServer());
+  await session.post('/api/auth/login').send({ username: patient.username, password: 'test' }).expect(200);
+  const unavailable = { date, timezone, scheduleStatus: 'unavailable', items: [] };
+  await session.get(dayUrl).query({ patientId: other.id, date: '2099-01-03' }).expect(200, unavailable);
+  await staff.get(patientPath + '/days/' + date).expect(404);
+
+  await staff.put(patientPath + '/regimen/' + date).send({ ...write(1), medicationId: medication.id }).expect(200);
+  await staff.put(patientPath + '/meetings/' + date).send({ ...write(2), meetingId: meeting.id }).expect(200);
+  const { body: draft } = await staff.post(patientPath + '/days/' + date).send(key()).expect(201);
+  const path = '/api/days/' + draft.id;
+  const { body: proposal } = await staff.post(path + '/schedule-preview').send(write(draft.version)).expect(201);
+  await session.get(dayUrl).expect(200, unavailable);
+  const { body: approved } = await staff.post(path + '/schedule-apply')
+    .send({ ...write(draft.version), proposalId: proposal.id }).expect(200);
+  const [first, second] = (approved as DayPlan).obligations.toSorted((a, b) => a.ordinal - b.ordinal);
+
+  now.mockReturnValue(Date.parse('2099-01-03T00:15:00.000Z'));
+  const firstSlot = { kind: 'medication', id: first!.id, ...medicationFields, scheduledAt: date + 'T16:00:00.000Z' };
+  const { body: visible } = await session.get(dayUrl).expect('Cache-Control', 'no-store').expect(200);
+  expect(visible).toEqual({
+    date, timezone, scheduleStatus: 'approved', items: [
+      { ...firstSlot, status: 'pending', occurredAt: null },
+      { kind: 'meeting', id: expect.any(String), name: 'Fictional meeting', scheduledAt: date + 'T17:00:00.000Z', durationMinutes: 20 },
+      { ...firstSlot, id: second!.id, scheduledAt: date + 'T18:00:00.000Z', status: 'pending', occurredAt: null },
+    ],
+  });
+
+  const { medicationId, rules } = first!.medication;
+  const regimenPath = patientPath + '/regimen/' + date;
+  await staff.put(regimenPath).send({ ...write(3), medicationId, value: { ...rules, doseInstructions: 'Changed directions' } }).expect(200);
+  expect.soft((await session.get(dayUrl).expect(200)).body).toEqual(unavailable);
+  await staff.put(regimenPath).send({ ...write(4), medicationId, value: rules }).expect(200);
+  const changedTimezone = 'America/Phoenix';
+  const medicationWindow = { start: '08:00', end: '10:00' };
+  await staff.put('/api/clinic-settings').send({ timezone: changedTimezone, medicationWindow }).expect(200);
+  expect.soft((await session.get(dayUrl).expect(200)).body).toEqual({ ...unavailable, timezone: changedTimezone });
+  await staff.put('/api/clinic-settings').send({ timezone, medicationWindow }).expect(200);
+  await session.get(dayUrl).expect(200, visible);
+
+  const occurredAt = date + 'T16:17:00.000Z';
+  const { body: saved } = await staff.post('/api/doses/' + first!.id + '/events')
+    .send({ ...write(approved.version), status: 'given', occurredAt, reason: 'Private note', staffDisplayName: 'Staff identity' })
+    .expect(201);
+  await session.get(dayUrl).expect(200, { ...unavailable, items: [{ ...firstSlot, status: 'given', occurredAt }] });
+  await staff.put('/api/clinic-settings').send({ timezone: changedTimezone, medicationWindow }).expect(200);
+  await session.get(dayUrl).expect(200, {
+    ...unavailable, timezone: changedTimezone, items: [{ ...firstSlot, status: 'given', occurredAt }],
+  });
+  await staff.put('/api/clinic-settings').send({ timezone, medicationWindow }).expect(200);
+
+  const { body: refused } = await staff.post('/api/events/' + saved.event.id + '/corrections')
+    .send({ ...write(saved.ownerDayVersion), status: 'refused', reason: 'Private correction' }).expect(201);
+  await session.get(dayUrl).expect(200, { ...unavailable, items: [{ ...firstSlot, status: 'refused', occurredAt: null }] });
+
+  const receivingDate = '2099-01-03';
+  const receivedAt = receivingDate + 'T08:17:00.000Z';
+  now.mockReturnValue(Date.parse(receivingDate + 'T08:20:00.000Z'));
+  const nextStaff = await staffSession(app);
+  await nextStaff.post('/api/events/' + refused.event.id + '/corrections').send({
+    ...write(refused.ownerDayVersion), status: 'given', occurredAt: receivedAt,
+    expectedReceivingDays: [{ date: receivingDate, version: null }],
+  }).expect(201);
+  await session.post('/api/auth/login').send({ username: patient.username, password: 'test' }).expect(200);
+  await session.get(dayUrl).expect(200, {
+    ...unavailable, date: receivingDate, items: [{ ...firstSlot, status: 'given', occurredAt: receivedAt }],
+  });
+  await nextStaff.get(patientPath + '/days/' + receivingDate).expect(404);
+});

@@ -21,7 +21,7 @@ export default defineConfig({
   use: { baseURL, browserName: 'chromium', trace: 'retain-on-failure' },
   webServer: [
     {
-      command: 'node e2e/start-api.cjs', cwd: resolve(root, 'apps/web'), env,
+      command: 'node e2e/start-api.cjs', cwd: resolve(root, 'apps/web'), env: { ...env, NODE_ENV: 'development' },
       url: 'http://127.0.0.1:' + apiPort + '/api/health', reuseExistingServer: false,
     },
     {

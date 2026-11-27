@@ -1,17 +1,22 @@
-import type { ReceivedAdministration, RegimenMedication, ScheduleActualAdministration } from '@medspread/contracts';
+import type { AdministrationStatus, ReceivedAdministration, RegimenMedication, ScheduleActualAdministration } from '@medspread/contracts';
 import type { EntityManager } from 'typeorm';
 import { DayMedicationEntity, DayPlanEntity, DoseObligationEntity } from '../days/day.entities';
 import { AdministrationEventEntity } from './administration.entities';
 
-function effectiveGiven(manager: EntityManager, patientId: string) {
+function effectiveAdministrations(manager: EntityManager, patientId: string) {
   return manager.createQueryBuilder(AdministrationEventEntity, 'event')
     .innerJoin(DoseObligationEntity, 'dose', 'dose.id = event.obligation_id')
     .innerJoin(DayMedicationEntity, 'med', 'med.id = dose.day_medication_id')
     .innerJoin(DayPlanEntity, 'owner', 'owner.id = med.day_id')
+    .where('owner.patient_id = :patientId AND dose.status = event.status', { patientId })
+    .andWhere('NOT EXISTS (SELECT 1 FROM administration_event successor WHERE successor.supersedes_event_id = event.id)');
+}
+
+function effectiveGiven(manager: EntityManager, patientId: string) {
+  return effectiveAdministrations(manager, patientId)
     .select('event.id', 'eventId').addSelect('event.obligation_id', 'obligationId')
     .addSelect('event.occurred_at', 'occurredAt').addSelect('event.receiving_date', 'receivingDate')
-    .where("owner.patient_id = :patientId AND dose.status = 'given' AND event.status = 'given'", { patientId })
-    .andWhere('NOT EXISTS (SELECT 1 FROM administration_event successor WHERE successor.supersedes_event_id = event.id)');
+    .andWhere("event.status = 'given'");
 }
 
 export function readEffectiveGiven(manager: EntityManager, patientId: string, dayId: string) {
@@ -25,4 +30,16 @@ export async function readReceivedAdministrations(manager: EntityManager, day: D
     .orderBy('event.occurredAt', 'ASC').addOrderBy('event.id', 'ASC')
     .getRawMany<Omit<ReceivedAdministration, 'medication'> & { medication: string }>();
   return rows.map((row) => ({ ...row, medication: JSON.parse(row.medication) as RegimenMedication }));
+}
+
+export function readRecordedAdministrations(manager: EntityManager, patientId: string, date: string) {
+  return effectiveAdministrations(manager, patientId)
+    .select('dose.id', 'id').addSelect('dose.medication', 'medication').addSelect('event.status', 'status')
+    .addSelect("CASE WHEN owner.schedule_status != 'draft' THEN event.planned_at END", 'scheduledAt')
+    .addSelect('event.occurred_at', 'occurredAt')
+    .andWhere("event.status != 'pending' AND (owner.date = :date OR event.receiving_date = :date)", { date })
+    .getRawMany<{
+      id: string; medication: string; status: Exclude<AdministrationStatus, 'pending'>;
+      scheduledAt: string | null; occurredAt: string | null;
+    }>();
 }

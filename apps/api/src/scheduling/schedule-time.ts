@@ -37,7 +37,7 @@ export function within(time: string, { start, end }: LocalWindow) {
   return start <= time && time <= end;
 }
 
-function occurrences(day: Pick<ScheduleDay, 'date' | 'timezone'>, time: string, includeGap = false) {
+export function occurrences(day: Pick<ScheduleDay, 'date' | 'timezone'>, time: string, includeGap = false) {
   const local = Temporal.PlainDateTime.from(day.date + 'T' + time);
   const earlier = local.toZonedDateTime(day.timezone, { disambiguation: 'earlier' });
   const later = local.toZonedDateTime(day.timezone, { disambiguation: 'later' });

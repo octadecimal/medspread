@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import type { AdministrationEvent, AdministrationHistory, DayPlan, DoseObligation, RegimenMedication } from '@medspread/contracts';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { App } from '../App';
+import { stubSignedInFetch } from '../admin-test-fetch';
 import { DaySettings, DayWorkspace } from './day-settings';
 
 const medication: RegimenMedication = {
@@ -49,7 +50,7 @@ function setup(handler: (path: string, options?: RequestInit) => Response | Prom
     if (path === '/api/patients/patient/days/' + getDay().date) return Response.json(getDay());
     return handler(path, options);
   });
-  vi.stubGlobal('fetch', request);
+  stubSignedInFetch(request);
   render(<MemoryRouter initialEntries={['/patients']}><App /></MemoryRouter>);
   return { user, request, open: async () => user.click(await screen.findByRole('link', { name: 'Example patient' })) };
 }
@@ -58,7 +59,7 @@ it('does not clear a stored regimen start when editing visible medication detail
   const user = userEvent.setup();
   const entry = { ...medication, regimenStartAt: '2026-11-24T08:00:00Z' };
   const save = vi.fn().mockResolvedValue(true);
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json([])));
+  stubSignedInFetch(vi.fn().mockResolvedValue(Response.json([])));
   render(<DaySettings section="Medications" day={initialDay} revision="1" medications={[entry]} meetings={[]} archived={false}
     reload={vi.fn()} save={save} />);
   await user.click(screen.getByRole('button', { name: 'Edit Example tablet' }));
@@ -125,7 +126,7 @@ it.each([
     .mockImplementationOnce(() => new Promise((resolve) => { finishCatalog = resolve; }))
     .mockResolvedValueOnce(Response.json([{ ...row, archivedAt: '2026-01-01T00:00:00Z' }]))
     .mockResolvedValueOnce(Response.json([{ ...row, archivedAt: null }]));
-  vi.stubGlobal('fetch', catalog);
+  stubSignedInFetch(catalog);
   const assignedMeeting = { meetingId: 'meeting', rules: { name: 'Therapy', startTime: '09:00', durationMinutes: 30 } };
   render(<MemoryRouter><DaySettings section={section} day={initialDay} revision="1" medications={[medication]}
     meetings={[assignedMeeting]} archived={false} reload={vi.fn()} save={save} /></MemoryRouter>);
@@ -174,9 +175,9 @@ it('allows one-click generation of the full day after creating a previously miss
     }
     return Response.json({ version: 1, medications: [], meetings: [] });
   });
-  vi.stubGlobal('fetch', request);
+  stubSignedInFetch(request);
   render(<MemoryRouter>
-    <DayWorkspace patient={{ id: 'patient', name: 'Example patient', version: 1, medicationWindow: null, archivedAt: null }}
+    <DayWorkspace patient={{ id: 'patient', name: 'Example patient', username: 'example.patient', version: 1, medicationWindow: null, archivedAt: null }}
       date={date} active="Schedule" canCreate onPatientChanged={vi.fn()} />
   </MemoryRouter>);
 
@@ -198,7 +199,7 @@ it('allows one-click generation of the full day after creating a previously miss
 it('enables creation of a missing patient day when clinic settings load', async () => {
   let finishClinic!: (response: Response) => void;
   const clinicSettings = new Promise<Response>((resolve) => { finishClinic = resolve; });
-  vi.stubGlobal('fetch', vi.fn(async (input) => {
+  stubSignedInFetch(vi.fn(async (input) => {
     if (input === '/api/patients') return Response.json([{ id: 'patient', name: 'Example patient', version: 1 }]);
     if (input === '/api/clinic-settings') return clinicSettings;
     if (input === '/api/patients/patient/days/' + date) return Response.json({ message: 'Patient day not found.' }, { status: 404 });
@@ -220,9 +221,9 @@ it('explains why an archived patient cannot create a missing day', async () => {
     if (input === '/api/patients/patient/days/' + date) return Response.json({ message: 'Patient day not found.' }, { status: 404 });
     return Response.json({ version: 1, medications: [], meetings: [] });
   });
-  vi.stubGlobal('fetch', request);
+  stubSignedInFetch(request);
   render(<MemoryRouter>
-    <DayWorkspace patient={{ id: 'patient', name: 'Example patient', version: 1, medicationWindow: null,
+    <DayWorkspace patient={{ id: 'patient', name: 'Example patient', username: 'example.patient', version: 1, medicationWindow: null,
       archivedAt: '2026-11-24T00:00:00Z' }} date={date} active="Schedule" canCreate onPatientChanged={vi.fn()} />
   </MemoryRouter>);
 

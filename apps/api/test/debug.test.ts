@@ -4,6 +4,7 @@ import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createApp } from '../src/main';
+import { staffSession } from './staff-session';
 import { ClinicSettingsEntity } from '../src/settings/clinic-settings.entity';
 
 const settings = { timezone: 'America/Los_Angeles', medicationWindow: { start: '08:00', end: '19:00' } };
@@ -17,7 +18,7 @@ async function open(development: boolean, environment = 'development') {
   vi.stubEnv('MEDSPREAD_ALLOW_FUTURE_ADMINISTRATIONS', development ? '1' : undefined);
   app = await createApp(':memory:');
   await app.init();
-  return request(app.getHttpServer());
+  return environment === 'development' ? staffSession(app) : request(app.getHttpServer());
 }
 
 afterEach(async () => {
@@ -86,7 +87,7 @@ it('seeds the fictional patient and a schedulable draft for the clinic’s local
   const { body: patients }: { body: Patient[] } = await api.get('/api/patients').expect(200);
   expect(patients).toHaveLength(1);
   const patient = patients[0]!;
-  expect(patient).toMatchObject({ name: 'John Doe', archivedAt: null, medicationWindow: { start: '06:00', end: '22:00' } });
+  expect(patient).toMatchObject({ name: 'John Doe', username: 'john.doe', archivedAt: null, medicationWindow: { start: '06:00', end: '22:00' } });
   const patientPath = '/api/patients/' + patient.id;
   const dayPath = patientPath + '/days/' + localDate;
   const { body: day }: { body: DayPlan } = await api.get(dayPath).expect(200);

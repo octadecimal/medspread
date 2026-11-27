@@ -1,10 +1,10 @@
-import { Temporal } from '@js-temporal/polyfill';
 import type { ClinicSettings, DayPlan, Patient } from '@medspread/contracts';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { ApiError, apiRequest } from './api';
 import { errorMessage } from './catalog/resource';
 import { plannedTime } from './days/clinic-time';
+import { useDayRefresh } from './days/day-refresh';
 import { clinicDate } from './days/day-store';
 import { doseHeadingId } from './days/dose-checklist';
 import { summarizeDoses } from './days/dose-summary';
@@ -72,25 +72,7 @@ function useToday() {
     return () => controller.abort();
   }, [request]);
 
-  useEffect(() => {
-    const refreshVisible = () => {
-      if (document.visibilityState === 'hidden') return;
-      const now = new Date();
-      const changedDate = timezone && clinicDate(timezone, now) !== clinicDate(timezone, request);
-      if (!pending || changedDate) setRequest((current) => current === request ? now : current);
-    };
-    const interval = window.setInterval(refreshVisible, 60_000);
-    const midnight = timezone && Temporal.Now.instant().toZonedDateTimeISO(timezone).add({ days: 1 }).startOfDay();
-    const rollover = midnight ? window.setTimeout(refreshVisible, midnight.epochMilliseconds - Date.now()) : undefined;
-    window.addEventListener('focus', refreshVisible);
-    document.addEventListener('visibilitychange', refreshVisible);
-    return () => {
-      window.clearInterval(interval);
-      window.clearTimeout(rollover);
-      window.removeEventListener('focus', refreshVisible);
-      document.removeEventListener('visibilitychange', refreshVisible);
-    };
-  }, [timezone, request, pending]);
+  useDayRefresh(timezone, request, pending, setRequest);
 
   const currentDate = !snapshot?.timezone || clinicDate(snapshot.timezone, snapshot.now) === clinicDate(snapshot.timezone, request);
   return {

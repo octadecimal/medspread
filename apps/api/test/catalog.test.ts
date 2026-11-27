@@ -3,10 +3,10 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { MedicationInput } from '@medspread/contracts';
-import request from 'supertest';
 import { DataSource } from 'typeorm';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/main';
+import { staffSession } from './staff-session';
 import { ClinicSettingsEntity } from '../src/settings/clinic-settings.entity';
 
 const defaultSettings = { timezone: 'America/Los_Angeles', medicationWindow: { start: '06:00', end: '22:00' } };
@@ -36,15 +36,17 @@ describe('catalog and clinic configuration', () => {
   async function open() {
     app = await createApp(database);
     await app.init();
-    return request(app.getHttpServer());
+    return staffSession(app);
   }
 
   beforeEach(async () => {
+    vi.stubEnv('NODE_ENV', 'development');
     folder = await mkdtemp(join(tmpdir(), 'medspread-'));
     database = join(folder, 'catalog.sqlite');
   });
 
   afterEach(async () => {
+    vi.unstubAllEnvs();
     await app?.close();
     app = undefined;
     await rm(folder, { recursive: true, force: true });

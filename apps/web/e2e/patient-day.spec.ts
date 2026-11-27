@@ -4,6 +4,11 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 
 test.use({ locale: 'en-GB' });
 
+test.beforeEach(async ({ page }) => {
+  const login = await page.request.post('/api/auth/login', { data: { username: 'admin', password: 'test' } });
+  expect(login.ok()).toBe(true);
+});
+
 function utcDate(offset: number) {
   const date = new Date();
   date.setUTCDate(date.getUTCDate() + offset);
@@ -378,6 +383,7 @@ test('reveals the first invalid medication field and saves row drafts across tab
     name: 'Tab validation medication', strengthForm: 'Example form', doseInstructions: 'Example instructions',
     requiredCount: 1, dailyMaximum: 1, minIntervalMinutes: null, maxIntervalMinutes: null,
     allowedWindows: [{ start: '08:00', end: '10:00' }], fixedTimes: ['09:30'],
+    windowTimingPreference: 'prefer-start',
     separations: [{ medicationId: targetId, minimumMinutes: 30 }],
   }]);
   expect(focusErrors).toEqual([]);

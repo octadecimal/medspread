@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { expect, test, type Request } from '@playwright/test';
 
 test('restores the patient, date, and tab across direct loads and browser history', async ({ page, context }) => {
+  const login = await page.request.post('/api/auth/login', { data: { username: 'admin', password: 'test' } });
+  expect(login.ok()).toBe(true);
   const clinic = await page.request.put('/api/clinic-settings', {
     data: { timezone: 'America/Los_Angeles', medicationWindow: { start: '08:00', end: '18:00' } },
   });

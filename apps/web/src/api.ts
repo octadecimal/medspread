@@ -1,5 +1,7 @@
 import type { AdministrationDiscrepancy, FieldError } from '@medspread/contracts';
 
+export const sessionExpired = 'medspread:session-expired';
+
 export class ApiError extends Error {
   constructor(readonly status: number, message: string, readonly fields: FieldError[] = [], readonly code?: string, readonly discrepancies: AdministrationDiscrepancy[] = []) {
     super(message);
@@ -9,6 +11,9 @@ export class ApiError extends Error {
 export async function apiRequest<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch('/api' + path, options);
   if (!response.ok) {
+    if (response.status === 401 && !path.startsWith('/auth/') && !options?.signal?.aborted) {
+      window.dispatchEvent(new Event(sessionExpired));
+    }
     const body = await response.json().catch(() => ({}));
     throw new ApiError(response.status, body.message ?? 'Request failed. Try again.', body.errors, body.code, body.discrepancies);
   }

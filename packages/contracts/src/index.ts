@@ -59,12 +59,18 @@ export interface ValidationError {
   errors: FieldError[];
 }
 
+export interface AuthAccount {
+  username: string;
+  name: string;
+  role: 'admin' | 'patient';
+}
+
 export interface PatientInput {
   name: string;
   medicationWindow: LocalWindow | null;
 }
 
-export type Patient = PatientInput & CatalogRecord & { version: number };
+export type Patient = PatientInput & CatalogRecord & { username: string; version: number };
 
 export interface IdempotentWrite {
   idempotencyKey: string;
@@ -128,6 +134,22 @@ export type DayMeeting = AssignedMeeting & { id: string; source: DaySource };
 export type DoseStatus = 'pending' | 'delayed' | 'given' | 'missed' | 'refused' | 'cancelled';
 
 export type AdministrationStatus = Exclude<DoseStatus, 'cancelled'>;
+
+export type MyDayItem = {
+  id: string;
+  name: string;
+} & (
+  | { kind: 'meeting'; scheduledAt: string; durationMinutes: number }
+  | { kind: 'medication'; scheduledAt: string | null; strengthForm: string; doseInstructions: string;
+      status: DoseStatus; occurredAt: string | null }
+);
+
+export interface MyDay {
+  date: string;
+  timezone: string;
+  scheduleStatus: 'unavailable' | 'approved';
+  items: MyDayItem[];
+}
 
 export interface AdministrationDayRevision {
   date: string;

@@ -15,12 +15,15 @@ async function exercise(modulePath) {
   try {
     await app.listen(0, '127.0.0.1');
     const base = 'http://127.0.0.1:' + app.getHttpServer().address().port + '/api';
+    let cookie;
     async function call(path, method, status, body) {
       const response = await fetch(base + path, {
         method,
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}) },
         body: JSON.stringify(body),
       });
+      const setCookie = response.headers.get('set-cookie');
+      if (setCookie) cookie = setCookie.split(';')[0];
       const data = await response.json();
       assert.equal(response.status, status, JSON.stringify(data));
       return data;
@@ -30,6 +33,7 @@ async function exercise(modulePath) {
     const occurredAt = new Date(Date.now() - 1000).toISOString();
     const date = occurredAt.slice(0, 10);
     await call('/health', 'GET', 200);
+    await call('/auth/login', 'POST', 200, { username: 'admin', password: 'test' });
     await call('/clinic-settings', 'PUT', 200, { timezone: 'UTC', medicationWindow: { start: '08:00', end: '09:00' } });
     const { id: patientId } = await call('/patients', 'POST', 201, {
       name: 'Fictional runtime patient', medicationWindow: null, ...write(),
@@ -72,7 +76,7 @@ if (entry) {
     ['compiled', [], '../dist/main.js'],
   ]) {
     test(mode + ' starts the ledger API and scheduler worker', async () => {
-      const options = { cwd: apiDirectory, timeout: 20_000, env: { ...process.env, TS_NODE_PROJECT: resolve(apiDirectory, 'tsconfig.json') } };
+      const options = { cwd: apiDirectory, timeout: 20_000, env: { ...process.env, NODE_ENV: 'development', MEDSPREAD_ALLOW_FUTURE_ADMINISTRATIONS: '0', TS_NODE_PROJECT: resolve(apiDirectory, 'tsconfig.json') } };
       await execute(process.execPath, [...preload, __filename, main], options);
     });
   }

@@ -1,13 +1,19 @@
 import type { RuntimeConfig } from '@medspread/contracts';
 import { Controller, Get, Header, Inject, Module, type DynamicModule } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AdministrationController } from './administrations/administration.controller';
 import { ALLOW_FUTURE_ADMINISTRATIONS, AdministrationService } from './administrations/administration.service';
+import { AuthController } from './auth/auth.controller';
+import { AuthGuard, Public } from './auth/auth.guard';
+import { AuthService, DEV_AUTH } from './auth/auth.service';
 import { MedicationsController, MeetingsController } from './catalog/catalog.controllers';
 import { MedicationsService } from './catalog/medications.service';
 import { MeetingsService } from './catalog/meetings.service';
 import { DaysController } from './days/days.controller';
 import { DaysService } from './days/days.service';
+import { MyDayController } from './days/my-day.controller';
+import { MyDayService } from './days/my-day.service';
 import { PatientsController } from './patients/patients.controller';
 import { PatientsService } from './patients/patients.service';
 import { databaseOptions } from './database/data-source';
@@ -18,6 +24,7 @@ import { ClinicSettingsController, ClinicSettingsService } from './settings/clin
 @Controller('health')
 class HealthController {
   @Get()
+  @Public()
   health() {
     return { status: 'ok' };
   }
@@ -41,8 +48,14 @@ class RuntimeConfigController {
 
 @Module({
   imports: [SchedulingModule],
-  controllers: [HealthController, RuntimeConfigController, ClinicSettingsController, MedicationsController, MeetingsController, PatientsController, DaysController, AdministrationController],
-  providers: [ClinicSettingsService, MedicationsService, MeetingsService, PatientsService, DaysService, AdministrationService],
+  controllers: [
+    HealthController, RuntimeConfigController, ClinicSettingsController, MedicationsController, MeetingsController,
+    PatientsController, DaysController, AdministrationController, AuthController, MyDayController,
+  ],
+  providers: [
+    ClinicSettingsService, MedicationsService, MeetingsService, PatientsService, DaysService, AdministrationService,
+    AuthService, MyDayService, { provide: APP_GUARD, useClass: AuthGuard },
+  ],
 })
 export class AppModule {
   static forDatabase(database: string): DynamicModule {
@@ -50,13 +63,15 @@ export class AppModule {
     if (allowFutureAdministrations && process.env.NODE_ENV === 'production') {
       throw new Error('MEDSPREAD_ALLOW_FUTURE_ADMINISTRATIONS=1 cannot be used in production.');
     }
-    const debugTools = allowFutureAdministrations && process.env.NODE_ENV === 'development';
+    const development = process.env.NODE_ENV === 'development';
+    const debugTools = allowFutureAdministrations && development;
     return {
       module: AppModule,
       imports: [TypeOrmModule.forRoot(databaseOptions(database))],
       controllers: debugTools ? [DebugController] : [],
       providers: [
         { provide: ALLOW_FUTURE_ADMINISTRATIONS, useValue: allowFutureAdministrations },
+        { provide: DEV_AUTH, useValue: development },
         { provide: DEBUG_TOOLS, useValue: debugTools },
       ],
     };

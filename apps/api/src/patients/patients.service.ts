@@ -10,6 +10,7 @@ import { MedicationsService, checkSeparationTargets } from '../catalog/medicatio
 import { onConnection } from '../database/connection-queue';
 import { checkVersion, idempotentWrite } from '../database/versioned-write';
 import { badFields } from '../validation';
+import { availablePatientUsername } from './patient-username';
 import {
   PatientEntity, PatientMeetingRevisionEntity, PatientRegimenRevisionEntity, PatientWindowRevisionEntity,
 } from './patient.entities';
@@ -115,7 +116,8 @@ export class PatientsService {
   create(input: PatientInput & IdempotentWrite): Promise<Patient> {
     return idempotentWrite(this.database, 'patient:create', input, async (manager) => {
       const { name, medicationWindow } = input;
-      const patient = { id: randomUUID(), name, medicationWindow, version: 1, archivedAt: null };
+      const username = await availablePatientUsername(manager, name);
+      const patient = { id: randomUUID(), name, username, medicationWindow, version: 1, archivedAt: null };
       await manager.insert(PatientEntity, patient);
       return patient;
     });

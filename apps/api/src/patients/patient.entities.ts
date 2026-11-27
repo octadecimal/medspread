@@ -3,9 +3,11 @@ import { Column, Entity, ForeignKey, Index, PrimaryColumn } from 'typeorm';
 import { MedicationEntity, MeetingEntity } from '../catalog/catalog.entities';
 
 @Entity('patient')
+@Index('patient_username', ['username'], { unique: true })
 export class PatientEntity implements Patient {
   @PrimaryColumn('text') id!: string;
   @Column('text') name!: string;
+  @Column('text') username!: string;
   @Column('simple-json', { name: 'medication_window', nullable: true }) medicationWindow!: LocalWindow | null;
   @Column('text', { name: 'archived_at', nullable: true }) archivedAt!: string | null;
   @Column('integer') version!: number;

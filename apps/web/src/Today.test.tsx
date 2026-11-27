@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { App } from './App';
+import { stubSignedInFetch } from './admin-test-fetch';
 
 const clinic: ClinicSettings = { timezone: 'America/Los_Angeles', medicationWindow: { start: '08:00', end: '19:00' } };
 const today = '2026-11-24';
@@ -13,7 +14,7 @@ const medication = { medicationId: 'medication', regimenStartAt: null, rules: {
 } };
 
 function patient(name: string): Patient {
-  return { id: name.toLowerCase(), name, version: 1, archivedAt: null, medicationWindow: null };
+  return { id: name.toLowerCase(), name, username: name.toLowerCase(), version: 1, archivedAt: null, medicationWindow: null };
 }
 
 function dose(id: string, status: DoseObligation['status'], currentPlannedAt: string | null = null): DoseObligation {
@@ -39,7 +40,7 @@ function setup(patients: Patient[], readDay: (id: string, date: string) => Respo
     const [, id, date] = /^\/api\/patients\/([^/]+)\/days\/(.+)$/.exec(path) ?? [];
     return id && date ? readDay(id, date) : new Response(null, { status: 404 });
   });
-  vi.stubGlobal('fetch', requests);
+  stubSignedInFetch(requests);
   render(<MemoryRouter><App /></MemoryRouter>);
   return requests;
 }
@@ -62,7 +63,7 @@ afterEach(() => {
 it('lands on Today and returns there with the keyboard using the brand link', async () => {
   setup([], () => new Response(null, { status: 404 }));
   const user = userEvent.setup();
-  expect(screen.getByRole('heading', { name: 'Today', level: 1 })).toBeTruthy();
+  await screen.findByRole('heading', { name: 'Today', level: 1 });
   await screen.findByText('No active patients.');
   const nav = within(screen.getByRole('navigation', { name: 'Main navigation' }));
   expect(nav.getAllByRole('link').map((link) => link.textContent)).toEqual(['Patients', 'Medications', 'Meetings', 'Settings']);
@@ -125,6 +126,7 @@ it('focuses the selected upcoming dose on the requested patient day once it load
     return ++reads === 1 ? Response.json(schedule) : pendingSchedule;
   });
 
+  await screen.findByRole('heading', { name: 'Today', level: 1 });
   const selectedRow = (await upcoming().findByText('6:30 PM')).closest('li')!;
   const link = within(selectedRow).getByRole('link');
   link.focus();
@@ -155,6 +157,7 @@ it('names unavailable patients, flags unready schedules and clears partial data 
       default: return Response.json(day(id, { scheduleStatus: 'draft', obligations: [planned] }));
     }
   });
+  await screen.findByRole('heading', { name: 'Today', level: 1 });
   await attention().findByText('No schedule yet');
   expect(attention().getByText('Schedule needs updating')).toBeTruthy();
   expect(attention().getByText('Review inherited settings')).toBeTruthy();
@@ -179,6 +182,7 @@ it('flags a saved day in a different timezone instead of implying all-clear', as
     timezone: 'Pacific/Honolulu',
     obligations: [dose('pending', 'pending', '2026-11-25T08:00:00Z')],
   })));
+  await screen.findByRole('heading', { name: 'Today', level: 1 });
   await attention().findByText('Schedule timezone differs from clinic settings — review schedule');
   expect(attention().queryByText('Nothing needs attention.')).toBeNull();
   expect(upcoming().queryAllByRole('listitem')).toHaveLength(0);
@@ -186,6 +190,7 @@ it('flags a saved day in a different timezone instead of implying all-clear', as
 
 it('reports when clinic settings cannot be loaded and omits the all-clear', async () => {
   const requests = setup([patient('Alpha')], () => new Response(null, { status: 404 }), null);
+  await screen.findByRole('heading', { name: 'Today', level: 1 });
   const content = within(screen.getByRole('main'));
   expect((await content.findByRole('alert')).textContent).toContain('Today’s schedules could not be loaded.');
   expect(attention().queryByText('Nothing needs attention.')).toBeNull();
@@ -204,6 +209,7 @@ it('clears previous dates at clinic midnight and ignores older in-flight refresh
     if (dayReads > 1) return oldRefresh;
     return Response.json(day('alpha', { obligations: [dose('pending', 'pending', '2026-11-25T07:30:00Z')] }));
   });
+  await screen.findByRole('heading', { name: 'Today', level: 1 });
   await upcoming().findByText('11:30 PM');
   const focused = upcoming().getByRole('link');
   focused.focus();

@@ -1,16 +1,111 @@
 import { MemoryRouter } from 'react-router';
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { App } from './App';
+import { stubSignedInFetch } from './admin-test-fetch';
 
 const indicatorLabel = 'Development mode';
+const admin = { name: 'Admin', username: 'admin', role: 'admin' };
+const patient = { name: 'Alex Example', username: 'alex-example', role: 'patient' };
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
+});
+
+it('defaults to Admin and signs a patient into only their own day', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-11-24T18:00:00Z'));
+  const fetch = vi.fn<typeof globalThis.fetch>(async (path, options) => {
+    switch (String(path)) {
+      case '/api/auth/session': return Response.json(null);
+      case '/api/auth/accounts': return Response.json([
+        { name: 'Zoe Example', username: 'zoe-example', role: 'patient' }, patient, admin,
+      ]);
+      case '/api/auth/login': {
+        expect(JSON.parse(String(options?.body))).toEqual({ username: patient.username, password: 'test' });
+        return Response.json(patient);
+      }
+      case '/api/auth/logout': return new Response(null, { status: 204 });
+      case '/api/me/day': return Response.json({
+        date: '2026-11-24', timezone: 'America/Los_Angeles', scheduleStatus: 'approved',
+        items: [
+          { kind: 'medication', id: 'past', name: 'Morning medication', scheduledAt: '2026-11-24T17:00:00Z',
+            status: 'pending', strengthForm: '', doseInstructions: '', occurredAt: null },
+          { kind: 'medication', id: 'given', name: 'Recorded medication', scheduledAt: '2026-11-24T19:00:00Z',
+            status: 'given', strengthForm: '', doseInstructions: '', occurredAt: '2026-11-24T17:30:00Z' },
+          { kind: 'meeting', id: 'meeting', name: 'Care meeting', scheduledAt: '2026-11-24T20:00:00Z', durationMinutes: 60 },
+        ],
+      });
+      default: return new Response(null, { status: 403 });
+    }
+  });
+  vi.stubGlobal('fetch', fetch);
+  render(<MemoryRouter initialEntries={['/settings']}><App /></MemoryRouter>);
+  const account = await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Account' });
+  expect(account.value).toBe('admin');
+  expect(within(account).getAllByRole('option').map((option) => option.textContent)).toEqual([
+    'Admin', 'Alex Example (alex-example)', 'Zoe Example (zoe-example)',
+  ]);
+  const user = userEvent.setup();
+  await user.selectOptions(account, patient.username);
+  await user.click(screen.getByRole('button', { name: 'Sign in' }));
+  await screen.findByRole('heading', { name: 'My Day' });
+  const next = within(await screen.findByRole('region', { name: 'Next Meeting' }));
+  expect(next.getByText('Care meeting')).toBeTruthy();
+  expect(next.getByText(/12:00 PM/)).toBeTruthy();
+  const schedule = within(screen.getByRole('region', { name: 'Today’s schedule' }));
+  expect(schedule.getByRole('listitem', { name: 'Morning medication' }).textContent).toContain('Scheduled');
+  const given = within(schedule.getByRole('listitem', { name: 'Recorded medication' }));
+  expect(given.getByText('Given')).toBeTruthy();
+  expect(given.getByText('9:30 AM')).toBeTruthy();
+  expect(given.getByText('11:00 AM')).toBeTruthy();
+  expect(screen.queryByRole('navigation', { name: 'Main navigation' })).toBeNull();
+  expect(fetch.mock.calls.map(([path]) => path)).not.toContain('/api/clinic-settings');
+  await user.click(screen.getByRole('button', { name: 'Refresh' }));
+  await screen.findByRole('region', { name: 'Next Meeting' });
+  expect(fetch.mock.calls.filter(([path]) => path === '/api/me/day')).toHaveLength(2);
+  await user.click(screen.getByRole('button', { name: 'Sign out' }));
+  await screen.findByRole('combobox', { name: 'Account' });
+  expect(screen.queryByRole('heading', { name: 'My Day' })).toBeNull();
+});
+
+it('leaves the development picker unavailable when the server disables it', async () => {
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (path) => String(path) === '/api/auth/session'
+    ? Response.json(null) : new Response(null, { status: 404 })));
+  render(<MemoryRouter><App /></MemoryRouter>);
+  await screen.findByText('Sign-in is unavailable.');
+  expect(screen.queryByRole('combobox', { name: 'Account' })).toBeNull();
+});
+
+it.each(['signed out in another tab', 'expired while refreshing'])('returns to sign-in when a session %s', async (cause) => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-11-24T18:00:00Z'));
+  let active = true;
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (path) => {
+    switch (String(path)) {
+      case '/api/auth/session': return Response.json(active ? patient : null);
+      case '/api/auth/accounts': return Response.json([admin, patient]);
+      case '/api/me/day': return active
+        ? Response.json({ date: '2026-11-24', timezone: 'America/Los_Angeles', scheduleStatus: 'unavailable', items: [] })
+        : new Response(null, { status: 401 });
+      default: return new Response(null, { status: 404 });
+    }
+  }));
+  render(<MemoryRouter><App /></MemoryRouter>);
+  await screen.findByText('Your schedule is not available yet.');
+  active = false;
+  if (cause === 'signed out in another tab') {
+    fireEvent(window, new StorageEvent('storage', { key: 'medspread:session-changed', newValue: 'changed' }));
+  } else {
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  }
+  await screen.findByRole('heading', { name: 'Sign in' });
+  expect(screen.queryByRole('heading', { name: 'My Day' })).toBeNull();
 });
 
 it('runs the Settings debug actions and requires confirmation before resetting the database', async () => {
@@ -26,7 +121,7 @@ it('runs the Settings debug actions and requires confirmation before resetting t
     return new Response(null, { status: 204 });
   });
   const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
-  vi.stubGlobal('fetch', fetch);
+  stubSignedInFetch(fetch);
   render(<MemoryRouter initialEntries={['/settings']}><App /></MemoryRouter>);
   const debug = within(await screen.findByRole('region', { name: 'Debug' }));
   const user = userEvent.setup();
@@ -51,18 +146,18 @@ it('runs the Settings debug actions and requires confirmation before resetting t
 
 it.each([[false, true], [true, false]])('hides Settings debug actions with DEV=%s and server mode=%s', async (dev, serverMode) => {
   vi.stubEnv('DEV', dev);
-  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (path) => String(path) === '/api/runtime-config'
+  stubSignedInFetch(vi.fn<typeof fetch>(async (path) => String(path) === '/api/runtime-config'
     ? Response.json({ allowFutureAdministrations: true, debugTools: serverMode }) : Response.json(null)));
   await act(async () => { render(<MemoryRouter initialEntries={['/settings']}><App /></MemoryRouter>); });
   expect(screen.queryByRole('region', { name: 'Debug' })).toBeNull();
 });
 
 it('keeps the development mode indicator in the header when switching tabs', async () => {
-  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (path) => String(path) === '/api/runtime-config'
+  stubSignedInFetch(vi.fn<typeof fetch>(async (path) => String(path) === '/api/runtime-config'
     ? Response.json({ allowFutureAdministrations: true }) : Response.json([])));
   render(<MemoryRouter initialEntries={['/patients']}><App /></MemoryRouter>);
+  const indicator = await screen.findByText(indicatorLabel);
   const header = within(screen.getByRole('banner'));
-  const indicator = await header.findByText(indicatorLabel);
   expect(header.getByRole('status')).toBe(indicator);
   expect(indicator.getAttribute('title')).toBe('Future administrations allowed for testing');
   expect(screen.getByText(indicatorLabel)).toBe(indicator);
@@ -77,7 +172,7 @@ it.each([
 ] as const)('hides the development mode indicator when the API state is %s', async (_state, configResponse) => {
   const fetch = vi.fn<typeof globalThis.fetch>(async (path) => String(path) === '/api/runtime-config'
     ? configResponse() : Response.json([]));
-  vi.stubGlobal('fetch', fetch);
+  stubSignedInFetch(fetch);
   await act(async () => { render(<MemoryRouter initialEntries={['/patients']}><App /></MemoryRouter>); });
   expect(fetch).toHaveBeenCalledWith('/api/runtime-config', expect.anything());
   expect(screen.queryByText(indicatorLabel)).toBeNull();

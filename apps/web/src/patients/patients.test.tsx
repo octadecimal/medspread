@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
 import { App } from '../App';
+import { stubSignedInFetch } from '../admin-test-fetch';
 
 afterEach(() => {
   cleanup();
@@ -29,7 +30,7 @@ function renderPatientRoute(path: string, settingsAvailable = true) {
       default: return new Response(null, { status: 404 });
     }
   });
-  vi.stubGlobal('fetch', fetch);
+  stubSignedInFetch(fetch);
   render(<MemoryRouter initialEntries={[path]}><App /><CurrentUrl /></MemoryRouter>);
   return fetch;
 }
@@ -131,7 +132,7 @@ it('keeps the current page when a patient creation finishes after leaving the fo
   const created = new Promise<Response>((resolve) => { finishCreation = resolve; });
   const fetch = vi.fn<typeof globalThis.fetch>(async (_input, options) => options?.method === 'POST'
     ? created : Response.json([]));
-  vi.stubGlobal('fetch', fetch);
+  stubSignedInFetch(fetch);
   render(<MemoryRouter initialEntries={['/patients']}><App /><CurrentUrl /></MemoryRouter>);
   await screen.findByText('No patients yet.');
   await user.click(screen.getByRole('button', { name: 'Add patient' }));
@@ -151,7 +152,7 @@ it('updates patient defaults when a save finishes after changing the date', asyn
   const patient = { id: 'first', name: 'First Example', version: 1, archivedAt: null, medicationWindow: null };
   let finishSave!: (response: Response) => void;
   const pending = new Promise<Response>((resolve) => { finishSave = resolve; });
-  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input, options) => {
+  stubSignedInFetch(vi.fn<typeof fetch>(async (input, options) => {
     if (options?.method === 'PUT') return pending;
     if (String(input) === '/api/patients') return Response.json([patient]);
     if (String(input) === '/api/clinic-settings') return Response.json(clinic);
@@ -207,7 +208,7 @@ it('summarizes the clinic date, effective outcomes and overlapping carryovers', 
     } satisfies DayPlan);
     return new Response(null, { status: 404 });
   });
-  vi.stubGlobal('fetch', requests);
+  stubSignedInFetch(requests);
   render(<MemoryRouter initialEntries={['/patients']}><App /></MemoryRouter>);
   await screen.findByRole('heading', { name: 'Today, November 24, 2026' });
   const row = within(screen.getByRole('link', { name: 'Example patient' }));
@@ -222,7 +223,7 @@ it('distinguishes missing schedules, no doses and failed reads, and retries the 
   vi.setSystemTime(new Date('2026-11-25T02:00:00Z'));
   const user = userEvent.setup();
   let unavailable = true;
-  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input) => {
+  stubSignedInFetch(vi.fn<typeof fetch>(async (input) => {
     const path = String(input);
     if (path === '/api/patients') return Response.json([examplePatient,
       { ...examplePatient, id: 'empty', name: 'Empty patient' }, { ...examplePatient, id: 'failed', name: 'Failed patient' }]);
@@ -262,7 +263,7 @@ it('refreshes after creating a day across Back navigation and clears the summary
     }
     return new Response(null, { status: 404 });
   });
-  vi.stubGlobal('fetch', requests);
+  stubSignedInFetch(requests);
   render(<MemoryRouter initialEntries={['/patients']}><App /></MemoryRouter>);
   await screen.findByText('No schedule yet');
   expect(requests.mock.calls.every(([, options]) => !options?.method || options.method === 'GET')).toBe(true);
@@ -292,7 +293,7 @@ it('preserves an ongoing meeting draft when the conflict reload fails', async ()
   let version = 1;
   let failReload = false;
   const patient = { id: 'patient', name: 'Example patient', version: 1, archivedAt: null, medicationWindow: null };
-  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input, options) => {
+  stubSignedInFetch(vi.fn<typeof fetch>(async (input, options) => {
     const path = String(input);
     if (path === '/api/patients') return Response.json([patient]);
     if (path === '/api/clinic-settings') return Response.json({ timezone: 'UTC', medicationWindow: { start: '08:00', end: '19:00' } });
@@ -346,7 +347,7 @@ it('preserves an ongoing meeting draft when the conflict reload fails', async ()
 it('updates the patient breadcrumb across tabs and restores list focus when clinic settings are unavailable', async () => {
   const user = userEvent.setup();
   const patient = { id: 'patient', name: 'Example patient', version: 1, archivedAt: null, medicationWindow: null };
-  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input) => {
+  stubSignedInFetch(vi.fn<typeof fetch>(async (input) => {
     if (input === '/api/patients') return Response.json([patient, { ...patient, id: 'other', name: 'Other patient' }]);
     if (input === '/api/clinic-settings') return Response.json({ message: 'Clinic settings could not be loaded.' }, { status: 503 });
     return Response.json(null);
@@ -389,7 +390,7 @@ it('updates the patient breadcrumb across tabs and restores list focus when clin
 it('opens the dedicated screen for today after saving a new patient across clinic midnight', async () => {
   vi.setSystemTime(new Date('2026-11-25T07:59:00Z'));
   const user = userEvent.setup();
-  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input, options) => {
+  stubSignedInFetch(vi.fn<typeof fetch>(async (input, options) => {
     if (String(input) === '/api/patients') {
       if (options?.method !== 'POST') return Response.json([{ ...examplePatient, id: 'existing', name: 'Existing patient' }]);
       vi.setSystemTime(new Date('2026-11-25T08:00:00Z'));
@@ -422,7 +423,7 @@ it.each(['today', 'future'])('preserves a %s draft after conflict and requires r
     windowSource: 'clinic', needsRefresh: false, medications: [], meetings: [], obligations: [],
   };
   const writes: object[] = [];
-  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input, options) => {
+  stubSignedInFetch(vi.fn<typeof fetch>(async (input, options) => {
     const path = String(input);
     if (path === '/api/patients') return Response.json([patient]);
     if (path === '/api/clinic-settings') return Response.json({ timezone: day.timezone, medicationWindow: day.medicationWindow });
@@ -483,7 +484,7 @@ it('defaults to the selected date only and sends future scope only when selected
     }
     return new Response(null, { status: 404 });
   });
-  vi.stubGlobal('fetch', requests);
+  stubSignedInFetch(requests);
 
   render(<MemoryRouter initialEntries={['/patients/patient/settings?date=2026-11-24']}><App /></MemoryRouter>);
   await user.click(await screen.findByRole('button', { name: 'Edit daily window' }));
