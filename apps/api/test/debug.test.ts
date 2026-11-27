@@ -29,6 +29,7 @@ afterEach(async () => {
 it.each([[false, 'development'], [true, 'test']] as const)('keeps debug endpoints unavailable with flag %s in %s', async (flag, env) => {
   const api = await open(flag, env);
   await api.post('/api/debug/seed-medications').expect(404);
+  await api.post('/api/debug/seed-meetings').expect(404);
   await api.post('/api/debug/seed-patient').expect(404);
   await api.delete('/api/debug/database').expect(404);
 });
@@ -54,6 +55,23 @@ it('seeds missing medications while preserving edited and archived entries acros
   await api.get('/api/medications').expect(200, archived);
 });
 
+it('seeds four meeting templates once and preserves edited and archived entries', async () => {
+  const api = await open(true);
+  await Promise.all([api.post('/api/debug/seed-meetings').expect(204), api.post('/api/debug/seed-meetings').expect(204)]);
+  const { body: records } = await api.get('/api/meetings').expect(200);
+  expect(records).toEqual([
+    { id: expect.any(String), name: 'Afternoon Group 1', startTime: '13:00', durationMinutes: 60, archivedAt: null },
+    { id: expect.any(String), name: 'Afternoon Group 2', startTime: '14:30', durationMinutes: 60, archivedAt: null },
+    { id: expect.any(String), name: 'Morning Group 1', startTime: '09:00', durationMinutes: 60, archivedAt: null },
+    { id: expect.any(String), name: 'Morning Group 2', startTime: '10:30', durationMinutes: 60, archivedAt: null },
+  ]);
+  await api.put('/api/meetings/' + records[0].id).send({ name: 'afternoon GROUP 1', startTime: '13:15', durationMinutes: 45 }).expect(200);
+  await api.delete('/api/meetings/' + records[1].id).expect(204);
+  const existing = (await api.get('/api/meetings').expect(200)).body;
+  await api.post('/api/debug/seed-meetings').expect(204);
+  await api.get('/api/meetings').expect(200, existing);
+});
+
 it('seeds the fictional patient and a schedulable draft for the clinic’s local date', async () => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date(testTime));
@@ -61,6 +79,7 @@ it('seeds the fictional patient and a schedulable draft for the clinic’s local
   await api.post('/api/debug/seed-patient').expect(409).expect(({ body }) => expect(body.message).toMatch(/configure/i));
   await api.get('/api/medications').expect(200, []);
   await api.put('/api/clinic-settings').send(settings).expect(200);
+  await api.post('/api/debug/seed-meetings').expect(204);
 
   await Promise.all([api.post('/api/debug/seed-patient').expect(204), api.post('/api/debug/seed-patient').expect(204)]);
   const { body: patients }: { body: Patient[] } = await api.get('/api/patients').expect(200);

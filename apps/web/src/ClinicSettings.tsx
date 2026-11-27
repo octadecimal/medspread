@@ -92,6 +92,7 @@ export function ClinicSettings({ showDebug = false }: { showDebug?: boolean }) {
         <h2 id="debug-heading">Debug</h2>
         <fieldset className="actions" disabled={status.saving.get() || debug.busy.get()}>
           <button type="button" onClick={() => void runDebug('seed-medications', 'POST', 'Medications seeded.')}>Seed medications</button>
+          <button type="button" onClick={() => void runDebug('seed-meetings', 'POST', 'Meetings seeded.')}>Seed meetings</button>
           <button type="button" onClick={() => void runDebug('seed-patient', 'POST', 'Test patient and today’s day plan are ready.')}>Seed patient</button>
           <button type="button" className="text-red-800" onClick={() => void runDebug('database', 'DELETE', 'Database reset.')}>Drop database</button>
         </fieldset>

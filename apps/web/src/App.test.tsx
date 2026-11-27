@@ -31,6 +31,9 @@ it('runs the Settings debug actions and requires confirmation before resetting t
   await user.click(debug.getByRole('button', { name: 'Seed medications' }));
   await debug.findByText('Medications seeded.');
   expect(fetch).toHaveBeenCalledWith('/api/debug/seed-medications', { method: 'POST' });
+  await user.click(debug.getByRole('button', { name: 'Seed meetings' }));
+  await debug.findByText('Meetings seeded.');
+  expect(fetch).toHaveBeenCalledWith('/api/debug/seed-meetings', { method: 'POST' });
   await user.click(debug.getByRole('button', { name: 'Seed patient' }));
   await debug.findByText('Test patient and today’s day plan are ready.');
   expect(fetch).toHaveBeenCalledWith('/api/debug/seed-patient', { method: 'POST' });

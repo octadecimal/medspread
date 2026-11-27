@@ -17,7 +17,7 @@ In a second terminal, run `npm run dev:web`, then open http://127.0.0.1:5173. Th
 
 To turn the mode off, set `MEDSPREAD_ALLOW_FUTURE_ADMINISTRATIONS=0` in the shell before running `npm run dev:api` (`$env:MEDSPREAD_ALLOW_FUTURE_ADMINISTRATIONS = '0'` in PowerShell), then reload the web app. Shell values override the development file. Other API starts default to strict validation unless explicitly started with `MEDSPREAD_ALLOW_FUTURE_ADMINISTRATIONS=1`. The API refuses to start when `NODE_ENV=production` and the flag is `1`.
 
-In the development web app, **Settings → Debug** offers three actions when testing mode is active and the API runs with `NODE_ENV=development`. The development launcher sets both. **Seed medications** adds missing sample catalog entries and preserves existing entries and edits. **Seed patient** uses the configured clinic timezone to create fictional John Doe and today’s draft with four medications and no meetings. **Drop database** asks for confirmation before permanently erasing all records and clinic settings. The database is ready for a new setup immediately afterward.
+In the development web app, **Settings → Debug** is available when testing mode is active and the API runs with `NODE_ENV=development`. The development launcher sets both. **Seed medications** and **Seed meetings** add missing sample catalog entries and preserve existing entries and edits. **Seed patient** uses the configured clinic timezone to create fictional John Doe and today’s draft with four medications and no meetings. **Drop database** asks for confirmation before permanently erasing all records and clinic settings. The database is ready for a new setup immediately afterward.
 
 ## Production web hosting
 

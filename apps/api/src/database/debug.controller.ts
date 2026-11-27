@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { ConflictException, Controller, Delete, HttpCode, Inject, Post } from '@nestjs/common';
-import type { MedicationInput } from '@medspread/contracts';
+import type { MedicationInput, MeetingInput } from '@medspread/contracts';
 import { DataSource, type EntityManager } from 'typeorm';
-import { MedicationEntity } from '../catalog/catalog.entities';
+import { MedicationEntity, MeetingEntity } from '../catalog/catalog.entities';
 import { MedicationsService } from '../catalog/medications.service';
 import { clinicSettings, ensurePatientDay } from '../days/days.service';
 import { PatientEntity } from '../patients/patient.entities';
@@ -25,6 +25,12 @@ const seedMedications: MedicationInput[] = [
   minIntervalMinutes: null, maxIntervalMinutes: null, allowedWindows: [], fixedTimes: [], separations: [],
   ...medication,
 }));
+const seedMeetings: MeetingInput[] = [
+  { name: 'Morning Group 1', startTime: '09:00', durationMinutes: 60 },
+  { name: 'Morning Group 2', startTime: '10:30', durationMinutes: 60 },
+  { name: 'Afternoon Group 1', startTime: '13:00', durationMinutes: 60 },
+  { name: 'Afternoon Group 2', startTime: '14:30', durationMinutes: 60 },
+];
 const seedPatientKey = 'debug:seed-patient';
 
 @Controller('debug')
@@ -39,6 +45,19 @@ export class DebugController {
   seedCatalog() {
     return onConnection(this.database, () => this.database.transaction(async (manager) => {
       await this.ensureMedications(manager);
+    }));
+  }
+
+  @Post('seed-meetings')
+  @HttpCode(204)
+  seedMeetingCatalog() {
+    return onConnection(this.database, () => this.database.transaction(async (manager) => {
+      const meetings = await manager.find(MeetingEntity, { select: { name: true } });
+      const names = new Set(meetings.map(({ name }) => name.trim().toLowerCase()));
+      const missing = seedMeetings.filter(({ name }) => !names.has(name.toLowerCase()));
+      if (missing.length > 0) {
+        await manager.insert(MeetingEntity, missing.map((input) => ({ id: randomUUID(), ...input, archivedAt: null })));
+      }
     }));
   }
 
