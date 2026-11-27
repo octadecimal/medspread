@@ -1,4 +1,5 @@
 import { Column, Entity, ForeignKey, Index, PrimaryColumn, Unique } from 'typeorm';
+import type { WindowTimingPreference } from '@medspread/contracts';
 
 @Entity('medication')
 export class MedicationEntity {
@@ -8,6 +9,7 @@ export class MedicationEntity {
   @Column('text', { name: 'dose_instructions' }) doseInstructions!: string;
   @Column('integer', { name: 'required_count' }) requiredCount!: number;
   @Column('integer', { name: 'daily_maximum' }) dailyMaximum!: number;
+  @Column('text', { name: 'window_timing_preference', default: 'any' }) windowTimingPreference!: WindowTimingPreference;
   @Column('integer', { name: 'min_interval_minutes', nullable: true }) minIntervalMinutes!: number | null;
   @Column('integer', { name: 'max_interval_minutes', nullable: true }) maxIntervalMinutes!: number | null;
   @Column('text', { name: 'archived_at', nullable: true }) archivedAt!: string | null;

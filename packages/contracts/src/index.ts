@@ -18,6 +18,8 @@ export interface MedicationSeparation {
   minimumMinutes: number;
 }
 
+export type WindowTimingPreference = 'any' | 'prefer-start';
+
 export interface MedicationInput {
   name: string;
   strengthForm: string;
@@ -25,6 +27,8 @@ export interface MedicationInput {
   requiredCount: number;
   dailyMaximum: number;
   allowedWindows: LocalWindow[];
+  /** Omission in older requests and snapshots means any time in the window. */
+  windowTimingPreference?: WindowTimingPreference;
   fixedTimes: string[];
   minIntervalMinutes: number | null;
   maxIntervalMinutes: number | null;

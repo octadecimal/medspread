@@ -88,14 +88,14 @@ describe('catalog and clinic configuration', () => {
     const medicationPath = '/api/medications/' + created.body.id;
     const meetingPath = '/api/meetings/' + addedMeeting.body.id;
 
-    expect(created.body).toEqual({ ...medication, id: expect.any(String), archivedAt: null });
+    expect(created.body).toEqual({ ...medication, windowTimingPreference: 'any', id: expect.any(String), archivedAt: null });
     await api.get(medicationPath).expect(200, created.body);
     await api.get(meetingPath).expect(200, addedMeeting.body);
     await api.put('/api/clinic-settings').send(settings).expect(200, settings);
     await api.put('/api/clinic-settings').send(newSettings).expect(200, newSettings);
     const savedMedication = await api.put(medicationPath).send(newMedication).expect(200);
     const savedMeeting = await api.put(meetingPath).send(newMeeting).expect(200);
-    expect(savedMedication.body).toEqual({ ...newMedication, id: created.body.id, archivedAt: null });
+    expect(savedMedication.body).toEqual({ ...newMedication, windowTimingPreference: 'any', id: created.body.id, archivedAt: null });
     expect(savedMeeting.body).toEqual({ ...newMeeting, id: addedMeeting.body.id, archivedAt: null });
 
     await app?.close();
@@ -168,6 +168,7 @@ describe('catalog and clinic configuration', () => {
       [{ surprise: true }, 'surprise'],
       [{ strengthForm: 10 }, 'strengthForm'],
       [{ doseInstructions: null }, 'doseInstructions'],
+      [{ windowTimingPreference: 'later' }, 'windowTimingPreference'],
       [{ allowedWindows: [{ start: '08:00', end: '10:00', extra: true }] }, 'allowedWindows.0.extra'],
       [{ requiredCount: -1 }, 'requiredCount'],
       [{ requiredCount: 0.5 }, 'requiredCount'],

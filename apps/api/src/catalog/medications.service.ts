@@ -84,7 +84,8 @@ export class MedicationsService {
       const existing = await this.findRow(manager, id);
       if (existing.archivedAt) throw new ConflictException('Archived medications cannot be edited.');
     }
-    const { allowedWindows, fixedTimes, separations, ...fields } = input;
+    const { allowedWindows, fixedTimes, separations, windowTimingPreference = 'any', ...details } = input;
+    const fields = { ...details, windowTimingPreference };
     const previous = await manager.findBy(MedicationSeparationEntity, { medicationId: id });
     await checkSeparationTargets(manager, id, separations, previous.map(({ otherMedicationId, minimumMinutes }) => ({
       medicationId: otherMedicationId, minimumMinutes,
@@ -112,7 +113,7 @@ export class MedicationsService {
         medicationId: id, otherMedicationId: medicationId, position, minimumMinutes,
       })));
     }
-    return { id, ...input, archivedAt: null };
+    return { id, ...input, windowTimingPreference, archivedAt: null };
   }
 }
 

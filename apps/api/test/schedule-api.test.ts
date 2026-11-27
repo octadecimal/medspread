@@ -61,6 +61,38 @@ async function approve(day: DayPlan): Promise<DayPlan> {
   return approved;
 }
 
+it('schedules from the assigned catalog preference after the catalog changes', async () => {
+  const rules = { ...medicationInput, requiredCount: 1, allowedWindows: [{ start: '08:00', end: '10:00' }] };
+  const early = { ...rules, windowTimingPreference: 'prefer-start' } as const;
+  const { day, path } = await setup([early]);
+  const { medicationId } = day.medications[0]!;
+  expect(day.medications[0]?.rules).toMatchObject(early);
+  expect(day.obligations[0]?.medication.rules).toMatchObject(early);
+  const medicationPath = '/api/medications/' + medicationId;
+  await api.get(medicationPath).expect(200).expect(({ body }) => expect(body).toMatchObject(early));
+  await api.put(medicationPath).send(rules).expect(200)
+    .expect(({ body }) => expect(body.windowTimingPreference).toBe('any'));
+  const next: DayPlan = (await api.post(path + '/days/2099-01-03').send(key()).expect(201)).body;
+  for (const snapshot of [day, next]) {
+    expect((await preview(snapshot)).result).toMatchObject({ status: 'optimal', assignments: [{ localTime: '08:00' }] });
+  }
+});
+
+it('uses ordinary spread for legacy snapshots even when the live catalog prefers early slots', async () => {
+  const rules = { ...medicationInput, requiredCount: 1, allowedWindows: [{ start: '08:00', end: '10:00' }] };
+  const { day, path } = await setup([rules]);
+  const { medicationId, id: dayMedicationId } = day.medications[0]!;
+  const db = app.get(DataSource);
+  await db.query("UPDATE patient_regimen_revision SET rules = json_remove(rules, '$.windowTimingPreference') WHERE medication_id = ?", [medicationId]);
+  await db.query("UPDATE day_medication SET rules = json_remove(rules, '$.windowTimingPreference') WHERE id = ?", [dayMedicationId]);
+  await db.query("UPDATE dose_obligation SET medication = json_remove(medication, '$.rules.windowTimingPreference') WHERE day_medication_id = ?", [dayMedicationId]);
+  await api.put('/api/medications/' + medicationId).send({ ...rules, windowTimingPreference: 'prefer-start' }).expect(200);
+  const next: DayPlan = (await api.post(path + '/days/2099-01-03').send(key()).expect(201)).body;
+  for (const snapshot of [day, next]) {
+    expect((await preview(snapshot)).result).toMatchObject({ status: 'optimal', assignments: [{ localTime: '09:00' }] });
+  }
+});
+
 it('previews a late wake, saves the proposal boundary once and leaves the next day at its usual hours', async () => {
   const { day, path } = await setup([medicationInput], { start: '08:00', end: '18:00' });
   const scheduleFrom = date + 'T09:00:00.000Z';
@@ -269,7 +301,8 @@ it('preserves catalog rules and day history across the zero-count migration', as
   await database.undoLastMigration();
   await database.undoLastMigration();
   await database.undoLastMigration();
-  await api.get(firstPath).expect(200, saved);
+  await database.undoLastMigration();
+  expect(await database.query('SELECT name FROM medication WHERE id = ?', [first.medicationId])).toEqual([{ name: saved.name }]);
   await database.runMigrations();
   await api.get(firstPath).expect(200, saved);
   await api.get(url(day)).expect(200, plannedDay);
@@ -283,6 +316,7 @@ it('preserves catalog rules and day history across the zero-count migration', as
   await expect(database.query('DELETE FROM medication WHERE id = ?', [first.medicationId])).rejects.toThrow(/FOREIGN KEY/);
 
   const zero = (await api.post('/api/medications').send({ ...medicationInput, requiredCount: 0 }).expect(201)).body;
+  await database.undoLastMigration();
   await database.undoLastMigration();
   await database.undoLastMigration();
   await expect(database.undoLastMigration()).rejects.toThrow('CHECK constraint failed');

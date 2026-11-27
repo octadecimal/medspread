@@ -2,6 +2,7 @@ import type { DataSourceOptions } from 'typeorm';
 import { AdministrationDiscrepancyEntity, AdministrationEventEntity } from '../administrations/administration.entities';
 import { AdministrationLedger1795564800003 } from './migrations/AdministrationLedger';
 import { DayScheduleFrom1795564800006 } from './migrations/DayScheduleFrom';
+import { MedicationWindowTiming1795564800008 } from './migrations/MedicationWindowTiming';
 import { OptionalAdministrationDetails1795564800004 } from './migrations/OptionalAdministrationDetails';
 import { ZeroRequiredMedicationCount1795564800005 } from './migrations/ZeroRequiredMedicationCount';
 import {
@@ -38,6 +39,7 @@ export function databaseOptions(database: string): DataSourceOptions {
       AdministrationLedger1795564800003, OptionalAdministrationDetails1795564800004, ZeroRequiredMedicationCount1795564800005,
       DayScheduleFrom1795564800006,
       ScopedAdministrationReplan1795564800007,
+      MedicationWindowTiming1795564800008,
     ],
   };
 }

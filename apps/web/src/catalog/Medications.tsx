@@ -14,6 +14,7 @@ export function readMedication(form: FormData): MedicationInput {
 
   const windowEnds = form.getAll('windowEnd');
   const minimums = form.getAll('minimumMinutes');
+  const windowTimingPreference = form.get('windowTimingPreference');
   return {
     name: String(form.get('name')),
     strengthForm: String(form.get('strengthForm')),
@@ -25,6 +26,7 @@ export function readMedication(form: FormData): MedicationInput {
     allowedWindows: form.getAll('windowStart').map((start, index) => ({
       start: String(start), end: String(windowEnds[index]),
     })),
+    ...(windowTimingPreference === 'any' || windowTimingPreference === 'prefer-start' ? { windowTimingPreference } : {}),
     fixedTimes: form.getAll('fixedTime').map(String),
     separations: form.getAll('separationTarget').map((medicationId, index) => ({
       medicationId: String(medicationId), minimumMinutes: Number(minimums[index]),
@@ -62,7 +64,7 @@ function RuleRows<T>({ title, noun, initial, blank, children, canAdd = true }: {
 const tabFields = {
   Basics: ['name', 'requiredCount', 'dailyMaximum'],
   Details: ['strengthForm', 'doseInstructions'],
-  Timing: ['minIntervalMinutes', 'maxIntervalMinutes', 'allowedWindows', 'fixedTimes'],
+  Timing: ['minIntervalMinutes', 'maxIntervalMinutes', 'allowedWindows', 'windowTimingPreference', 'fixedTimes'],
   Separation: ['separations'],
 } as const;
 type MedicationTab = keyof typeof tabFields;
@@ -79,9 +81,10 @@ export function MedicationRuleFields(props: MedicationRuleFieldsProps) {
   return <MedicationFields {...props} active={active} setActive={setActive} />;
 }
 
-function MedicationFields({ row, rows, errors, active, setActive }: MedicationRuleFieldsProps & {
+function MedicationFields({ row, rows, errors, active, setActive, catalog }: MedicationRuleFieldsProps & {
   active: MedicationTab;
   setActive: (tab: MedicationTab) => void;
+  catalog?: boolean;
 }) {
   const id = useId();
   const tabId = (tab: MedicationTab) => id + '-tab-' + tab;
@@ -132,6 +135,16 @@ function MedicationFields({ row, rows, errors, active, setActive }: MedicationRu
             </>
           )}
         </RuleRows>
+        {catalog ? (
+          <label>Window timing preference
+            <select name="windowTimingPreference" defaultValue={row ? row.windowTimingPreference ?? 'any' : 'prefer-start'}>
+              <option value="prefer-start">Prefer start of window</option>
+              <option value="any">Any time in window</option>
+            </select>
+          </label>
+        ) : row?.windowTimingPreference && (
+          <input type="hidden" name="windowTimingPreference" value={row.windowTimingPreference} />
+        )}
         <RuleRows<string> title="Fixed times" noun="fixed time" initial={row?.fixedTimes ?? []} blank="">
           {(time) => <TimeField label="Fixed time" name="fixedTime" defaultValue={time} step={1800} required />}
         </RuleRows>
@@ -210,7 +223,7 @@ function MedicationEditor({ row, rows, errors, header, busy, cancel, renderForm 
       record={<button type="button" onClick={() => setActive('Basics')} disabled={busy}>{row.name}</button>}
       current={active} />}
     {header}
-    {renderForm(<MedicationFields row={row} rows={rows} errors={errors} active={active} setActive={setActive} />)}
+    {renderForm(<MedicationFields row={row} rows={rows} errors={errors} active={active} setActive={setActive} catalog />)}
   </>;
 }
 

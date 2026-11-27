@@ -140,6 +140,9 @@ it('shows a breadcrumb for existing medication edits and keeps drafts when retur
 
   await user.click(screen.getByRole('button', { name: 'Edit Active example' }));
   expectEditor('Edit medication');
+  await user.click(screen.getByRole('tab', { name: 'Timing' }));
+  expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Window timing preference' }).value).toBe('any');
+  await user.click(screen.getByRole('tab', { name: 'Basics' }));
   const breadcrumb = within(screen.getByRole('navigation', { name: 'Breadcrumb' }));
   expect(breadcrumb.getByText('Basics').getAttribute('aria-current')).toBe('page');
   const name = screen.getByRole<HTMLInputElement>('textbox', { name: 'Name' });
@@ -174,7 +177,7 @@ it('saves a medication with zero required doses and blank descriptions', async (
   const user = userEvent.setup();
   const medication = {
     name: 'Example A', strengthForm: '', doseInstructions: '', requiredCount: 0, dailyMaximum: 2,
-    allowedWindows: [], fixedTimes: [], minIntervalMinutes: null, maxIntervalMinutes: null, separations: [],
+    allowedWindows: [], windowTimingPreference: 'prefer-start', fixedTimes: [], minIntervalMinutes: null, maxIntervalMinutes: null, separations: [],
   };
   const requests = vi.fn<typeof fetch>()
     .mockResolvedValueOnce(Response.json([]))
@@ -246,6 +249,9 @@ it('sends manually entered medication rules and keeps the form open for field er
   await user.type(screen.getByLabelText('Strength and form'), 'Test form');
   await user.type(screen.getByLabelText('Dose instructions'), 'Fictional instructions');
   await user.click(screen.getByRole('tab', { name: 'Timing' }));
+  const preference = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Window timing preference' });
+  expect(preference.selectedOptions[0]?.textContent).toBe('Prefer start of window');
+  await user.selectOptions(preference, screen.getByRole('option', { name: 'Any time in window' }));
   await user.click(screen.getByRole('button', { name: 'Add window' }));
   enterTime('Window start', '8', '00', 'AM');
   enterTime('Window end', '10', '00', 'AM');
@@ -271,6 +277,7 @@ it('sends manually entered medication rules and keeps the form open for field er
     requiredCount: 2,
     dailyMaximum: 1,
     allowedWindows: [{ start: '08:00', end: '10:00' }],
+    windowTimingPreference: 'any',
     fixedTimes: ['09:00'],
     minIntervalMinutes: null,
     maxIntervalMinutes: null,

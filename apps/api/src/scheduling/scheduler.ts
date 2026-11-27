@@ -35,8 +35,18 @@ function fitsMedication(time: string, medication: RegimenMedication) {
   return medication.rules.allowedWindows.length === 0 || medication.rules.allowedWindows.some((window) => within(time, window));
 }
 
+function windowDelay(time: string, { rules }: RegimenMedication) {
+  if (rules.windowTimingPreference !== 'prefer-start') return 0;
+  const start = rules.allowedWindows.reduce((latest, window) =>
+    within(time, window) && window.start > latest ? window.start : latest, '');
+  const minutes = (label: string) => Number(label.slice(0, 2)) * 60 + Number(label.slice(3));
+  return start ? minutes(time) - minutes(start) : 0;
+}
+
+type Candidate = Slot & { delay: number };
+
 interface Variable extends OwnedDose {
-  domain: Slot[];
+  domain: Candidate[];
   previous: number | null;
   equivalent?: string;
 }
@@ -209,7 +219,8 @@ function solve(
         firstCandidate = Math.min(firstCandidate, domain[0]!.time);
         lastCandidate = Math.max(lastCandidate, domain.at(-1)!.time);
       }
-      variables.push({ ...owned, domain, previous: dose.currentPlannedAt === null ? null : Date.parse(dose.currentPlannedAt) });
+      variables.push({ ...owned, domain: domain.map((slot) => ({ ...slot, delay: windowDelay(slot.localTime, receiving) })),
+        previous: dose.currentPlannedAt === null ? null : Date.parse(dose.currentPlannedAt) });
     }
     const minimum = receiving.rules.minIntervalMinutes ?? 0;
     if (firstCandidate < Infinity && lastCandidate - firstCandidate < (group.length - 1) * minimum * minute) {
@@ -261,15 +272,22 @@ function optimize(
     .sort((a, b) => a.rank - b.rank || a.variable.domain[0]!.time - b.variable.domain[0]!.time || compareDose(a.variable, b.variable));
   const desired = new Map(ordered.map(({ variable }, index) => [variable.dose.id, targets[index]!]));
   variables.sort((a, b) => a.domain.length - b.domain.length || compareDose(a, b));
+  const preferStarts = variables.some(({ dose: { medication: { rules } } }) =>
+    rules.windowTimingPreference === 'prefer-start' && rules.allowedWindows.length > 0);
+  const minimumDelay = Array<number>(total + 1).fill(0);
   const equivalent = new Map<string, string>();
-  for (const variable of variables) {
+  for (const [index, variable] of variables.entries()) {
     const { dose, day: owner, previous, domain } = variable;
     const key = JSON.stringify([owner.id, dose.medication.medicationId, previous, domain.map(({ time }) => time)]);
     variable.equivalent = equivalent.get(key);
     equivalent.set(key, dose.id);
     const target = desired.get(dose.id)!;
-    variable.domain.sort((a, b) => Math.abs(coordinate(a.time) - target) - Math.abs(coordinate(b.time) - target)
+    variable.domain.sort((a, b) => a.delay - b.delay || Math.abs(coordinate(a.time) - target) - Math.abs(coordinate(b.time) - target)
       || (previous === null ? 0 : Math.abs(a.time - previous) - Math.abs(b.time - previous)) || a.time - b.time);
+    minimumDelay[index] = domain[0]!.delay;
+  }
+  for (let index = total - 1; index >= 0; index -= 1) {
+    minimumDelay[index] = minimumDelay[index]! + minimumDelay[index + 1]!;
   }
 
   const windowRules = new Map([...groups].flatMap(([id, group]) => {
@@ -289,7 +307,7 @@ function optimize(
   const remaining = new Map([...groups].map(([id, group]) => [id, group.length]));
   const conflicts = new Map<string, ScheduleIssue>();
   let exhausted = false;
-  let best: { coverage: number; spread: bigint; movement: number; plan: Anchor[]; slots: Map<string, Slot> } | undefined;
+  let best: { coverage: number; delay: number; spread: bigint; movement: number; plan: Anchor[]; slots: Map<string, Slot> } | undefined;
 
   function completed(status: 'optimal' | 'feasible', incumbent: NonNullable<typeof best>): ScheduleResult {
     const assignments: ScheduleAssignment[] = incumbent.plan.map(({ day: owner, dose, time }) => {
@@ -355,19 +373,22 @@ function optimize(
     return spread + splitGapBound((end - plan.at(-1)!.time) * denominator + span, maxParts);
   }
 
-  function record(coverage: number, movement: number) {
+  function record(coverage: number, delay: number, movement: number) {
+    let order = best ? best.coverage - coverage || delay - best.delay : -1;
+    if (order > 0) return;
     const plan = placed.toSorted(byTime);
     const spread = score(plan);
-    if (best && coverage < best.coverage) return;
-    if (best && coverage === best.coverage && (spread > best.spread || (spread === best.spread && movement > best.movement))) return;
-    if (best && coverage === best.coverage && spread === best.spread && movement === best.movement) {
-      const previous = best.plan;
-      const different = plan.findIndex((entry, index) => byTime(entry, previous[index]!) !== 0);
-      if (different < 0 || byTime(plan[different]!, previous[different]!) > 0) return;
+    if (best && order === 0) {
+      order = spread === best.spread ? movement - best.movement : spread < best.spread ? -1 : 1;
+      if (order > 0) return;
+      if (order === 0) {
+        const previous = best.plan;
+        const different = plan.findIndex((entry, index) => byTime(entry, previous[index]!) !== 0);
+        if (different < 0 || byTime(plan[different]!, previous[different]!) > 0) return;
+      }
     }
-    const improved = !best || coverage > best.coverage || spread < best.spread || movement < best.movement;
-    best = { coverage, spread, movement, plan, slots: new Map(chosen) };
-    if (improved) onIncumbent?.(completed('feasible', best));
+    best = { coverage, delay, spread, movement, plan, slots: new Map(chosen) };
+    if (order < 0) onIncumbent?.(completed('feasible', best));
   }
 
   function finishMedication(id: string) {
@@ -400,18 +421,27 @@ function optimize(
     return false;
   }
 
-  function visit(index: number, coverage: number, movement: number) {
-    if (index === total) return record(coverage, movement);
+  function visit(index: number, coverage: number, delay: number, movement: number) {
+    if (index === total) return record(coverage, delay, movement);
     if (best) {
       const upperCoverage = partialWindows.reduce((total, { missing }) =>
         total + [...missing.values()].filter((last) => last >= index).length, coverage);
-      if (upperCoverage < best.coverage || (upperCoverage === best.coverage && gapBound(total - index + 1) > best.spread)) return;
+      if (upperCoverage < best.coverage) return;
+      if (upperCoverage === best.coverage) {
+        const lowerDelay = delay + minimumDelay[index]!;
+        if (lowerDelay > best.delay || (lowerDelay === best.delay && gapBound(total - index + 1) > best.spread)) return;
+      }
     }
     const variable = variables[index]!;
     const id = variable.dose.medication.medicationId;
     const windowRule = windowRules.get(id);
     const earliest = variable.equivalent === undefined ? -Infinity : chosen.get(variable.equivalent)!.time;
-    for (const slot of variable.domain) {
+    const coveredWindows = (slot: Slot) => windowRule && [...windowRule.missing].filter(([window]) => within(slot.localTime, window));
+    const domain = preferStarts && windowRule?.missing.size
+      ? variable.domain.map((slot) => ({ slot, count: coveredWindows(slot)!.length }))
+        .sort((a, b) => b.count - a.count).map(({ slot }) => slot)
+      : variable.domain;
+    for (const slot of domain) {
       if (!takeCandidate()) {
         exhausted = true;
         return;
@@ -427,10 +457,10 @@ function optimize(
       remaining.set(id, left);
       placed.push(anchor);
       chosen.set(variable.dose.id, slot);
-      const covered = windowRule && [...windowRule.missing].filter(([window]) => within(slot.localTime, window));
+      const covered = coveredWindows(slot);
       covered?.forEach(([window]) => windowRule!.missing.delete(window));
       if (canCoverFixed(id, index) && (left > 0 || finishMedication(id))) {
-        visit(index + 1, coverage + (covered?.length ?? 0),
+        visit(index + 1, coverage + (covered?.length ?? 0), delay + slot.delay,
           movement + (variable.previous === null ? 0 : Math.abs(slot.time - variable.previous)));
       }
       covered?.forEach(([window, last]) => windowRule!.missing.set(window, last));
@@ -441,7 +471,7 @@ function optimize(
     }
   }
 
-  visit(0, 0, 0);
+  visit(0, 0, 0, 0);
   if (best) return completed(exhausted ? 'feasible' : 'optimal', best);
   if (exhausted) report(conflicts, 'search-budget');
   return result(exhausted ? 'search-limit' : 'infeasible', conflicts);

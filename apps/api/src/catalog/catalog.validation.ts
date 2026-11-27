@@ -16,6 +16,7 @@ export const medicationInput = z.strictObject({
   requiredCount: z.int().nonnegative(),
   dailyMaximum: z.int().positive(),
   allowedWindows: z.array(localWindow),
+  windowTimingPreference: z.enum(['any', 'prefer-start']).optional(),
   fixedTimes: z.array(fixedTime),
   minIntervalMinutes: z.int().nonnegative().nullable(),
   maxIntervalMinutes: z.int().nonnegative().nullable(),

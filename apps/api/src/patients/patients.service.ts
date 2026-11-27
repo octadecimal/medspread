@@ -197,6 +197,7 @@ export class PatientsService {
       rules = {
         name: catalog.name, strengthForm: catalog.strengthForm, doseInstructions: catalog.doseInstructions,
         requiredCount: catalog.requiredCount, dailyMaximum: catalog.dailyMaximum, allowedWindows: catalog.allowedWindows,
+        windowTimingPreference: catalog.windowTimingPreference,
         fixedTimes: catalog.fixedTimes, minIntervalMinutes: catalog.minIntervalMinutes,
         maxIntervalMinutes: catalog.maxIntervalMinutes, separations: catalog.separations,
       };

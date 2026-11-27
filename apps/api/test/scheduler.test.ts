@@ -29,6 +29,37 @@ function input(medications = [medication('a')], obligations = medications.map((m
 }
 
 describe('scheduler', () => {
+  it('minimizes total window delay across medications before spread or movement', () => {
+    const a = medication('a', { windowTimingPreference: 'prefer-start',
+      allowedWindows: [{ start: '08:30', end: '09:00' }], separations: [{ medicationId: 'b', minimumMinutes: 60 }] });
+    const b = medication('b', { windowTimingPreference: 'prefer-start', allowedWindows: [{ start: '08:00', end: '10:00' }] });
+    const fixture = input([a, b], [dose(a, 1, { currentPlannedAt: at('08:30') }),
+      dose(b, 1, { currentPlannedAt: at('09:30') })]);
+    expect(solve(fixture)).toMatchObject({ status: 'optimal', assignments: [
+      { medicationId: 'b', localTime: '08:00' }, { medicationId: 'a', localTime: '09:00' },
+    ] });
+  });
+
+  it('tries overlapping coverage before a cheaper slot even with a one-candidate budget', () => {
+    const a = medication('a', { windowTimingPreference: 'prefer-start', allowedWindows: [
+      { start: '08:10', end: '09:05' }, { start: '08:20', end: '09:05' }, { start: '10:00', end: '10:00' },
+    ] });
+    expect(solve({ ...input([a]), searchLimit: 1 })).toMatchObject({
+      status: 'feasible', assignments: [{ localTime: '08:30' }],
+    });
+  });
+
+  it('uses the closest applicable start when overlapping windows already have coverage', () => {
+    const a = medication('a', { requiredCount: 2, windowTimingPreference: 'prefer-start', allowedWindows: [
+      { start: '08:00', end: '10:00' }, { start: '09:00', end: '10:00' },
+    ] });
+    const fixture = input([a], [dose(a), dose(a, 2, { pinnedAt: at('09:30') })]);
+    fixture.blockedIntervals = [{ id: 'opening', startAt: at('08:00'), endAt: at('08:30') }];
+    expect(solve(fixture)).toMatchObject({ status: 'optimal', assignments: [
+      { obligationId: 'a1', localTime: '09:00' }, { obligationId: 'a2', localTime: '09:30' },
+    ] });
+  });
+
   it('places a dose in each allowed window before optimizing spread', () => {
     const a = medication('a', { requiredCount: 2, allowedWindows: [
       { start: '08:00', end: '12:00' }, { start: '14:00', end: '16:00' },
