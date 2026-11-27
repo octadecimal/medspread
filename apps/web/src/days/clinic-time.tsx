@@ -4,6 +4,10 @@ import { formatTime, TimeField } from '../time';
 
 const zonedAt = (instant: string, timezone: string) => Temporal.Instant.from(instant).toZonedDateTimeISO(timezone);
 
+export function sameTimeZone(left: string, right: string) {
+  return left === right || new Temporal.ZonedDateTime(0n, left).equals(new Temporal.ZonedDateTime(0n, right));
+}
+
 export function clinicTimestamp(instant: string, timezone: string, exact = false) {
   const local = zonedAt(instant, timezone);
   const time = local.toPlainTime().toString(exact

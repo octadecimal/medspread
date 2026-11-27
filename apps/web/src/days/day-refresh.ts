@@ -2,6 +2,9 @@ import { Temporal } from '@js-temporal/polyfill';
 import { useEffect, type Dispatch, type SetStateAction } from 'react';
 import { clinicDate } from './day-store';
 
+// Let a slow read finish across the first refresh interval.
+export const dayReadDeadlineMs = 90_000;
+
 export function useDayRefresh(timezone: string | undefined, request: Date, pending: boolean, setRequest: Dispatch<SetStateAction<Date>>) {
   useEffect(() => {
     const refreshVisible = () => {

@@ -8,17 +8,17 @@ export class ApiError extends Error {
   }
 }
 
-export async function apiRequest<T>(path: string, options?: RequestInit): Promise<T> {
-  if (path !== '/auth/session' && path !== '/auth/accounts' && path !== '/auth/login') {
-    return request<T>(path, options);
-  }
+export async function apiRequest<T>(path: string, options?: RequestInit, timeoutMs?: number): Promise<T> {
+  const authRequest = path === '/auth/session' || path === '/auth/accounts' || path === '/auth/login';
+  const budget = timeoutMs ?? (authRequest ? 10_000 : undefined);
+  if (budget === undefined) return request<T>(path, options);
 
   const controller = new AbortController();
   const callerSignal = options?.signal;
   const cancel = () => controller.abort(callerSignal?.reason);
   if (callerSignal?.aborted) cancel();
   else callerSignal?.addEventListener('abort', cancel, { once: true });
-  const deadline = setTimeout(() => controller.abort(), 10_000);
+  const deadline = setTimeout(() => controller.abort(), budget);
   try {
     return await request<T>(path, { ...options, signal: controller.signal });
   } catch (error) {

@@ -293,6 +293,92 @@ it('keeps cross-date actuals in history without changing the receiving day plan'
 
 });
 
+it('counts carried-in actuals in receiving-day discrepancies and rereads them after corrections', async () => {
+  const { day: owner, path } = await setup({ ...medicationInput, requiredCount: 1, dailyMaximum: 1, minIntervalMinutes: 60 });
+  const receiving = await createDay(path, next);
+  const carryPath = events(owner.obligations[0]!.id);
+  const carry = (await api.post(carryPath).send({
+    ...given(owner, next + 'T08:00:00Z'), ...context(receiving),
+  }).expect(201)).body;
+  expect((await current(receiving)).receivedAdministrations).toMatchObject([{ eventId: carry.event.id }]);
+
+  const receivingPath = events(receiving.obligations[0]!.id);
+  const input = given(receiving, next + 'T08:30:00Z');
+  const recorded = (await api.post(receivingPath).send(input).expect(201)).body;
+  expect(recorded.event.discrepancies.map(({ ruleId }: { ruleId: string }) => ruleId))
+    .toEqual(['daily-maximum', 'minimum-interval']);
+
+  await api.post(corrections(carry.event.id)).send({
+    ...outcome(await current(owner), 'missed'), ...context(await current(receiving)),
+  }).expect(201);
+  const corrected = (await api.post(corrections(recorded.event.id)).send({
+    ...given(await current(receiving), next + 'T08:45:00Z'),
+  }).expect(201)).body;
+  expect(corrected.event.discrepancies).toEqual([]);
+  await api.post(receivingPath).send(input).expect(201, recorded);
+  await api.get(receivingPath).expect(200)
+    .expect(({ body }) => expect(body.events).toEqual([recorded.event, corrected.event]));
+});
+
+it('uses receiving-day separation rules for an already recorded carried-in dose', async () => {
+  const rules = { ...medicationInput, requiredCount: 1, dailyMaximum: 1 };
+  const { day: owner, path, medication } = await setup(rules);
+  const other = (await api.post('/api/medications').send({ ...rules, name: 'Fictional B' }).expect(201)).body;
+  const receivingPath = path + '/days/' + next;
+  const draft = await createDay(path, next);
+  const updated = (await api.put(receivingPath).send({
+    ...write(draft), kind: 'medication', medicationId: medication.id,
+    value: { ...rules, separations: [{ medicationId: other.id, minimumMinutes: 60 }] },
+  }).expect(200)).body;
+  const receiving: DayPlan = (await api.put(receivingPath).send({
+    ...write(updated), kind: 'medication', medicationId: other.id,
+  }).expect(200)).body;
+  await api.post(events(owner.obligations[0]!.id)).send({
+    ...given(owner, next + 'T08:00:00Z'), ...context(receiving),
+  }).expect(201);
+
+  const otherDose = receiving.obligations.find(({ medication }) => medication.medicationId === other.id)!;
+  await api.post(events(otherDose.id)).send(given(receiving, next + 'T08:30:00Z')).expect(201)
+    .expect(({ body }) => expect(body.event.discrepancies.map(({ ruleId }: { ruleId: string }) => ruleId)).toEqual(['pair-separation']));
+});
+
+it('counts actuals on a receiving date before that day has been created', async () => {
+  const { day } = await setup({ ...medicationInput, dailyMaximum: 2, minIntervalMinutes: 60 });
+  const [first, second] = day.obligations;
+  const expectedReceivingDays = [{ date: next, version: null }];
+  const carried = (await api.post(events(first!.id)).send({
+    ...given(day, next + 'T08:00:00Z'), expectedReceivingDays,
+  }).expect(201)).body;
+  const correction = (await api.post(corrections(carried.event.id)).send({
+    ...given(await current(day), next + 'T08:15:00Z'), expectedReceivingDays,
+  }).expect(201)).body;
+  expect(correction.event.discrepancies.map(({ ruleId }: { ruleId: string }) => ruleId)).not.toContain('minimum-interval');
+  const recorded = (await api.post(events(second!.id)).send({
+    ...given(await current(day), next + 'T08:30:00Z'), expectedReceivingDays,
+  }).expect(201)).body;
+  expect(recorded.event.discrepancies.map(({ ruleId }: { ruleId: string }) => ruleId)).toEqual(['minimum-interval']);
+});
+
+it('rejects a new record or correction submitted from a stale day after patient archival', async () => {
+  const { day, path } = await setup();
+  const [first, second] = day.obligations;
+  const input = outcome(day, 'missed');
+  const firstPath = events(first!.id);
+  const recorded = (await api.post(firstPath).send(input).expect(201)).body;
+  const stale = await current(day);
+  await api.post(path + '/archive').send({ ...key(), expectedVersion: stale.patientVersion }).expect(200);
+
+  const secondPath = events(second!.id);
+  await api.post(secondPath).send(outcome(stale, 'missed')).expect(409);
+  await api.post(corrections(recorded.event.id)).send(outcome(stale, 'refused')).expect(409);
+  await api.post(firstPath).send(input).expect(201, recorded);
+  await api.get(firstPath).expect(200)
+    .expect(({ body }) => expect(body.events).toEqual([recorded.event]));
+  await api.get(secondPath).expect(200)
+    .expect(({ body }) => expect(body.events).toEqual([]));
+  expect((await current(day)).version).toBe(stale.version);
+});
+
 it('uses exact elapsed time for remaining placements and drops the corrected planned anchor', async () => {
   const { day } = await setup({ ...medicationInput, minIntervalMinutes: 60 }, { start: '08:00', end: '10:00' });
   const approved = await apply(day);

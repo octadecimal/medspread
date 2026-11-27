@@ -1,9 +1,16 @@
-import { BadRequestException } from '@nestjs/common';
+import { isDeepStrictEqual } from 'node:util';
+import { BadRequestException, ConflictException } from '@nestjs/common';
 import type { FieldError, ValidationError } from '@medspread/contracts';
 import { z } from 'zod';
 
 export function badFields(errors: FieldError[]): never {
   throw new BadRequestException({ statusCode: 400, errors } satisfies ValidationError);
+}
+
+export function checkUnchanged(current: unknown, expected: unknown) {
+  if (expected !== undefined && !isDeepStrictEqual(current, expected)) {
+    throw new ConflictException({ code: 'record-changed', message: 'This record has changed. Reload and review the latest values.' });
+  }
 }
 
 export function parseBody<T>(schema: z.ZodType<T>, value: unknown, field = 'body'): T {

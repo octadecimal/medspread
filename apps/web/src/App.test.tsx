@@ -144,6 +144,32 @@ it.each(['signed out in another tab', 'expired while refreshing'])('returns to s
   expect(screen.queryByRole('heading', { name: 'My Day' })).toBeNull();
 });
 
+it('keeps a stale clinic settings draft visible until staff reload saved settings', async () => {
+  const original = { timezone: 'UTC', medicationWindow: { start: '07:00', end: '19:00' } };
+  const latest = { ...original, timezone: 'America/Los_Angeles' };
+  let serverSettings = original;
+  const fetch = vi.fn<typeof globalThis.fetch>(async (path, options) => {
+    if (String(path) !== '/api/clinic-settings') return Response.json(null);
+    if (options?.method !== 'PUT') return Response.json(serverSettings);
+    serverSettings = latest;
+    return Response.json({ code: 'record-changed', message: 'This record has changed.' }, { status: 409 });
+  });
+  stubSignedInFetch(fetch);
+  render(<MemoryRouter initialEntries={['/settings']}><App /></MemoryRouter>);
+  const timezone = await screen.findByLabelText<HTMLInputElement>('IANA timezone');
+  const user = userEvent.setup();
+  await user.clear(timezone);
+  await user.type(timezone, 'America/Phoenix');
+  await user.click(screen.getByRole('button', { name: 'Save clinic settings' }));
+  await screen.findByRole('alert');
+  expect(timezone.value).toBe('America/Phoenix');
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Save clinic settings' }).disabled).toBe(true);
+  const request = fetch.mock.calls.find(([, options]) => options?.method === 'PUT');
+  expect(JSON.parse(request?.[1]?.body as string).expected).toEqual(original);
+  await user.click(screen.getByRole('button', { name: 'Discard draft and reload' }));
+  expect((await screen.findByLabelText<HTMLInputElement>('IANA timezone')).value).toBe(latest.timezone);
+});
+
 it('runs the Settings debug actions and requires confirmation before resetting the database', async () => {
   let settings = { timezone: 'UTC', medicationWindow: { start: '07:00', end: '19:00' } };
   const fetch = vi.fn<typeof globalThis.fetch>(async (path, options) => {

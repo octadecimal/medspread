@@ -25,7 +25,8 @@ export class MedicationsController {
 
   @Put(':id')
   update(@Param('id') id: string, @Body() body: unknown) {
-    return this.medications.update(parseBody(idSchema, id, 'id'), parseBody(medicationInput, body));
+    const { expected, ...input } = parseBody(medicationInput.safeExtend({ expected: medicationInput.optional() }), body);
+    return this.medications.update(parseBody(idSchema, id, 'id'), input, expected);
   }
 
   @Delete(':id')
@@ -56,7 +57,8 @@ export class MeetingsController {
 
   @Put(':id')
   update(@Param('id') id: string, @Body() body: unknown) {
-    return this.meetings.update(parseBody(idSchema, id, 'id'), parseBody(meetingInput, body));
+    const { expected, ...input } = parseBody(meetingInput.extend({ expected: meetingInput.optional() }), body);
+    return this.meetings.update(parseBody(idSchema, id, 'id'), input, expected);
   }
 
   @Delete(':id')

@@ -3,8 +3,8 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { ApiError, apiRequest } from './api';
 import { errorMessage } from './catalog/resource';
-import { plannedTime } from './days/clinic-time';
-import { useDayRefresh } from './days/day-refresh';
+import { plannedTime, sameTimeZone } from './days/clinic-time';
+import { dayReadDeadlineMs, useDayRefresh } from './days/day-refresh';
 import { clinicDate } from './days/day-store';
 import { doseHeadingId } from './days/dose-checklist';
 import { summarizeDoses } from './days/dose-summary';
@@ -23,7 +23,7 @@ interface TodaySnapshot {
 
 async function readPatientDay(patient: Patient, date: string, signal: AbortSignal): Promise<PatientDay> {
   try {
-    const day = await apiRequest<DayPlan>('/patients/' + encodeURIComponent(patient.id) + '/days/' + date, { signal });
+    const day = await apiRequest<DayPlan>('/patients/' + encodeURIComponent(patient.id) + '/days/' + date, { signal }, dayReadDeadlineMs);
     return day?.date === date ? { patient, day } : { patient, issue: 'Schedule unavailable' };
   } catch (error) {
     return { patient, issue: error instanceof ApiError && error.status === 404 ? 'No schedule yet' : 'Schedule unavailable' };
@@ -42,8 +42,8 @@ function useToday() {
     async function load() {
       try {
         const [patients, clinic] = await Promise.all([
-          apiRequest<Patient[]>('/patients', { signal }),
-          apiRequest<ClinicSettings>('/clinic-settings', { signal }),
+          apiRequest<Patient[]>('/patients', { signal }, dayReadDeadlineMs),
+          apiRequest<ClinicSettings>('/clinic-settings', { signal }, dayReadDeadlineMs),
         ]);
         if (signal.aborted) return;
         const active = patients.filter((patient) => !patient.archivedAt);
@@ -96,7 +96,7 @@ function reviewDays(days: PatientDay[], date: string, timezone: string, now: Dat
     }
     const { day } = row;
     const { doses, attention: issues } = summarizeDoses(day);
-    if (day.timezone !== timezone) {
+    if (!sameTimeZone(day.timezone, timezone)) {
       issues.push('Schedule timezone differs from clinic settings — review schedule');
       return [{ patient, issues, past: 0 }];
     }

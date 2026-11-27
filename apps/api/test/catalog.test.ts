@@ -109,6 +109,57 @@ describe('catalog and clinic configuration', () => {
     expect(await app!.get(DataSource).query('PRAGMA foreign_keys')).toEqual([{ foreign_keys: 1 }]);
   });
 
+  it('guards timezone changes across both clinic dates while allowing aliases and preserving existing days', async () => {
+    const api = await open();
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-11-27T01:00:00Z'));
+    try {
+      const key = () => ({ idempotencyKey: randomUUID() });
+      const { body: patient } = await api.post('/api/patients')
+        .send({ ...key(), name: 'Fictional patient', medicationWindow: null }).expect(201);
+      const path = '/api/patients/' + patient.id;
+      const dayPath = path + '/days/2026-11-26';
+      const { body: day } = await api.post(dayPath).send(key()).expect(201);
+      const alias = { ...defaultSettings, timezone: 'US/Pacific' };
+      const replacement = { ...defaultSettings, timezone: 'UTC' };
+      await api.put('/api/clinic-settings').send(alias).expect(200, alias);
+      await api.put('/api/clinic-settings').send(replacement).expect(409);
+      await api.get('/api/clinic-settings').expect(200, alias);
+      await api.get(dayPath).expect(200, day);
+
+      now.mockReturnValue(Date.parse('2026-11-27T09:00:00Z'));
+      await api.put('/api/clinic-settings').send(replacement).expect(200, replacement);
+      await api.get(dayPath).expect(200, day);
+      const nextDay = path + '/days/2026-11-27';
+      await api.post(nextDay).send(key()).expect(201);
+      now.mockReturnValue(Date.parse('2026-11-28T01:00:00Z'));
+      await api.put('/api/clinic-settings').send(alias).expect(409);
+
+      await api.post(path + '/archive').send({ ...key(), expectedVersion: patient.version }).expect(200);
+      await api.put('/api/clinic-settings').send(alias).expect(200, alias);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it.each([
+    ['clinic-settings', defaultSettings, { ...defaultSettings, timezone: 'UTC' }, settings],
+    ['medications', { ...medication, windowTimingPreference: 'any' },
+      { ...medication, fixedTimes: ['08:00'] }, { ...medication, name: 'My edited name' }],
+    ['meetings', meeting, { ...meeting, durationMinutes: 37 }, { ...meeting, name: 'My edited meeting' }],
+  ] as const)('rejects stale %s edits and accepts a refreshed snapshot', async (route, original, otherEdit, myEdit) => {
+    const api = await open();
+    const collection = '/api/' + route;
+    const path = route === 'clinic-settings' ? collection
+      : collection + '/' + (await api.post(collection).send(original).expect(201)).body.id;
+    const { body: changed } = await api.put(path).send(otherEdit).expect(200);
+    await api.put(path).send({ ...myEdit, expected: original }).expect(409)
+      .expect(({ body }) => expect(body.code).toBe('record-changed'));
+    await api.get(path).expect(200, changed);
+    const expected = route === 'medications' ? { ...otherEdit, windowTimingPreference: 'any' } : otherEdit;
+    await api.put(path).send({ ...myEdit, expected }).expect(200)
+      .expect(({ body }) => expect(body).toMatchObject(myEdit));
+  });
+
   it('saves blank and omitted medication descriptions as empty strings across reopening', async () => {
     let api = await open();
     const created = await api.post('/api/medications').send({ ...medication, strengthForm: '', doseInstructions: '  ' }).expect(201);

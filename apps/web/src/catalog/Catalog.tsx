@@ -16,7 +16,7 @@ export interface CatalogEditorProps<T extends NamedRecord> {
   renderForm: (fields: ReactNode) => ReactNode;
 }
 
-interface CatalogProps<T extends NamedRecord, Input> {
+interface CatalogProps<T extends NamedRecord, Input extends object> {
   path: string;
   title: string;
   noun: string;
@@ -28,12 +28,12 @@ interface CatalogProps<T extends NamedRecord, Input> {
   compare?: (left: Immutable<T>, right: Immutable<T>) => number;
 }
 
-export function Catalog<T extends NamedRecord, Input>({
+export function Catalog<T extends NamedRecord, Input extends object>({
   path, title, noun, standaloneEditor = false, renderEditor, renderDetails, readForm, summarize, compare,
 }: CatalogProps<T, Input>) {
   const resource = useResource<T[]>(path, []);
   const ui = useHookstate({
-    editing: null as string | null, archiving: null as string | null, busy: false, failure: '', fieldErrors: [] as FieldError[],
+    editing: null as string | null, archiving: null as string | null, busy: false, stale: false, failure: '', fieldErrors: [] as FieldError[],
   });
   const selected = useHookstate<string | null>(null);
   const loading = resource.loading.get();
@@ -45,6 +45,7 @@ export function Catalog<T extends NamedRecord, Input>({
   const editing = ui.editing.get();
   const archiving = ui.archiving.get();
   const busy = ui.busy.get();
+  const stale = ui.stale.get();
   const actionsDisabled = busy || editing !== null || archiving !== null;
   const error = ui.failure.get();
   const current = active.find((row) => row.id === editing);
@@ -77,7 +78,7 @@ export function Catalog<T extends NamedRecord, Input>({
   }, [archiving, busy]);
 
   function edit(id: string | null) {
-    ui.merge({ editing: id, failure: '', fieldErrors: [] });
+    ui.merge({ editing: id, stale: false, failure: '', fieldErrors: [] });
   }
 
   function replace(saved: T) {
@@ -88,16 +89,24 @@ export function Catalog<T extends NamedRecord, Input>({
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (ui.busy.get()) return;
+    if (ui.busy.get() || ui.stale.get()) return;
     const form = new FormData(event.currentTarget);
     ui.merge({ busy: true, failure: '', fieldErrors: [] });
     try {
-      const url = current ? path + '/' + current.id : path;
-      const saved = await apiRequest<T>(url, jsonRequest(current ? 'PUT' : 'POST', readForm(form)));
+      const input = readForm(form);
+      let saved: T;
+      if (current) {
+        const { id, archivedAt, ...expected } = current;
+        if (archivedAt) return;
+        saved = await apiRequest<T>(path + '/' + id, jsonRequest('PUT', { ...input, expected }));
+      } else {
+        saved = await apiRequest<T>(path, jsonRequest('POST', input));
+      }
       replace(saved);
       edit(null);
     } catch (error) {
-      ui.merge({ failure: errorMessage(error), fieldErrors: error instanceof ApiError ? error.fields : [] });
+      const stale = Boolean(current && error instanceof ApiError && error.status === 409);
+      ui.merge({ stale, failure: errorMessage(error), fieldErrors: error instanceof ApiError ? error.fields : [] });
     } finally {
       ui.busy.set(false);
     }
@@ -124,7 +133,7 @@ export function Catalog<T extends NamedRecord, Input>({
   const header = <>
     <div className="page-heading">
       <h1 ref={heading} tabIndex={standaloneEditor ? -1 : undefined}>{editorScreen ? editTitle : detailScreen ? detail.name : title}</h1>
-      {detailScreen ? <button className="primary" type="button" onClick={() => edit(detail.id)}>Edit</button> : !editorScreen && <button className="primary" type="button" onClick={() => edit('new')} disabled={loading || !!loadError || actionsDisabled}>
+      {detailScreen ? <button className="primary" type="button" disabled={loading || !!loadError} onClick={() => edit(detail.id)}>Edit</button> : !editorScreen && <button className="primary" type="button" onClick={() => edit('new')} disabled={loading || !!loadError || actionsDisabled}>
         Add {noun}
       </button>}
     </div>
@@ -132,8 +141,8 @@ export function Catalog<T extends NamedRecord, Input>({
     {loadError && <LoadError message={loadError} retry={resource.retry} />}
     {error && archiving === null && <p className="error" role="alert">{error}</p>}
   </>;
-  const cancel = () => edit(null);
-  const backToList = () => { selected.set(null); edit(null); };
+  const cancel = () => { if (stale) resource.retry(); edit(null); };
+  const backToList = () => { selected.set(null); cancel(); };
   return (
     <>
       {detailScreen && <nav className="breadcrumb" aria-label="Breadcrumb">
@@ -152,8 +161,8 @@ export function Catalog<T extends NamedRecord, Input>({
             <legend className={editorScreen ? 'sr-only' : undefined}>{editTitle}</legend>
             {fields}
             <div className="actions">
-              <button className="primary" type="submit">Save {noun}</button>
-              <button type="button" onClick={cancel}>Cancel</button>
+              <button className="primary" type="submit" disabled={stale}>Save {noun}</button>
+              <button type="button" onClick={cancel}>{stale ? 'Discard draft and reload' : 'Cancel'}</button>
             </div>
           </fieldset>
         </form>,

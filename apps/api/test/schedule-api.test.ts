@@ -581,6 +581,19 @@ it('pins and unpins outstanding doses with revision validation and invalidates p
   expect(unpinned.obligations[0].pinnedAt).toBeNull();
 });
 
+it('rejects a pin before the saved resume time without invalidating the approved schedule', async () => {
+  const { day } = await setup();
+  const scheduleFrom = date + 'T09:00:00.000Z';
+  const proposal = await preview(day, { ...write(day.version), scheduleFrom });
+  const approved: DayPlan = (await api.post(url(day) + '/schedule-apply')
+    .send({ ...write(day.version), proposalId: proposal.id }).expect(200)).body;
+  const pin = url(day) + '/doses/' + day.obligations[0]!.id + '/pin';
+
+  await api.put(pin).send({ ...write(approved.version), pinnedAt: date + 'T08:30:00Z' }).expect(400);
+  await api.get(url(day)).expect(200, approved);
+  await api.put(pin).send({ ...write(approved.version), pinnedAt: scheduleFrom }).expect(200);
+});
+
 it('benchmarks 20 medications, 60 administrations and 48 slots while serving HTTP health', async () => {
   const { day } = await setup(Array.from({ length: 20 }, (_, index) => ({
     ...medicationInput, name: 'Fictional ' + index, requiredCount: 3, minIntervalMinutes: 90,

@@ -18,6 +18,10 @@ export function localDateAt(time: number, timezone: string) {
   return zoned(time, timezone).toPlainDate().toString();
 }
 
+export function sameTimeZone(left: string, right: string) {
+  return left === right || zoned(0, left).equals(zoned(0, right));
+}
+
 export function localTimeAt(time: number, timezone: string) {
   return zoned(time, timezone).toPlainTime().toString({ smallestUnit: 'minute' });
 }

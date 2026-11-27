@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { DayPlan } from '@medspread/contracts';
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
+import { test } from './patient-fixtures';
 
 test.use({ locale: 'en-GB' });
 
@@ -40,7 +41,7 @@ async function enterTime(scope: Page | Locator, label: string, hours: string, mi
   await expect(period).toHaveValue(meridiem);
 }
 
-test('plans a patient day, records and corrects outcomes, and inherits ongoing settings', async ({ page }, testInfo) => {
+test('plans a patient day, records and corrects outcomes, and inherits ongoing settings', async ({ page, trackPatient }, testInfo) => {
   const activeDay = utcDate(-1);
   const followingDay = utcDate(0);
   await page.clock.setFixedTime(new Date(activeDay + 'T15:00:00Z'));
@@ -93,7 +94,12 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
   await page.getByRole('link', { name: 'Patients', exact: true }).click();
   await button('Add patient').click();
   await page.getByLabel('Patient name').fill('Taylor Example');
+  const creatingPatient = page.waitForResponse((response) => response.request().method() === 'POST'
+    && response.url().endsWith('/api/patients'));
   await button('Save patient').click();
+  const createdPatient = await creatingPatient;
+  expect(createdPatient.status()).toBe(201);
+  trackPatient((await createdPatient.json()).id);
   const patientHeading = page.getByRole('heading', { level: 1, name: 'Taylor Example' });
   await expect(patientHeading).toBeFocused();
   await expect(page.getByLabel('Patient day', { exact: true })).toHaveValue(activeDay);
@@ -396,7 +402,7 @@ test('reveals the first invalid medication field and saves row drafts across tab
   expect(focusErrors).toEqual([]);
 });
 
-test('adjusts the remaining day after a late wake and a late administration', async ({ page }, testInfo) => {
+test('adjusts the remaining day after a late wake and a late administration', async ({ page, trackPatient }, testInfo) => {
   const date = utcDate(-1);
   const clinic = await page.request.put('/api/clinic-settings', {
     data: { timezone: 'UTC', medicationWindow: { start: '08:00', end: '18:00' } },
@@ -404,6 +410,7 @@ test('adjusts the remaining day after a late wake and a late administration', as
   expect(clinic.ok()).toBe(true);
   const patientName = 'Day Adjustment Example';
   const { id: patientId } = await create(page, '/patients', { ...key(), name: patientName, medicationWindow: null });
+  trackPatient(patientId);
   const { id: medicationId } = await create(page, '/medications', {
     name: 'Adjustment example medication', strengthForm: '', doseInstructions: '',
     requiredCount: 2, dailyMaximum: 2, minIntervalMinutes: 120, maxIntervalMinutes: null,
@@ -483,7 +490,7 @@ test('adjusts the remaining day after a late wake and a late administration', as
     .getByText('Actual ' + date + ' 1:17:00 PM +00:00')).toBeVisible();
 });
 
-test('generates a full-day schedule around an unrelated recorded dose', async ({ page }) => {
+test('generates a full-day schedule around an unrelated recorded dose', async ({ page, trackPatient }) => {
   const date = utcDate(-1);
   const recordedAt = date + 'T11:30:00.000Z';
   const patientName = 'Full Day Example';
@@ -494,6 +501,7 @@ test('generates a full-day schedule around an unrelated recorded dose', async ({
   });
   expect(clinic.ok()).toBe(true);
   const { id: patientId } = await create(page, '/patients', { ...key(), name: patientName, medicationWindow: null });
+  trackPatient(patientId);
   const patientPath = '/patients/' + patientId;
   for (const [name, requiredCount, minIntervalMinutes, expectedVersion] of [
     [spacedName, 4, 240, 1], [recordedName, 1, null, 2],

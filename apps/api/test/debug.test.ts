@@ -157,13 +157,14 @@ it('adds active catalog meetings to a previously seeded patient without overwrit
   expect(refreshed.body.meetings.map(({ rules }: { rules: AssignedMeeting['rules'] }) => rules.name)).not.toContain('Morning Group 2');
 });
 
-it('explains when a timezone change puts today before the seeded regimen', async () => {
+it('explains when a legacy timezone change puts today before the seeded regimen', async () => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date(testTime));
   const api = await open(true);
   await api.put('/api/clinic-settings').send({ ...settings, timezone: 'UTC' }).expect(200);
   await api.post('/api/debug/seed-patient').expect(204);
-  await api.put('/api/clinic-settings').send(settings).expect(200);
+  await api.put('/api/clinic-settings').send(settings).expect(409);
+  await app!.get(DataSource).manager.update(ClinicSettingsEntity, { id: 1 }, { timezone: settings.timezone });
   await api.post('/api/debug/seed-patient').expect(409).expect(({ body }) => {
     expect(body.message).toContain('2026-11-27');
   });

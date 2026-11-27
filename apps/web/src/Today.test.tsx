@@ -177,6 +177,15 @@ it('names unavailable patients, flags unready schedules and clears partial data 
   expect(screen.queryByRole('alert')).toBeNull();
 });
 
+it('includes upcoming doses when a saved day uses an alias for the current clinic timezone', async () => {
+  setup([patient('Alpha')], () => Response.json(day('alpha', {
+    timezone: 'US/Pacific', obligations: [dose('pending', 'pending', '2026-11-25T02:30:00Z')],
+  })));
+  const comingUp = within(await screen.findByRole('region', { name: 'Coming up' }));
+  await comingUp.findByText('6:30 PM');
+  expect(attention().queryByText(/timezone differs/)).toBeNull();
+});
+
 it('flags a saved day in a different timezone instead of implying all-clear', async () => {
   setup([patient('Alpha')], () => Response.json(day('alpha', {
     timezone: 'Pacific/Honolulu',
@@ -196,6 +205,43 @@ it('reports when clinic settings cannot be loaded and omits the all-clear', asyn
   expect(attention().queryByText('Nothing needs attention.')).toBeNull();
   expect(requests.mock.calls.some(([url]) => String(url).includes('/days/'))).toBe(false);
 });
+
+it.each(['/api/patients', '/api/clinic-settings', '/api/patients/alpha/days/' + today])(
+  'allows retry when %s stalls', async (stalledPath) => {
+    vi.useRealTimers();
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-25T02:00:00Z'));
+    let connected = false;
+    let stalledSignal: AbortSignal | null | undefined;
+    const patientDayPath = '/api/patients/alpha/days/' + today;
+    stubSignedInFetch(async (input, options) => {
+      const path = String(input);
+      if (path === stalledPath && !connected) {
+        stalledSignal = options?.signal;
+        return new Promise<Response>((_, reject) => {
+          stalledSignal?.addEventListener('abort', () => reject(stalledSignal?.reason), { once: true });
+        });
+      }
+      if (path === '/api/patients') return Response.json([patient('Alpha')]);
+      if (path === '/api/clinic-settings') return Response.json(clinic);
+      if (path === patientDayPath) return Response.json(day('alpha'));
+      return new Response(null, { status: 404 });
+    });
+    await act(async () => { render(<MemoryRouter><App /></MemoryRouter>); });
+    expect(refresh().disabled).toBe(true);
+
+    await act(() => vi.advanceTimersByTimeAsync(90_000));
+    expect(stalledSignal?.aborted).toBe(true);
+    expect(refresh().disabled).toBe(false);
+    expect(screen.getByRole('alert').textContent).toContain('Use Refresh to retry.');
+    if (stalledPath === patientDayPath) expect(attention().getByText('Schedule unavailable')).toBeTruthy();
+
+    connected = true;
+    await act(async () => { fireEvent.click(refresh()); });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(attention().getByText('Nothing needs attention.')).toBeTruthy();
+  },
+);
 
 it('clears previous dates at clinic midnight and ignores older in-flight refreshes', async () => {
   let finishOld!: (response: Response) => void;

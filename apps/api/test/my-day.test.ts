@@ -186,9 +186,11 @@ it('returns only the signed-in patient’s clinic day, publishing fresh approved
   expect.soft((await session.get(dayUrl).expect(200)).body).toEqual(unavailable);
   await staff.put(regimenPath).send({ ...write(4), medicationId, value: rules }).expect(200);
   const changedTimezone = 'America/Phoenix';
+  const timezoneAlias = 'US/Pacific';
   const medicationWindow = { start: '08:00', end: '10:00' };
-  await staff.put('/api/clinic-settings').send({ timezone: changedTimezone, medicationWindow }).expect(200);
-  expect.soft((await session.get(dayUrl).expect(200)).body).toEqual({ ...unavailable, timezone: changedTimezone });
+  await staff.put('/api/clinic-settings').send({ timezone: changedTimezone, medicationWindow }).expect(409);
+  await staff.put('/api/clinic-settings').send({ timezone: timezoneAlias, medicationWindow }).expect(200);
+  await session.get(dayUrl).expect(200, { ...visible, timezone: timezoneAlias });
   await staff.put('/api/clinic-settings').send({ timezone, medicationWindow }).expect(200);
   await session.get(dayUrl).expect(200, visible);
 
@@ -197,9 +199,9 @@ it('returns only the signed-in patient’s clinic day, publishing fresh approved
     .send({ ...write(approved.version), status: 'given', occurredAt, reason: 'Private note', staffDisplayName: 'Staff identity' })
     .expect(201);
   await session.get(dayUrl).expect(200, { ...unavailable, items: [{ ...firstSlot, status: 'given', occurredAt }] });
-  await staff.put('/api/clinic-settings').send({ timezone: changedTimezone, medicationWindow }).expect(200);
+  await staff.put('/api/clinic-settings').send({ timezone: timezoneAlias, medicationWindow }).expect(200);
   await session.get(dayUrl).expect(200, {
-    ...unavailable, timezone: changedTimezone, items: [{ ...firstSlot, status: 'given', occurredAt }],
+    ...unavailable, timezone: timezoneAlias, items: [{ ...firstSlot, status: 'given', occurredAt }],
   });
   await staff.put('/api/clinic-settings').send({ timezone, medicationWindow }).expect(200);
 

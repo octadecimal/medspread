@@ -146,6 +146,29 @@ it('keeps the same-day schedule visible while refreshing on focus', async () => 
   expect(within(schedule).getByText('Refused')).toBeTruthy();
 });
 
+it('allows retry when the day read stalls', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-11-24T15:00:00Z'));
+  const request = vi.fn<typeof fetch>()
+    .mockImplementationOnce((_input, { signal } = {}) => new Promise<Response>((_, reject) => {
+      signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+    }))
+    .mockResolvedValueOnce(Response.json({ date: '2026-11-24', timezone: 'UTC', scheduleStatus: 'approved', items: [] }));
+  vi.stubGlobal('fetch', request);
+  await act(async () => { render(<MyDay />); });
+  const refresh = screen.getByRole<HTMLButtonElement>('button', { name: 'Refresh' });
+  expect(refresh.disabled).toBe(true);
+
+  await act(() => vi.advanceTimersByTimeAsync(90_000));
+  expect(request.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+  expect(refresh.disabled).toBe(false);
+  expect(screen.getByRole('alert').textContent).toContain('Use Refresh to retry.');
+
+  await act(async () => { fireEvent.click(refresh); });
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.getByRole('region', { name: 'Today’s schedule' })).toBeTruthy();
+});
+
 it('uses the server’s clinic date when the browser clock is ahead', async () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-11-25T08:00:05Z'));

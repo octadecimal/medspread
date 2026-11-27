@@ -1,5 +1,5 @@
 import type { AdministrationStatus, ReceivedAdministration, RegimenMedication, ScheduleActualAdministration } from '@medspread/contracts';
-import type { EntityManager } from 'typeorm';
+import { In, type EntityManager } from 'typeorm';
 import { DayMedicationEntity, DayPlanEntity, DoseObligationEntity } from '../days/day.entities';
 import { AdministrationEventEntity } from './administration.entities';
 
@@ -21,6 +21,15 @@ function effectiveGiven(manager: EntityManager, patientId: string) {
 
 export function readEffectiveGiven(manager: EntityManager, patientId: string, dayId: string) {
   return effectiveGiven(manager, patientId).andWhere('owner.id = :dayId', { dayId }).getRawMany<ScheduleActualAdministration>();
+}
+
+export async function readGivenDosesOnDate(manager: EntityManager, patientId: string, date: string) {
+  const events = await effectiveGiven(manager, patientId).andWhere('event.receiving_date = :date', { date })
+    .addSelect('owner.id', 'ownerDayId').getRawMany<Omit<ReceivedAdministration, 'medication'>>();
+  if (events.length === 0) return [];
+  const occurrences = new Map(events.map(({ obligationId, occurredAt, ownerDayId }) => [obligationId, { occurredAt, ownerDayId }]));
+  const doses = await manager.findBy(DoseObligationEntity, { id: In([...occurrences.keys()]) });
+  return doses.map((dose) => ({ dose, ...occurrences.get(dose.id)! }));
 }
 
 export async function readReceivedAdministrations(manager: EntityManager, day: DayPlanEntity): Promise<ReceivedAdministration[]> {

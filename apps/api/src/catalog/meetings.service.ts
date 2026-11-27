@@ -3,6 +3,7 @@ import { ConflictException, Inject, Injectable, NotFoundException } from '@nestj
 import type { Meeting, MeetingInput } from '@medspread/contracts';
 import { DataSource, IsNull, type EntityManager } from 'typeorm';
 import { onConnection } from '../database/connection-queue';
+import { checkUnchanged } from '../validation';
 import { MeetingEntity } from './catalog.entities';
 
 async function findMeeting(manager: EntityManager, id: string) {
@@ -31,9 +32,13 @@ export class MeetingsService {
     });
   }
 
-  update(id: string, input: MeetingInput): Promise<Meeting> {
+  update(id: string, input: MeetingInput, expected?: MeetingInput): Promise<Meeting> {
     return onConnection(this.database, async () => {
       const manager = this.database.manager;
+      if (expected) {
+        const { name, startTime, durationMinutes } = await findMeeting(manager, id);
+        checkUnchanged({ name, startTime, durationMinutes }, expected);
+      }
       const { affected } = await manager.update(MeetingEntity, { id, archivedAt: IsNull() }, input);
       if (!affected) {
         await findMeeting(manager, id);

@@ -1,5 +1,5 @@
 import type {
-  AdministrationDiscrepancy, AdministrationDiscrepancyRule, ScheduleActualAdministration, ScheduleDay,
+  AdministrationDiscrepancy, AdministrationDiscrepancyRule, DoseObligation, ScheduleDay,
 } from '@medspread/contracts';
 import {
   type Anchor, byTime, effectiveCarryover, maximumViolation, minimumViolation, type OwnedDose, outstanding,
@@ -25,21 +25,26 @@ export function discrepancy(ruleId: AdministrationDiscrepancyRule): Administrati
   return { ruleId, message: messages[ruleId] };
 }
 
-export function ledgerAnchors(day: ScheduleDay, given: ScheduleActualAdministration[], exceptId: string) {
-  const events = new Map(given.map((event) => [event.obligationId, event]));
+export function ledgerAnchors(
+  day: ScheduleDay, given: { dose: DoseObligation; occurredAt: string; ownerDayId: string }[], exceptId: string,
+): Anchor[] {
   const [start, end] = dayBounds(day);
-  return day.obligations.flatMap((dose) => {
+  const planned = day.obligations.flatMap((dose) => {
+    if (dose.id === exceptId || !outstanding(dose) || dose.currentPlannedAt === null) return [];
+    const time = Date.parse(dose.currentPlannedAt);
+    return time >= start && time < end ? [{ day, dose, time, actual: false }] : [];
+  });
+  const actual = given.flatMap(({ dose, occurredAt, ownerDayId }) => {
     if (dose.id === exceptId) return [];
-    const event = events.get(dose.id);
-    const at = event?.occurredAt ?? (outstanding(dose) ? dose.currentPlannedAt : null);
-    const time = at === null ? NaN : Date.parse(at);
-    return time >= start && time < end ? [{ day, dose, time, actual: event !== undefined }] : [];
-  }).sort(byTime);
+    const assigned = ownerDayId === day.id ? undefined
+      : day.medications.find(({ medicationId }) => medicationId === dose.medication.medicationId);
+    return [{ day, dose: assigned ? { ...dose, medication: effectiveCarryover(dose.medication, assigned) } : dose,
+      time: Date.parse(occurredAt), actual: true }];
+  });
+  return [...planned, ...actual].sort(byTime);
 }
 
-type LedgerAnchor = ReturnType<typeof ledgerAnchors>[number];
-
-function fixedDeviation({ day, dose }: OwnedDose, time: number, anchors: LedgerAnchor[]) {
+function fixedDeviation({ day, dose }: OwnedDose, time: number, anchors: Anchor[]) {
   const medId = dose.medication.medicationId;
   const fixedTimes = day.medications.find(({ medicationId }) => medicationId === medId)?.rules.fixedTimes
     ?? dose.medication.rules.fixedTimes;
@@ -80,14 +85,14 @@ function fixedDeviation({ day, dose }: OwnedDose, time: number, anchors: LedgerA
   return uncovered.size > available;
 }
 
-function sameMedicationNeighbors(anchor: Anchor, anchors: LedgerAnchor[]) {
+function sameMedicationNeighbors(anchor: Anchor, anchors: Anchor[]) {
   const same = anchors.filter(({ dose }) => dose.medication.medicationId === anchor.dose.medication.medicationId);
   const next = same.findIndex((other) => byTime(other, anchor) > 0);
   return next < 0 ? { previous: same.at(-1), next: undefined } : { previous: same[next - 1], next: same[next] };
 }
 
 export function givenDiscrepancies(
-  entry: OwnedDose, time: number, receiving: ScheduleDay, anchors: LedgerAnchor[],
+  entry: OwnedDose, time: number, receiving: ScheduleDay, anchors: Anchor[],
 ) {
   const { day, dose } = entry;
   const { medicationId, rules } = dose.medication;

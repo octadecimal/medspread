@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState, type Dispatch, type SetStateAction } 
 import { apiRequest } from './api';
 import { errorMessage } from './catalog/resource';
 import { plannedTime } from './days/clinic-time';
-import { useDayRefresh } from './days/day-refresh';
+import { dayReadDeadlineMs, useDayRefresh } from './days/day-refresh';
 import { clinicDate } from './days/day-store';
 import { statusLabels } from './days/dose-checklist';
 
@@ -113,7 +113,7 @@ export function MyDay() {
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    void apiRequest<PatientDay>('/me/day', { signal }).then((loaded) => {
+    void apiRequest<PatientDay>('/me/day', { signal }, dayReadDeadlineMs).then((loaded) => {
       if (signal.aborted) return;
       const completedAt = new Date();
       const completedDate = clinicDate(loaded.timezone, completedAt);

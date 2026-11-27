@@ -81,6 +81,31 @@ it('rerenders the Hookstate-backed meeting list after adding, editing and archiv
   expect(requests).toHaveBeenCalledTimes(4);
 });
 
+it('keeps a stale catalog draft visible until staff reload the updated record', async () => {
+  const user = userEvent.setup();
+  const original = { id: 'test', name: 'Example meeting', startTime: '09:17', durationMinutes: 26, archivedAt: null };
+  const latest = { ...original, durationMinutes: 37 };
+  const requests = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json([original]))
+    .mockResolvedValueOnce(Response.json({ code: 'record-changed', message: 'This record has changed.' }, { status: 409 }))
+    .mockResolvedValueOnce(Response.json([latest]));
+  stubCatalogFetch(requests);
+  render(<MemoryRouter initialEntries={['/meetings']}><App /></MemoryRouter>);
+  await user.click(await screen.findByRole('button', { name: 'Edit Example meeting' }));
+  const name = screen.getByLabelText<HTMLInputElement>('Name');
+  await user.type(name, ' draft');
+  await user.click(screen.getByRole('button', { name: 'Save meeting' }));
+  await screen.findByRole('alert');
+  expect(name.value).toBe('Example meeting draft');
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Save meeting' }).disabled).toBe(true);
+  expect(JSON.parse(requests.mock.calls[1]![1]!.body as string).expected).toEqual({
+    name: original.name, startTime: original.startTime, durationMinutes: original.durationMinutes,
+  });
+  await user.click(screen.getByRole('button', { name: 'Discard draft and reload' }));
+  await user.click(await screen.findByRole('button', { name: 'Edit Example meeting' }));
+  expect(screen.getByLabelText<HTMLInputElement>('Duration (minutes)').value).toBe('37');
+});
+
 it('keeps medication archive confirmation available after a failed request', async () => {
   const user = userEvent.setup();
   const medication = {
@@ -410,10 +435,11 @@ it('sends manually entered medication rules and keeps the form open for field er
 
 it('shows the saved clinic timezone and medication window and lets the user edit them', async () => {
   const user = userEvent.setup();
+  const original = { timezone: 'America/Los_Angeles', medicationWindow: { start: '06:00', end: '22:00' } };
   const saved = { timezone: 'Europe/Paris', medicationWindow: { start: '07:15', end: '18:30' } };
   vi.spyOn(Intl, 'supportedValuesOf').mockReturnValue(['America/Los_Angeles', 'UTC', 'Europe/Paris']);
   const requests = vi.fn<typeof fetch>()
-    .mockResolvedValueOnce(Response.json({ timezone: 'America/Los_Angeles', medicationWindow: { start: '06:00', end: '22:00' } }))
+    .mockResolvedValueOnce(Response.json(original))
     .mockResolvedValueOnce(Response.json(saved));
   stubCatalogFetch(requests);
 
@@ -439,7 +465,7 @@ it('shows the saved clinic timezone and medication window and lets the user edit
 
   await screen.findByText('Settings saved.');
   expect((screen.getByLabelText('IANA timezone') as HTMLInputElement).value).toBe(saved.timezone);
-  expect(JSON.parse(requests.mock.calls[1]![1]!.body as string)).toEqual(saved);
+  expect(JSON.parse(requests.mock.calls[1]![1]!.body as string)).toEqual({ ...saved, expected: original });
 });
 
 it('keeps a saved legacy timezone suggestion and tolerates missing timezone data', async () => {

@@ -223,8 +223,12 @@ export class SchedulingService {
       if (!dose) throw new NotFoundException('Dose obligation not found on this day.');
       if (!outstanding(dose)) versionConflict(day.version, 'Only outstanding doses can be pinned or unpinned.');
       if (request.pinnedAt !== null) {
+        const pinnedAt = Date.parse(request.pinnedAt);
+        if (day.scheduleFrom && pinnedAt < Date.parse(day.scheduleFrom)) {
+          badFields([{ field: 'pinnedAt', message: 'Choose a slot at or after the saved resume time.' }]);
+        }
         const calendar = buildCalendar(input);
-        const slot = calendar.available.find(({ time }) => time === Date.parse(request.pinnedAt!));
+        const slot = calendar.available.find(({ time }) => time === pinnedAt);
         const windows = dose.medication.rules.allowedWindows;
         if (!slot || calendar.meetingGaps.length || (windows.length && !windows.some((window) => within(slot.localTime, window)))) {
           badFields([{ field: 'pinnedAt', message: 'Use an available half-hour instant inside the medication windows.' }]);

@@ -3,7 +3,7 @@ import { ConflictException, Inject, Injectable, NotFoundException } from '@nestj
 import type { FieldError, Medication, MedicationInput } from '@medspread/contracts';
 import { DataSource, EntityManager, In, IsNull } from 'typeorm';
 import { onConnection } from '../database/connection-queue';
-import { badFields } from '../validation';
+import { badFields, checkUnchanged } from '../validation';
 import {
   MedicationEntity, MedicationFixedTimeEntity, MedicationSeparationEntity, MedicationWindowEntity,
 } from './catalog.entities';
@@ -38,8 +38,8 @@ export class MedicationsService {
     return this.write(manager, randomUUID(), input, true);
   }
 
-  update(id: string, input: MedicationInput) {
-    return onConnection(this.database, () => this.database.transaction((manager) => this.write(manager, id, input, false)));
+  update(id: string, input: MedicationInput, expected?: MedicationInput) {
+    return onConnection(this.database, () => this.database.transaction((manager) => this.write(manager, id, input, false, expected)));
   }
 
   async archive(id: string): Promise<void> {
@@ -79,10 +79,14 @@ export class MedicationsService {
     }));
   }
 
-  private async write(manager: EntityManager, id: string, input: MedicationInput, creating: boolean): Promise<Medication> {
+  private async write(manager: EntityManager, id: string, input: MedicationInput, creating: boolean, expected?: MedicationInput): Promise<Medication> {
     if (!creating) {
       const existing = await this.findRow(manager, id);
       if (existing.archivedAt) throw new ConflictException('Archived medications cannot be edited.');
+      if (expected) {
+        const [current] = await this.withRules(manager, [existing]);
+        checkUnchanged(current, { ...expected, windowTimingPreference: expected.windowTimingPreference ?? 'any', id, archivedAt: null });
+      }
     }
     const { allowedWindows, fixedTimes, separations, windowTimingPreference = 'any', ...details } = input;
     const fields = { ...details, windowTimingPreference };

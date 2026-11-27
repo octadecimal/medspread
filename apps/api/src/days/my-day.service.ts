@@ -4,7 +4,7 @@ import { DataSource, IsNull } from 'typeorm';
 import { readRecordedAdministrations } from '../administrations/administration.reads';
 import { onConnection } from '../database/connection-queue';
 import { PatientEntity } from '../patients/patient.entities';
-import { iso, localDateAt, occurrences } from '../scheduling/schedule-time';
+import { iso, localDateAt, occurrences, sameTimeZone } from '../scheduling/schedule-time';
 import { DayPlanEntity } from './day.entities';
 import { clinicSettings, readDay } from './days.service';
 
@@ -36,7 +36,7 @@ export class MyDayService {
       const { timezone } = await clinicSettings(manager);
       const date = localDateAt(Date.now(), timezone);
       const day = await manager.findOneBy(DayPlanEntity, { patientId, date });
-      const plan = day?.scheduleStatus === 'approved' && day.timezone === timezone
+      const plan = day?.scheduleStatus === 'approved' && sameTimeZone(day.timezone, timezone)
         ? await readDay(manager, day, patient) : null;
       const approved = plan !== null && !plan.needsRefresh;
       const records = await readRecordedAdministrations(manager, patientId, date);

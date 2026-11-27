@@ -9,11 +9,11 @@ import { onConnection } from '../database/connection-queue';
 import { checkVersion, idempotentWrite, versionConflict } from '../database/versioned-write';
 import { DayMedicationEntity, DayPlanEntity, DoseObligationEntity } from '../days/day.entities';
 import { baselineWindow, clinicSettings, findDay, readScheduleDay, reconcileObligations } from '../days/days.service';
-import { findPatient, patientMeetings, patientRegimen } from '../patients/patients.service';
+import { findPatient, patientMeetings, patientRegimen, requireActivePatient } from '../patients/patients.service';
 import { outstanding } from '../scheduling/schedule-context';
 import { iso, localDateAt } from '../scheduling/schedule-time';
 import { AdministrationDiscrepancyEntity, AdministrationEventEntity } from './administration.entities';
-import { readEffectiveGiven } from './administration.reads';
+import { readGivenDosesOnDate } from './administration.reads';
 import { discrepancy, givenDiscrepancies, ledgerAnchors } from './administration.rules';
 import { badFields } from '../validation';
 
@@ -111,6 +111,7 @@ export class AdministrationService {
     changed: (patientId: string) => void, correctsId?: string,
   ): Promise<AdministrationResult> {
     const { dose, assignment, owner } = await loadDose(manager, id);
+    requireActivePatient(await findPatient(manager, owner.patientId));
     checkVersion(owner.version, input.expectedVersion);
     const head = await manager.findOne(AdministrationEventEntity, { where: { obligationId: id }, order: { sequence: 'DESC' } });
     if (correctsId && correctsId !== head?.id) {
@@ -149,7 +150,7 @@ export class AdministrationService {
     if (time !== null && date !== null) {
       const ownerSchedule = await readScheduleDay(manager, owner);
       const receiving = date === owner.date ? ownerSchedule : await readReceiving(manager, owner, affectedDays, date);
-      const anchors = ledgerAnchors(receiving, await readEffectiveGiven(manager, owner.patientId, receiving.id), id);
+      const anchors = ledgerAnchors(receiving, await readGivenDosesOnDate(manager, owner.patientId, date), id);
       discrepancies = givenDiscrepancies({ day: ownerSchedule, dose }, time, receiving, anchors);
     }
 

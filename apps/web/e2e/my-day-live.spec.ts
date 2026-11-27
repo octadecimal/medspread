@@ -2,13 +2,14 @@ import { randomUUID } from 'node:crypto';
 import { createServer, request, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { DayPlan } from '@medspread/contracts';
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { test } from './patient-fixtures';
 
 const key = () => ({ idempotencyKey: randomUUID() });
 const write = (expectedVersion: number) => ({ ...key(), expectedVersion });
 const eventsPath = '/api/me/day/events';
 
-test('updates a separate patient browser after staff commits and after a dropped connection', async ({ browser, page: staff, baseURL }) => {
+test('updates a separate patient browser after staff commits and after a dropped connection', async ({ browser, page: staff, baseURL, trackPatient }) => {
   const unproxied = new URL(baseURL!);
   let activeStream: ServerResponse | undefined;
   let pauseEvents: Promise<void> | undefined;
@@ -51,7 +52,9 @@ test('updates a separate patient browser after staff commits and after a dropped
     expect(settings.status()).toBe(200);
     const date = new Date().toISOString().slice(0, 10);
     const first = await post('/patients', { ...key(), name: 'Live example patient', medicationWindow: null });
+    trackPatient(first.id);
     const second = await post('/patients', { ...key(), name: 'Separate example patient', medicationWindow: null });
+    trackPatient(second.id);
     const medication = await post('/medications', {
       name: 'Live example medication', strengthForm: '', doseInstructions: '', requiredCount: 1, dailyMaximum: 1,
       minIntervalMinutes: null, maxIntervalMinutes: null, fixedTimes: ['09:00'], allowedWindows: [], separations: [],
