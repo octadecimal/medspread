@@ -23,14 +23,19 @@ class HealthController {
   }
 }
 
+const DEBUG_TOOLS = Symbol('DEBUG_TOOLS');
+
 @Controller('runtime-config')
 class RuntimeConfigController {
-  constructor(@Inject(ALLOW_FUTURE_ADMINISTRATIONS) private readonly allowFutureAdministrations: boolean) {}
+  constructor(
+    @Inject(ALLOW_FUTURE_ADMINISTRATIONS) private readonly allowFutureAdministrations: boolean,
+    @Inject(DEBUG_TOOLS) private readonly debugTools: boolean,
+  ) {}
 
   @Get()
   @Header('Cache-Control', 'no-store')
   config(): RuntimeConfig {
-    return { allowFutureAdministrations: this.allowFutureAdministrations };
+    return { allowFutureAdministrations: this.allowFutureAdministrations, debugTools: this.debugTools };
   }
 }
 
@@ -45,11 +50,15 @@ export class AppModule {
     if (allowFutureAdministrations && process.env.NODE_ENV === 'production') {
       throw new Error('MEDSPREAD_ALLOW_FUTURE_ADMINISTRATIONS=1 cannot be used in production.');
     }
+    const debugTools = allowFutureAdministrations && process.env.NODE_ENV === 'development';
     return {
       module: AppModule,
       imports: [TypeOrmModule.forRoot(databaseOptions(database))],
-      controllers: allowFutureAdministrations ? [DebugController] : [],
-      providers: [{ provide: ALLOW_FUTURE_ADMINISTRATIONS, useValue: allowFutureAdministrations }],
+      controllers: debugTools ? [DebugController] : [],
+      providers: [
+        { provide: ALLOW_FUTURE_ADMINISTRATIONS, useValue: allowFutureAdministrations },
+        { provide: DEBUG_TOOLS, useValue: debugTools },
+      ],
     };
   }
 }

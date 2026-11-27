@@ -11,7 +11,8 @@ const testTime = '2026-11-27T07:00:00Z';
 const key = () => ({ idempotencyKey: randomUUID() });
 let app: Awaited<ReturnType<typeof createApp>> | undefined;
 
-async function open(development: boolean) {
+async function open(development: boolean, environment = 'development') {
+  vi.stubEnv('NODE_ENV', environment);
   vi.stubEnv('MEDSPREAD_ALLOW_FUTURE_ADMINISTRATIONS', development ? '1' : undefined);
   app = await createApp(':memory:');
   await app.init();
@@ -25,8 +26,8 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 
-it('keeps all debug endpoints unavailable without development mode', async () => {
-  const api = await open(false);
+it.each([[false, 'development'], [true, 'test']] as const)('keeps debug endpoints unavailable with flag %s in %s', async (flag, env) => {
+  const api = await open(flag, env);
   await api.post('/api/debug/seed-medications').expect(404);
   await api.post('/api/debug/seed-patient').expect(404);
   await api.delete('/api/debug/database').expect(404);
@@ -78,6 +79,10 @@ it('seeds the fictional patient and a schedulable draft for the clinic’s local
   expect(valium.rules.allowedWindows).toEqual([{ start: '06:00', end: '08:00' }, { start: '20:00', end: '22:00' }]);
   const { body: proposal }: { body: ScheduleProposal } = await api.post('/api/days/' + day.id + '/schedule-preview')
     .send({ ...key(), expectedVersion: day.version }).expect(201);
+  expect(proposal.result.assignments).toHaveLength(11);
+  const naltrexone = day.medications.find(({ rules }) => rules.name === 'Naltrexone')!;
+  expect(proposal.result.assignments.filter((dose) => dose.medicationId === naltrexone.medicationId)
+    .map((dose) => dose.localTime)).toEqual(['21:00']);
   const valiumTimes = proposal.result.assignments.filter(({ medicationId }) => medicationId === valium.medicationId)
     .map(({ localTime }) => localTime).sort();
   expect(valiumTimes).toHaveLength(2);
@@ -88,6 +93,18 @@ it('seeds the fictional patient and a schedulable draft for the clinic’s local
   await api.post('/api/debug/seed-patient').expect(204);
   await api.get(patientPath).expect(200).expect(({ body }) => expect(body.name).toBe('Edited John'));
   await api.get(dayPath).expect(200).expect(({ body }) => expect(body.version).toBe(day.version));
+});
+
+it('explains when a timezone change puts today before the seeded regimen', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(testTime));
+  const api = await open(true);
+  await api.put('/api/clinic-settings').send({ ...settings, timezone: 'UTC' }).expect(200);
+  await api.post('/api/debug/seed-patient').expect(204);
+  await api.put('/api/clinic-settings').send(settings).expect(200);
+  await api.post('/api/debug/seed-patient').expect(409).expect(({ body }) => {
+    expect(body.message).toContain('2026-11-27');
+  });
 });
 
 it('resets all application data and keeps the database usable', async () => {

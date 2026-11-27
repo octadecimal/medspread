@@ -50,6 +50,12 @@ export class DebugController {
       const date = localDateAt(Date.now(), clinic.timezone);
       const receipt = await manager.findOneBy(MutationReceiptEntity, { key: seedPatientKey });
       let patient = receipt ? await manager.findOneByOrFail(PatientEntity, { id: JSON.parse(receipt.response) as string }) : null;
+      if (receipt) {
+        const [startDate] = JSON.parse(receipt.request) as string[];
+        if (startDate && date < startDate) {
+          throw new ConflictException(`The seeded regimen starts on ${startDate}, after today in the configured timezone.`);
+        }
+      }
       if (!patient) {
         const entries = await this.ensureMedications(manager);
         patient = { id: randomUUID(), name: 'John Doe', archivedAt: null, version: 1,
@@ -66,7 +72,7 @@ export class DebugController {
           }
           await addRegimenRevision(manager, patient, date, medicationId, { medicationId, rules, regimenStartAt: null });
         }
-        await manager.insert(MutationReceiptEntity, { key: seedPatientKey, request: '[]', response: JSON.stringify(patient.id) });
+        await manager.insert(MutationReceiptEntity, { key: seedPatientKey, request: JSON.stringify([date]), response: JSON.stringify(patient.id) });
       }
       await ensurePatientDay(manager, patient, date, clinic);
     }));

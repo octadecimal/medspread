@@ -35,7 +35,7 @@ export function App() {
           <Route path="/patients/:patientId?/:tab?" element={<Patients />} />
           <Route path="/medications" element={<Medications />} />
           <Route path="/meetings" element={<Meetings />} />
-          <Route path="/settings" element={<ClinicSettings showDebug={import.meta.env.DEV && developmentMode} />} />
+          <Route path="/settings" element={<ClinicSettings showDebug={import.meta.env.DEV && config.data.get()?.debugTools === true} />} />
           <Route path="*" element={<RouteError message="Page not found." />} />
         </Routes>
       </main>

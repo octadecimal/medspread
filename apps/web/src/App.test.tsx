@@ -17,7 +17,7 @@ it('runs the Settings debug actions and requires confirmation before resetting t
   let settings = { timezone: 'UTC', medicationWindow: { start: '07:00', end: '19:00' } } as object | null;
   const fetch = vi.fn<typeof globalThis.fetch>(async (path, options) => {
     switch (String(path)) {
-      case '/api/runtime-config': return Response.json({ allowFutureAdministrations: true });
+      case '/api/runtime-config': return Response.json({ allowFutureAdministrations: true, debugTools: true });
       case '/api/clinic-settings': return Response.json(settings);
       case '/api/debug/database': if (options?.method === 'DELETE') settings = null; break;
     }
@@ -32,7 +32,7 @@ it('runs the Settings debug actions and requires confirmation before resetting t
   await debug.findByText('Medications seeded.');
   expect(fetch).toHaveBeenCalledWith('/api/debug/seed-medications', { method: 'POST' });
   await user.click(debug.getByRole('button', { name: 'Seed patient' }));
-  await debug.findByText('Test patient and today’s draft are ready.');
+  await debug.findByText('Test patient and today’s day plan are ready.');
   expect(fetch).toHaveBeenCalledWith('/api/debug/seed-patient', { method: 'POST' });
   const drop = debug.getByRole('button', { name: 'Drop database' });
   await user.click(drop);
@@ -47,7 +47,7 @@ it('runs the Settings debug actions and requires confirmation before resetting t
 it.each([[false, true], [true, false]])('hides Settings debug actions with DEV=%s and server mode=%s', async (dev, serverMode) => {
   vi.stubEnv('DEV', dev);
   vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (path) => String(path) === '/api/runtime-config'
-    ? Response.json({ allowFutureAdministrations: serverMode }) : Response.json(null)));
+    ? Response.json({ allowFutureAdministrations: true, debugTools: serverMode }) : Response.json(null)));
   await act(async () => { render(<MemoryRouter initialEntries={['/settings']}><App /></MemoryRouter>); });
   expect(screen.queryByRole('region', { name: 'Debug' })).toBeNull();
 });

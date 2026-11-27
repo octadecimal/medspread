@@ -1,5 +1,6 @@
 export interface RuntimeConfig {
   allowFutureAdministrations: boolean;
+  debugTools: boolean;
 }
 
 export interface LocalWindow {
