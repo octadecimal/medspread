@@ -51,7 +51,7 @@ function nextItems(day: PatientDay | undefined, now: number) {
   const next: Partial<Record<MyDayItem['kind'], MyDayItem>> = {};
   if (day?.scheduleStatus === 'approved') {
     for (const item of day.items) {
-      if (!item.scheduledAt || Date.parse(item.scheduledAt) < now) continue;
+      if (!item.scheduledAt || (item.kind === 'meeting' && Date.parse(item.scheduledAt) < now)) continue;
       if (item.kind === 'medication' && item.status !== 'pending' && item.status !== 'delayed') continue;
       next[item.kind] ??= item;
       if (next.medication && next.meeting) break;

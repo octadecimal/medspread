@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net';
 import type { DayPlan, MedicationInput } from '@medspread/contracts';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
+import * as administrationReads from '../src/administrations/administration.reads';
 import { idempotentWrite } from '../src/database/versioned-write';
 import { myDayChanges } from '../src/days/my-day-changes';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -165,6 +166,19 @@ it('returns only the signed-in patient’s clinic day, publishing fresh approved
       { ...firstSlot, id: second!.id, scheduledAt: date + 'T18:00:00.000Z', status: 'pending', occurredAt: null },
     ],
   });
+
+  const medicationSnapshot = JSON.stringify(first!.medication);
+  const recorded = vi.spyOn(administrationReads, 'readRecordedAdministrations').mockResolvedValue([
+    { id: 'scheduled', medication: medicationSnapshot, status: 'given', scheduledAt: date + 'T16:15:00.000Z', occurredAt: date + 'T18:15:00.000Z' },
+    { id: 'actual-only', medication: medicationSnapshot, status: 'given', scheduledAt: null, occurredAt: date + 'T16:30:00.000Z' },
+    { id: 'untimed', medication: medicationSnapshot, status: 'refused', scheduledAt: null, occurredAt: null },
+  ]);
+  const { body: ordered } = await session.get(dayUrl).expect(200);
+  expect(ordered.items.map((item: { id: string; kind: string }) => item.kind === 'meeting' ? 'meeting' : item.id))
+    .toEqual([first!.id, 'scheduled', 'actual-only', 'meeting', second!.id, 'untimed']);
+  expect(ordered.items[1]).toMatchObject({ status: 'given', scheduledAt: date + 'T16:15:00.000Z', occurredAt: date + 'T18:15:00.000Z' });
+  expect(ordered.items[2]).toMatchObject({ status: 'given', scheduledAt: null, occurredAt: date + 'T16:30:00.000Z' });
+  recorded.mockRestore();
 
   const { medicationId, rules } = first!.medication;
   const regimenPath = patientPath + '/regimen/' + date;

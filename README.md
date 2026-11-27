@@ -59,7 +59,7 @@ Set `MEDSPREAD_ANDROID_ORIGIN` to the shared API's HTTPS origin, such as `https:
 
 Open the local development app, leave **Admin** selected, and choose **Sign in** to use the staff back office. To test the patient view, create a fictional patient (or use **Settings → Debug → Seed patient**), then sign out and select that patient. Each account uses the development password `test` automatically. Anyone with access to the development picker can sign in as any listed account, so use fictional data.
 
-Patient usernames come from their names. Two patients named Jane Smith receive `jane.smith` and `jane.smith2`. The username stays with the record when staff change the patient's name. **My Day** shows the patient's schedule for today in the clinic timezone. Staff generate the schedule and record dose outcomes in the back office.
+Patient usernames come from their names. Two patients named Jane Smith receive `jane.smith` and `jane.smith2`. The username stays with the record when staff change the patient's name. **My Day** shows the patient's schedule for today in the clinic timezone. Items appear in scheduled order. For an unscheduled medication, the list uses the time it was given. Items with neither time appear last. Staff generate the schedule and record dose outcomes in the back office.
 
 ## Daily workflow
 

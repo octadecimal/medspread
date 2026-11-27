@@ -67,6 +67,33 @@ it.each([
   expect(unscheduled.getByText('Given')).toBeTruthy();
 });
 
+it.each(['pending', 'delayed'] as const)('keeps an overdue %s dose next until resolved', async (status) => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-11-24T15:00:00Z'));
+  const dose = (id: string, name: string, scheduledAt: string, doseStatus: 'pending' | 'delayed' | 'given'): MyDayItem => ({
+    kind: 'medication', id, name, scheduledAt, status: doseStatus,
+    strengthForm: '', doseInstructions: '', occurredAt: null,
+  });
+  const overdue = dose('overdue', 'Overdue dose', '2026-11-24T14:00:00Z', status);
+  const later = dose('later', 'Later dose', '2026-11-24T15:30:00Z', 'pending');
+  const day: PatientDay = { date: '2026-11-24', timezone: 'UTC', scheduleStatus: 'approved', items: [
+    overdue,
+    { kind: 'meeting', id: 'past', name: 'Past meeting', scheduledAt: '2026-11-24T14:30:00Z', durationMinutes: 10 },
+    { kind: 'meeting', id: 'upcoming', name: 'Upcoming meeting', scheduledAt: '2026-11-24T15:15:00Z', durationMinutes: 10 },
+    later,
+  ] };
+  const request = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json(day))
+    .mockResolvedValueOnce(Response.json({ ...day, items: [{ ...overdue, status: 'given' }, ...day.items.slice(1)] }));
+  vi.stubGlobal('fetch', request);
+  await act(async () => { render(<MyDay />); });
+  const nextMedication = within(screen.getByRole('region', { name: 'Next Medication' }));
+  expect(nextMedication.getByRole('heading', { name: 'Overdue dose' })).toBeTruthy();
+  expect(within(screen.getByRole('region', { name: 'Next Meeting' })).getByRole('heading', { name: 'Upcoming meeting' })).toBeTruthy();
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Refresh' })); });
+  expect(nextMedication.getByRole('heading', { name: 'Later dose' })).toBeTruthy();
+});
+
 it('updates elapsed slots and replaces the open clinic day at midnight', async () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-11-25T07:58:45Z'));

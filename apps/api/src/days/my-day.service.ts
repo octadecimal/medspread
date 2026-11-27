@@ -18,7 +18,7 @@ function medicationItem(
 }
 
 function itemTime(item: MyDayItem) {
-  const time = (item.kind === 'medication' ? item.occurredAt : null) ?? item.scheduledAt;
+  const time = item.scheduledAt ?? (item.kind === 'medication' ? item.occurredAt : null);
   return time ? Date.parse(time) : Infinity;
 }
 
