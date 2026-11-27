@@ -66,6 +66,18 @@ it('rerenders the Hookstate-backed meeting list after adding, editing and archiv
   expect(screen.queryByRole('button', { name: 'Edit Revised example meeting' })).toBeNull();
 });
 
+it('shows meeting start and end times across noon and midnight', async () => {
+  const meetings = [
+    { id: 'noon', name: 'Noon', startTime: '11:45', durationMinutes: 30, archivedAt: null },
+    { id: 'midnight', name: 'Midnight', startTime: '23:30', durationMinutes: 90, archivedAt: null },
+  ];
+  stubCatalogFetch(vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json(meetings)));
+  render(<MemoryRouter initialEntries={['/meetings']}><App /></MemoryRouter>);
+  await screen.findByText('Noon');
+  expect(screen.getByText('11:45 AM \u2013 12:15 PM')).toBeTruthy();
+  expect(screen.getByText('11:30 PM \u2013 1:00 AM')).toBeTruthy();
+});
+
 it('orders meetings by start time on load and after editing', async () => {
   const user = userEvent.setup();
   const meeting = (id: string, name: string, startTime: string, archivedAt: string | null = null) =>
