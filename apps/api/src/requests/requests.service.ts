@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { CareRequest, IdempotentWrite, RequestRecipient, RequestStatus, StaffMember } from '@medspread/contracts';
-import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Inject, Injectable, NotFoundException, type MessageEvent } from '@nestjs/common';
+import { Subject, filter, map } from 'rxjs';
 import { DataSource, type EntityManager } from 'typeorm';
 import { onConnection } from '../database/connection-queue';
 import { idempotentWrite } from '../database/versioned-write';
@@ -32,6 +33,9 @@ async function readRequests(manager: EntityManager, owner: Owner, ownerId: strin
 
 @Injectable()
 export class RequestsService {
+  // shortcut: live signals share the API process with the SQLite writer; use shared delivery for multiple API processes.
+  private readonly changes = new Subject<{ patient_id: string; recipient_id: string }>();
+
   constructor(@Inject(DataSource) private readonly database: DataSource) {}
 
   directory(): Promise<StaffMember[]> {
@@ -61,8 +65,16 @@ export class RequestsService {
     });
   }
 
-  send(patientId: string, input: { recipientId: string; message: string } & IdempotentWrite): Promise<CareRequest> {
-    return idempotentWrite(this.database, 'care-request:send:' + patientId, input, async (manager) => {
+  events(owner: Owner, id: string) {
+    return this.changes.pipe(
+      filter((change) => change[owner] === id),
+      map((): MessageEvent => ({ type: 'changed', data: '' })),
+    );
+  }
+
+  async send(patientId: string, input: { recipientId: string; message: string } & IdempotentWrite): Promise<CareRequest> {
+    let inserted = false;
+    const result = await idempotentWrite<CareRequest>(this.database, 'care-request:send:' + patientId, input, async (manager) => {
       const patient = await findPatient(manager, patientId);
       requireActivePatient(patient);
       const { recipientId, message } = input;
@@ -72,19 +84,25 @@ export class RequestsService {
       const createdAt = new Date().toISOString();
       const status = 'sent';
       await manager.insert(CareRequestEntity, { id, patientId, recipientId, message, createdAt, status });
+      inserted = true;
       return { id, recipient: recipient(staff), patientName: patient.name, message, createdAt, status };
     }, async (manager) => requireActivePatient(await findPatient(manager, patientId)));
+    if (inserted) this.changes.next({ patient_id: patientId, recipient_id: input.recipientId });
+    return result;
   }
 
-  updateStatus(staffId: string, id: string, status: Exclude<RequestStatus, 'sent'>): Promise<CareRequest> {
-    return onConnection(this.database, () => this.database.transaction(async (manager) => {
+  async updateStatus(staffId: string, id: string, status: Exclude<RequestStatus, 'sent'>): Promise<CareRequest> {
+    const { item, patientId } = await onConnection(this.database, () => this.database.transaction(async (manager) => {
       const [item] = await readRequests(manager, 'recipient_id', staffId, id);
       if (!item) throw new NotFoundException('Request not found.');
-      if (item.status === status) return item;
+      if (item.status === status) return { item };
       const previous = status === 'in-progress' ? 'sent' : 'in-progress';
       if (item.status !== previous) throw new ConflictException('This request has changed. Refresh to see its current status.');
+      const { patientId } = await manager.findOneByOrFail(CareRequestEntity, { id, recipientId: staffId });
       await manager.update(CareRequestEntity, { id, recipientId: staffId }, { status });
-      return { ...item, status };
+      return { item: { ...item, status }, patientId };
     }));
+    if (patientId !== undefined) this.changes.next({ patient_id: patientId, recipient_id: staffId });
+    return item;
   }
 }

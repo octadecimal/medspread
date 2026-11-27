@@ -1,6 +1,75 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 
+test('open patient history, staff dashboard and staff list update across sessions', async ({ page, browser, baseURL }) => {
+  const patient = await browser.newPage({ baseURL });
+  const staff = await browser.newContext({ baseURL });
+  try {
+    const login = async (view: typeof page, username: string) => {
+      const result = await view.request.post('/api/auth/login', { data: { username, password: 'test' } });
+      expect(result.status()).toBe(200);
+    };
+    await login(page, 'test.doctor');
+    const create = async (path: string, data: Record<string, unknown>) => {
+      const result = await page.request.post(path, { data: { ...data, idempotencyKey: randomUUID() } });
+      expect(result.status()).toBe(201);
+      return result.json();
+    };
+    const person = await create('/api/patients', { name: 'Live Requests Patient', medicationWindow: null });
+    const recipient = await create('/api/staff', { name: 'Live Requests Nurse', jobTitle: 'Nurse' });
+    const dashboard = await staff.newPage();
+    const inbox = await staff.newPage();
+    await login(patient, person.username);
+    await login(dashboard, recipient.username);
+    await Promise.all([patient.goto('/requests'), dashboard.goto('/'), inbox.goto('/staff/requests')]);
+    await expect(patient.getByText('No requests yet.')).toBeVisible();
+    await expect(dashboard.getByText('0 requests waiting for review.')).toBeVisible();
+    await expect(inbox.getByText('No requests addressed to you yet.')).toBeVisible();
+    const compose = async (message: string) => {
+      await patient.getByRole('button', { name: 'Make a request' }).click();
+      await patient.getByRole('button', { name: 'Live Requests Nurse Nurse' }).click();
+      await patient.getByRole('textbox', { name: 'Message' }).fill(message);
+    };
+    const message = 'A request for the live inbox';
+    await compose(message);
+    await patient.getByRole('button', { name: 'Send request' }).click();
+    await expect(dashboard.getByText('1 request waiting for review.')).toBeVisible();
+    await expect(dashboard.getByText(message)).toBeVisible();
+    await expect(inbox.getByText(message)).toBeVisible();
+
+    await compose('An unsent follow-up');
+    const history = patient.getByRole('list', { name: 'Request history' });
+    await inbox.getByRole('button', { name: 'Mark in progress' }).click();
+    await expect(history.getByText('In progress', { exact: true })).toBeVisible();
+    await expect(dashboard.getByText('0 requests waiting for review.')).toBeVisible();
+    await expect(dashboard.getByText(message)).toBeVisible();
+
+    const streamUrl = '**/api/me/requests/events';
+    let releaseReconnect!: () => void;
+    const reconnectGate = new Promise<void>((resolve) => { releaseReconnect = resolve; });
+    await patient.route(streamUrl, async (route) => {
+      await reconnectGate;
+      await route.continue();
+    });
+    try {
+      const reconnect = patient.waitForRequest(streamUrl);
+      // Signing in as the same patient replaces the session and closes the old stream.
+      await login(patient, person.username);
+      await reconnect;
+      await inbox.getByRole('button', { name: 'Mark completed' }).click();
+      await expect(dashboard.getByText('No open requests.')).toBeVisible();
+      await expect(history.getByText('In progress', { exact: true })).toBeVisible();
+    } finally {
+      releaseReconnect();
+    }
+    await expect(history.getByText('Completed', { exact: true })).toBeVisible();
+    await expect(patient.getByRole('textbox', { name: 'Message' })).toHaveValue('An unsent follow-up');
+  } finally {
+    await patient.close();
+    await staff.close();
+  }
+});
+
 test('patient sends a request on mobile and the named staff member completes it', async ({ page }) => {
   const signIn = async (username: string) => {
     await page.getByRole('combobox', { name: 'Account' }).selectOption(username);

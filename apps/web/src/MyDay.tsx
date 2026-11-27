@@ -7,6 +7,7 @@ import { plannedTime } from './days/clinic-time';
 import { dayReadDeadlineMs, useDayRefresh } from './days/day-refresh';
 import { clinicDate } from './days/day-store';
 import { statusLabels } from './days/dose-checklist';
+import { useEventRefresh } from './event-refresh';
 
 function itemContent(item: MyDayItem, day: PatientDay) {
   const time = (instant: string) => plannedTime(instant, day.date, day.timezone);
@@ -96,28 +97,8 @@ export function MyDay() {
   }), []);
   const day = failure ? undefined : dayForRequest(snapshot, request);
 
-  useEffect(() => {
-    if (typeof EventSource === 'undefined') return;
-    let stream: EventSource;
-    let retry: number | undefined;
-    const refresh = () => setRequest(new Date());
-    const connect = () => {
-      stream = new EventSource('/api/me/day/events');
-      stream.addEventListener('open', refresh);
-      stream.addEventListener('changed', refresh);
-      stream.addEventListener('error', () => {
-        if (stream.readyState !== EventSource.CLOSED) return;
-        // EventSource hides HTTP errors. The JSON read also checks whether the session ended.
-        refresh();
-        retry = window.setTimeout(connect, 5000);
-      });
-    };
-    connect();
-    return () => {
-      window.clearTimeout(retry);
-      stream.close();
-    };
-  }, [setRequest]);
+  const refresh = useCallback(() => setRequest(new Date()), [setRequest]);
+  useEventRefresh('/me/day/events', refresh);
 
   useEffect(() => {
     const controller = new AbortController();

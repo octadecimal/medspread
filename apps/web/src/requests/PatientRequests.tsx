@@ -3,9 +3,10 @@ import { useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { apiRequest, jsonRequest } from '../api';
 import { errorMessage, LoadError, useResource } from '../catalog/resource';
 import { RequestList } from './RequestList';
+import { useRequests } from './request-resource';
 
 export function PatientRequests() {
-  const history = useResource<CareRequest[]>('/me/requests', []);
+  const history = useRequests('/me/requests');
   const [composing, setComposing] = useState(false);
   const [confirmation, setConfirmation] = useState('');
   const makeRequest = useRef<HTMLButtonElement>(null);

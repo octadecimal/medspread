@@ -1,6 +1,8 @@
-import { Body, Controller, Get, Inject, Param, Post, Put } from '@nestjs/common';
+import { Body, Controller, Get, Inject, Param, Post, Put, Req, Sse } from '@nestjs/common';
 import { z } from 'zod';
 import { PatientId, PatientOnly, StaffId, StaffOnly } from '../auth/auth.guard';
+import type { AuthRequest } from '../auth/auth.service';
+import { sessionEvents } from '../auth/session-events';
 import { idSchema, parseBody } from '../validation';
 import { RequestsService } from './requests.service';
 
@@ -36,6 +38,12 @@ export class StaffController {
     return this.requests.list('recipient_id', staffId);
   }
 
+  @Sse('requests/events')
+  @StaffOnly()
+  events(@StaffId() staffId: string, @Req() request: AuthRequest) {
+    return sessionEvents(request, this.requests.events('recipient_id', staffId));
+  }
+
   @Put('requests/:id')
   @StaffOnly()
   update(@StaffId() staffId: string, @Param('id') id: string, @Body() body: unknown) {
@@ -57,6 +65,12 @@ export class PatientRequestsController {
   @PatientOnly()
   history(@PatientId() patientId: string) {
     return this.requests.list('patient_id', patientId);
+  }
+
+  @Sse('requests/events')
+  @PatientOnly()
+  events(@PatientId() patientId: string, @Req() request: AuthRequest) {
+    return sessionEvents(request, this.requests.events('patient_id', patientId));
   }
 
   @Post('requests')

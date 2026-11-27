@@ -2,11 +2,12 @@ import { useHookstate } from '@hookstate/core';
 import type { CareRequest } from '@medspread/contracts';
 import { Link } from 'react-router';
 import { apiRequest, jsonRequest } from '../api';
-import { errorMessage, useResource } from '../catalog/resource';
+import { errorMessage } from '../catalog/resource';
 import { RequestList } from './RequestList';
+import { useRequests } from './request-resource';
 
 export function StaffRequests({ dashboard = false }: { dashboard?: boolean }) {
-  const inbox = useResource<CareRequest[]>('/staff/requests', []);
+  const inbox = useRequests('/staff/requests');
   const update = useHookstate({ busy: '', failure: '', confirmation: '' });
   const requests = inbox.data.get({ noproxy: true });
   const waiting = dashboard ? requests.filter(({ status }) => status === 'sent').length : 0;
@@ -17,8 +18,8 @@ export function StaffRequests({ dashboard = false }: { dashboard?: boolean }) {
     const status = request.status === 'sent' ? 'in-progress' : 'completed';
     update.set({ busy: request.id, failure: '', confirmation: '' });
     try {
-      const item = await apiRequest<CareRequest>('/staff/requests/' + encodeURIComponent(request.id), jsonRequest('PUT', { status }));
-      inbox.data.set((previous) => previous.map((row) => row.id === item.id ? item : row));
+      await apiRequest<CareRequest>('/staff/requests/' + encodeURIComponent(request.id), jsonRequest('PUT', { status }));
+      inbox.retry();
       update.confirmation.set(status === 'completed' ? 'Request marked completed.' : 'Request marked in progress.');
     } catch (error) {
       update.failure.set(errorMessage(error));

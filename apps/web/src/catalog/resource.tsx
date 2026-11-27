@@ -1,11 +1,12 @@
 import { hookstate, useHookstate } from '@hookstate/core';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ApiError, apiRequest } from '../api';
 
 export function useResource<T>(path: string, initial: T, enabled = true, revision = 0) {
   const [store] = useState(() => hookstate({ data: initial, loading: true, failure: '', status: 0, attempt: 0, requestPath: '' }));
   const resource = useHookstate(store);
   const attempt = resource.nested('attempt').get();
+  const retry = useCallback(() => store.nested('attempt').set((value) => value + 1), [store]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -32,7 +33,7 @@ export function useResource<T>(path: string, initial: T, enabled = true, revisio
     failure: resource.nested('failure'),
     status: resource.nested('status'),
     requestPath: resource.nested('requestPath'),
-    retry: () => store.nested('attempt').set((value) => value + 1),
+    retry,
   };
 }
 
