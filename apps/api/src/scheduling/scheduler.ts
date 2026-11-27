@@ -78,13 +78,16 @@ function solve(
   // shortcut: cap recursive depth, replace recursion if deployments need hundreds of doses on one day.
   if (selected.length > 500 || shouldStop()) return limitedSchedule(input, selected);
   const selectedIds = new Set(selected.map(({ dose }) => dose.id));
-  const allDoses = day.obligations.map((dose) => ({ day, dose })).sort(compareDose);
+  const medicationIds = input.medicationIds && new Set(input.medicationIds);
+  const allDoses = day.obligations.filter((dose) => !medicationIds || medicationIds.has(dose.medication.medicationId))
+    .map((dose) => ({ day, dose })).sort(compareDose);
   const [start, end] = dayBounds(day);
   const actual = new Map(actualAdministrations.filter(({ occurredAt }) => {
     const time = Date.parse(occurredAt);
     return time >= start && time < end;
   }).map((event) => [event.obligationId, event]));
-  const meds = new Map(day.medications.toSorted((a, b) => compareId(a.medicationId, b.medicationId))
+  const meds = new Map(day.medications.filter((med) => !medicationIds || medicationIds.has(med.medicationId))
+    .toSorted((a, b) => compareId(a.medicationId, b.medicationId))
     .map((med) => [med.medicationId, med]));
   const context = new Map<string, ScheduleIssue>();
   const conflicts = new Map<string, ScheduleIssue>();

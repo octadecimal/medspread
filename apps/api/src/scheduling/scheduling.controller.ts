@@ -5,7 +5,10 @@ import { exactInstant, idSchema, parseBody } from '../validation';
 import { SchedulingService } from './scheduling.service';
 
 const applyInput = versionedInput.extend({ proposalId: idSchema });
-const previewInput = versionedInput.extend({ scheduleFrom: exactInstant.optional(), remainingOnly: z.boolean().optional() });
+const previewInput = versionedInput.extend({
+  scheduleFrom: exactInstant.optional(), remainingOnly: z.boolean().optional(), administrationEventId: idSchema.optional(),
+}).refine((request) => !request.administrationEventId || request.scheduleFrom === undefined,
+  { message: 'A dose-triggered update uses the existing day start.' });
 const pinInput = versionedInput.extend({
   pinnedAt: z.iso.datetime({ offset: true }).transform((time) => new Date(time).toISOString()).nullable(),
 });

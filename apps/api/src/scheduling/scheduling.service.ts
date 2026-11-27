@@ -16,14 +16,41 @@ import { compareId, outstanding, selectedDoses } from './schedule-context';
 import { ScheduleProposalEntity } from './schedule-proposal.entity';
 import { buildCalendar, iso, localDateAt, within } from './schedule-time';
 
-function contextFingerprint({ day: { scheduleFrom: savedFrom, ...day }, actualAdministrations }: ScheduleInput, scheduleFrom: string | null) {
+function contextFingerprint(
+  { day: { scheduleFrom: savedFrom, ...day }, actualAdministrations }: ScheduleInput,
+  scheduleFrom: string | null, administrationEventId: string | null,
+) {
   const source = savedFrom || scheduleFrom ? [day, actualAdministrations, savedFrom, scheduleFrom] : [day, actualAdministrations];
   // Earlier full-window proposals with same-day actuals could assign slots before those actuals.
   if (!scheduleFrom && actualAdministrations.some(({ occurredAt }) => localDateAt(Date.parse(occurredAt), day.timezone) === day.date)) {
     source.push('after-latest-actual');
   }
+  if (administrationEventId) source.push(administrationEventId);
   // Preserve fingerprints of full-day proposals created before the adjustment migration.
   return createHash('sha256').update(JSON.stringify(source)).digest('hex');
+}
+
+function medicationComponent(input: ScheduleInput, startingId: string) {
+  const medicationIds = new Set(input.day.medications.map(({ medicationId }) => medicationId));
+  for (const dose of input.day.obligations) if (dose.status === 'given') medicationIds.add(dose.medication.medicationId);
+  const connected = new Map([...medicationIds].map((id) => [id, new Set<string>()]));
+  // Given doses retain the separation rules that applied when they were recorded.
+  const actuals = input.day.obligations.filter((dose) => dose.status === 'given').map((dose) => dose.medication);
+  for (const medication of [...input.day.medications, ...actuals]) {
+    for (const separation of medication.rules.separations) {
+      if (!medicationIds.has(separation.medicationId)) continue;
+      connected.get(medication.medicationId)!.add(separation.medicationId);
+      connected.get(separation.medicationId)!.add(medication.medicationId);
+    }
+  }
+  const component = new Set([startingId]);
+  for (const id of component) for (const other of connected.get(id) ?? []) component.add(other);
+  return [...component].sort(compareId);
+}
+
+interface AutomaticReplan {
+  medicationIds: string[];
+  scheduleStatusBeforeRecord: DayPlanEntity['scheduleStatus'];
 }
 
 function proposalData({ id, dayId, createdAt, solverMs, result }: ScheduleProposalEntity): ScheduleProposal {
@@ -54,31 +81,73 @@ export class SchedulingService {
     return { day, patient, input };
   }
 
+  private async automaticReplan(
+    manager: EntityManager, input: ScheduleInput, dayId: string, expectedVersion: number, eventId: string,
+  ): Promise<AutomaticReplan> {
+    const rows = await manager.query(`
+      SELECT med.medication_id AS medicationId,
+        json_extract(receipt.response, '$.scheduleStatusBeforeRecord') AS scheduleStatusBeforeRecord
+      FROM administration_event event
+      JOIN dose_obligation dose ON dose.id = event.obligation_id
+      JOIN day_medication med ON med.id = dose.day_medication_id
+      JOIN day_plan owner ON owner.id = med.day_id
+      JOIN mutation_receipt receipt ON json_extract(receipt.response, '$.event.id') = event.id
+      WHERE event.id = ? AND owner.id = ? AND owner.version = ? AND event.status = 'given' AND dose.status = 'given'
+        AND event.receiving_date = owner.date
+        AND json_extract(receipt.response, '$.ownerDayVersion') = ?
+        AND json_extract(receipt.request, '$[0]') LIKE 'administration:%'
+        AND NOT EXISTS (SELECT 1 FROM administration_event successor WHERE successor.supersedes_event_id = event.id)
+    `, [eventId, dayId, expectedVersion, expectedVersion]) as {
+      medicationId: string; scheduleStatusBeforeRecord: DayPlanEntity['scheduleStatus'];
+    }[];
+    const eligible = rows[0];
+    if (!eligible) {
+      versionConflict(expectedVersion, 'This administration is no longer eligible for automatic replanning.', 'schedule-context-changed');
+    }
+    return {
+      medicationIds: medicationComponent(input, eligible.medicationId),
+      scheduleStatusBeforeRecord: eligible.scheduleStatusBeforeRecord,
+    };
+  }
+
   async preview(dayId: string, request: SchedulePreviewInput): Promise<ScheduleProposal> {
     const route = 'schedule:preview:' + dayId;
     const initial = await onConnection(this.database, () => this.database.transaction(async (manager) => {
       const receipt = await readReceipt<ScheduleProposal>(manager, route, request);
       if (receipt) return { receipt };
-      return { context: await this.snapshot(manager, dayId, request.expectedVersion) };
+      const context = await this.snapshot(manager, dayId, request.expectedVersion);
+      const automatic = request.administrationEventId
+        ? await this.automaticReplan(manager, context.input, dayId, request.expectedVersion, request.administrationEventId)
+        : null;
+      return { context: { ...context, automatic } };
     }));
     if (initial.receipt) return initial.receipt;
-    const { day, input } = initial.context!;
+    const { day, input, automatic } = initial.context!;
     const scheduleFrom = request.scheduleFrom ?? day.scheduleFrom;
     if (scheduleFrom && localDateAt(Date.parse(scheduleFrom), day.timezone) !== day.date) {
       badFields([{ field: 'scheduleFrom', message: 'Choose a time on this clinic day.' }]);
     }
-    const fingerprint = contextFingerprint(input, scheduleFrom);
+    const administrationEventId = request.administrationEventId ?? null;
+    const fingerprint = contextFingerprint(input, scheduleFrom, administrationEventId);
     const solving = this.workerTail.then(() => runScheduler({
       ...input, day: { ...input.day, scheduleFrom }, remainingOnly: request.remainingOnly,
+      ...(automatic && { medicationIds: automatic.medicationIds, remainingOnly: true }),
     }));
     this.workerTail = solving.catch(() => undefined);
     const computed = await solving;
     return idempotentWrite(this.database, route, request, async (manager) => {
       const current = await this.snapshot(manager, dayId, request.expectedVersion);
-      if (contextFingerprint(current.input, scheduleFrom) !== fingerprint) {
+      const currentAutomatic = administrationEventId
+        ? await this.automaticReplan(manager, current.input, dayId, request.expectedVersion, administrationEventId)
+        : null;
+      if (contextFingerprint(current.input, scheduleFrom, administrationEventId) !== fingerprint
+        || JSON.stringify(currentAutomatic) !== JSON.stringify(automatic)) {
         versionConflict(current.day.version, 'Scheduling context changed during the preview. Generate a new proposal.', 'schedule-context-changed');
       }
-      const proposal = { id: randomUUID(), dayId, createdAt: iso(Date.now()), contextFingerprint: fingerprint, scheduleFrom, ...computed };
+      const proposal = {
+        id: randomUUID(), dayId, createdAt: iso(Date.now()), contextFingerprint: fingerprint, scheduleFrom,
+        administrationEventId, ...computed,
+      };
       await manager.insert(ScheduleProposalEntity, proposal);
       return proposalData(proposal);
     });
@@ -90,13 +159,18 @@ export class SchedulingService {
       const proposal = await manager.findOneBy(ScheduleProposalEntity, { id: request.proposalId, dayId });
       if (!proposal) throw new NotFoundException('Schedule proposal not found on this day.');
       const { result } = proposal;
-      if (proposal.contextFingerprint !== contextFingerprint(input, proposal.scheduleFrom) || result.inputVersion !== day.version) {
+      const automatic = proposal.administrationEventId
+        ? await this.automaticReplan(manager, input, dayId, request.expectedVersion, proposal.administrationEventId)
+        : null;
+      if (proposal.contextFingerprint !== contextFingerprint(input, proposal.scheduleFrom, proposal.administrationEventId)
+        || result.inputVersion !== day.version) {
         versionConflict(day.version, 'Scheduling context changed. Generate a new proposal.', 'schedule-context-changed');
       }
       if (result.status !== 'optimal' && result.status !== 'feasible') {
         versionConflict(day.version, 'Only a complete feasible schedule can be approved.', 'schedule-incomplete');
       }
-      const expected = new Set(selectedDoses(input).map(({ dose }) => dose.id));
+      const scopedInput = automatic ? { ...input, medicationIds: automatic.medicationIds } : input;
+      const expected = new Set(selectedDoses(scopedInput).map(({ dose }) => dose.id));
       for (const { obligationId, ownerDayId } of result.assignments) {
         if (ownerDayId !== day.id || !expected.delete(obligationId)) {
           versionConflict(day.version, 'A dose is no longer eligible for this proposal. Generate a new proposal.', 'schedule-context-changed');
@@ -115,7 +189,10 @@ export class SchedulingService {
       }
       if (updates.length) await manager.save(DoseObligationEntity, updates, { chunk: 100 });
       day.version += 1;
-      day.scheduleStatus = 'approved';
+      const untouchedComplete = input.day.obligations.every((dose) => !outstanding(dose)
+        || automatic?.medicationIds.includes(dose.medication.medicationId) || dose.currentPlannedAt !== null);
+      day.scheduleStatus = !automatic || (automatic.scheduleStatusBeforeRecord === 'approved' && untouchedComplete)
+        ? 'approved' : day.scheduleStatus;
       day.scheduleFrom = proposal.scheduleFrom;
       await manager.update(DayPlanEntity, day.id, {
         version: day.version, scheduleStatus: day.scheduleStatus, scheduleFrom: day.scheduleFrom,

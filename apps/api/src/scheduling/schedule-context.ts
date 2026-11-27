@@ -24,8 +24,10 @@ export function compareDose(a: OwnedDose, b: OwnedDose) {
     || a.dose.ordinal - b.dose.ordinal || compareId(a.dose.id, b.dose.id);
 }
 
-export function selectedDoses({ day }: ScheduleInput) {
-  return day.obligations.filter(outstanding).map((dose) => ({ day, dose })).sort(compareDose);
+export function selectedDoses({ day, medicationIds }: ScheduleInput) {
+  const selected = medicationIds && new Set(medicationIds);
+  return day.obligations.filter((dose) => outstanding(dose) && (!selected || selected.has(dose.medication.medicationId)))
+    .map((dose) => ({ day, dose })).sort(compareDose);
 }
 
 export function effectiveCarryover(owner: RegimenMedication, receiving: RegimenMedication): RegimenMedication {

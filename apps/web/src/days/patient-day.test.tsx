@@ -324,7 +324,7 @@ it.each(['record', 'correct'])('automatically replans after a same-day Given %s'
   expect(writes).toMatchObject([
     { path: correcting ? '/api/events/event/corrections' : eventPath,
       body: { occurredAt: date + 'T' + actualTime + ':00-08:00', expectedVersion: 1 } },
-    { path: '/api/days/day/schedule-preview', body: { expectedVersion: 2, remainingOnly: true } },
+    { path: '/api/days/day/schedule-preview', body: { expectedVersion: 2, administrationEventId: 'event' } },
     { path: '/api/days/day/schedule-apply', body: { expectedVersion: 2, proposalId: 'proposal' } },
   ]);
   expect(writes[1]?.body).not.toHaveProperty('scheduleFrom');

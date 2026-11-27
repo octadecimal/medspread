@@ -115,7 +115,8 @@ function OutcomeForm({ day, history, mode, initialStatus, path, refresh, refresh
       const crossDate = saved.event.receivingDate !== ownerDay.date;
       setCommitted({ crossDate });
       if (crossDate) return;
-      const schedule = await saveSchedule(scheduleWrite.submit, ownerDay.id, saved.ownerDayVersion, { remainingOnly: true });
+      const schedule = await saveSchedule(scheduleWrite.submit, ownerDay.id, saved.ownerDayVersion,
+        { administrationEventId: saved.event.id });
       if (schedule?.updated) finish();
       else setCommitted({ crossDate, result: schedule?.result, attemptedApply: schedule?.attemptedApply });
     } catch (error) {

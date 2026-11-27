@@ -15,6 +15,7 @@ import { PatientDays1795564800001 } from './migrations/PatientDays';
 import { Initial1795564800000 } from './migrations/Initial';
 import { ScheduleProposals1795564800002 } from './migrations/ScheduleProposals';
 import { ScheduleProposalEntity } from '../scheduling/schedule-proposal.entity';
+import { ScopedAdministrationReplan1795564800007 } from './migrations/ScopedAdministrationReplan';
 
 export function databaseOptions(database: string): DataSourceOptions {
   return {
@@ -36,6 +37,7 @@ export function databaseOptions(database: string): DataSourceOptions {
       Initial1795564800000, PatientDays1795564800001, ScheduleProposals1795564800002,
       AdministrationLedger1795564800003, OptionalAdministrationDetails1795564800004, ZeroRequiredMedicationCount1795564800005,
       DayScheduleFrom1795564800006,
+      ScopedAdministrationReplan1795564800007,
     ],
   };
 }

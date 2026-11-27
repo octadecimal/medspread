@@ -176,6 +176,9 @@ export class AdministrationService {
 
     await manager.update(DayPlanEntity, owner.id, { version: owner.version + 1,
       scheduleStatus: owner.scheduleStatus === 'approved' ? 'needs-review' : owner.scheduleStatus });
-    return { event: eventDto(event, discrepancies), obligation: dose, ownerDayVersion: owner.version + 1 };
+    return {
+      event: eventDto(event, discrepancies), obligation: dose, ownerDayVersion: owner.version + 1,
+      scheduleStatusBeforeRecord: owner.scheduleStatus,
+    };
   }
 }

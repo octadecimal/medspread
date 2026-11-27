@@ -407,6 +407,7 @@ it('keeps approved and historical planned times through the ledger migration and
   await app.get(DataSource).undoLastMigration();
   await app.get(DataSource).undoLastMigration();
   await app.get(DataSource).undoLastMigration();
+  await app.get(DataSource).undoLastMigration();
   await app.close();
   await open();
   const upgraded = await current(day);
@@ -425,6 +426,7 @@ it('keeps approved and historical planned times through the ledger migration and
 it('preserves existing days and proposals through the adjustment migration and reloads the applied resume time', async () => {
   const { day } = await setup();
   const legacy = await preview(day);
+  await app.get(DataSource).undoLastMigration();
   await app.get(DataSource).undoLastMigration();
   await app.close();
   await open();
@@ -463,12 +465,14 @@ it('preserves a correction chain and discrepancies when upgrading the populated 
   await previousConnection.undoLastMigration();
   await previousConnection.undoLastMigration();
   await previousConnection.undoLastMigration();
+  await previousConnection.undoLastMigration();
 
   await app.close();
   await open();
 
   await api.get(dosePath).expect(200, before);
   const connection = app.get(DataSource);
+  await connection.undoLastMigration();
   await connection.undoLastMigration();
   await connection.undoLastMigration();
   await connection.undoLastMigration();
@@ -491,6 +495,7 @@ it('preserves a correction chain and discrepancies when upgrading the populated 
   `, [randomUUID(), givenEvent.id])).rejects.toThrow('Invalid administration predecessor');
   await api.post(events(second!.id)).send({ ...write(await current(day)), status: 'refused' }).expect(201)
     .expect(({ body }) => expect(body.event).toMatchObject({ staffDisplayName: '', reason: null }));
+  await connection.undoLastMigration();
   await connection.undoLastMigration();
   await connection.undoLastMigration();
   await expect(connection.undoLastMigration()).rejects.toThrow('CHECK constraint failed');

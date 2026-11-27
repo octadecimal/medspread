@@ -54,7 +54,7 @@ export function useRecordWrite(reload: () => void) {
 
 export async function saveSchedule(
   submit: ReturnType<typeof useRecordWrite>['submit'], dayId: string, expectedVersion: number,
-  options: Pick<SchedulePreviewInput, 'scheduleFrom' | 'remainingOnly'> = {},
+  options: Pick<SchedulePreviewInput, 'scheduleFrom' | 'administrationEventId'> = {},
 ) {
   const path = '/days/' + dayId;
   const proposal = await submit<ScheduleProposal>(path + '/schedule-preview', 'POST', { expectedVersion, ...options });

@@ -10,6 +10,7 @@ export class ScheduleProposalEntity {
   @Column('text', { name: 'created_at' }) createdAt!: string;
   @Column('text', { name: 'context_fingerprint' }) contextFingerprint!: string;
   @Column('text', { name: 'schedule_from', nullable: true }) scheduleFrom!: string | null;
+  @Column('text', { name: 'administration_event_id', nullable: true }) administrationEventId!: string | null;
   @Column('real', { name: 'solver_ms' }) solverMs!: number;
   @Column('simple-json') result!: ScheduleResult;
 }

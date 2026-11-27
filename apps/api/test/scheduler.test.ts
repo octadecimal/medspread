@@ -121,6 +121,27 @@ describe('scheduler', () => {
     expect(result.objective?.spreadSquaredMinutes).toBe(600);
   });
 
+  it('scopes automatic replanning without using unrelated actuals as a cutoff', () => {
+    const a = medication('a', { requiredCount: 2, minIntervalMinutes: 60 });
+    const b = medication('b', { separations: [{ medicationId: 'a', minimumMinutes: 60 }] });
+    const unrelated = medication('unrelated');
+    const fixture = input([a, b, unrelated], [
+      dose(a, 1, { status: 'given' }), dose(a, 2), dose(b),
+      dose(unrelated, 1, { status: 'given' }), dose(unrelated, 2, { currentPlannedAt: null }),
+    ]);
+    fixture.day.medicationWindow.end = '15:00';
+    fixture.actualAdministrations = [
+      { obligationId: 'a1', eventId: 'administered', occurredAt: at('09:17') },
+      { obligationId: 'unrelated1', eventId: 'unrelated', occurredAt: at('15:17') },
+    ];
+    Object.assign(fixture, { medicationIds: ['a', 'b'], remainingOnly: true });
+
+    const result = solve(fixture);
+    expect(result.status).toBe('optimal');
+    expect(result.assignments.map(({ obligationId }) => obligationId).sort()).toEqual(['a2', 'b1']);
+    expect(result.assignments.every(({ scheduledAt }) => Date.parse(scheduledAt) < Date.parse(at('15:17')))).toBe(true);
+  });
+
   it('finds a full-day plan within the default budget when an unrestricted dose also needs a slot', () => {
     const a = medication('a');
     const b = medication('b', { requiredCount: 4, minIntervalMinutes: 240 });
