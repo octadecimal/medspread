@@ -59,10 +59,18 @@
   .medication-tabs button[aria-selected="true"] { @apply border-blue-700 font-semibold text-slate-900; }
   .content { @apply py-5; }
   .page-heading { @apply mb-3 flex flex-wrap items-center justify-between gap-2; }
-  .page-heading h1 { margin: 0; }
+  .page-heading h1 { margin: 0; min-width: 0; overflow-wrap: anywhere; }
   .card { @apply mb-3 rounded-lg border border-slate-200 bg-white p-3; }
   .catalog-list li { @apply flex flex-wrap items-center justify-between gap-2 py-2; }
   .catalog-list li + li { @apply border-t border-slate-200; }
+  .catalog-name { min-height: 0; padding: 0; border: 0; border-radius: 0; background: transparent; font-weight: inherit; text-align: left; }
+  .catalog-name:enabled:is(:hover, :focus-visible) { background: transparent; text-decoration: underline; }
+  .medication-details { overflow-wrap: anywhere; }
+  .medication-details h2:not(:first-child) { margin-top: 12px; }
+  .medication-instructions { white-space: pre-wrap; }
+  .medication-details dl > div { display: grid; grid-template-columns: minmax(0, 180px) minmax(0, 1fr); gap: 8px; padding: 6px 0; border-bottom: 1px solid #e2e8f0; }
+  .medication-details dt { color: #475872; }
+  .medication-details dd { font-weight: 600; }
   .fields { @apply grid grid-cols-1 items-start gap-3 sm:grid-cols-2; }
   .wide { grid-column: 1 / -1; }
   .actions { @apply flex flex-wrap items-center gap-2; }
@@ -105,6 +113,7 @@
   .breadcrumb { margin-bottom: 12px; color: #475872; font-size: 12px; }
   .breadcrumb ol { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
   .breadcrumb li { display: flex; align-items: baseline; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+  .breadcrumb li > :last-child { min-width: 0; overflow-wrap: anywhere; }
   .breadcrumb :is(a, button) { display: inline-flex; align-items: center; min-height: 24px; text-align: left; }
   .breadcrumb button { padding: 0; border: 0; border-radius: 0; background: transparent; font-weight: 400; }
   .breadcrumb :is(a, button:enabled):is(:hover, :focus-visible) { text-decoration: underline; }

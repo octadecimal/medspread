@@ -101,6 +101,8 @@ it('keeps medication archive confirmation available after a failed request', asy
   expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Add medication' }).disabled).toBe(true);
   expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Edit Other medication' }).disabled).toBe(true);
   expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Archive Other medication' }).disabled).toBe(true);
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Example medication' }).disabled).toBe(true);
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Other medication' }).disabled).toBe(true);
 
   const confirm = screen.getByRole<HTMLButtonElement>('button', { name: 'Confirm archive' });
   const cancel = screen.getByRole<HTMLButtonElement>('button', { name: 'Cancel' });
@@ -190,6 +192,8 @@ it('shows a breadcrumb for existing medication edits and keeps drafts when retur
   expect(screen.getByText(archived.name)).toBeTruthy();
   expect(requests).toHaveBeenCalledTimes(1);
 
+  expect(screen.getByRole('button', { name: 'Edit Active example' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: archived.name })).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Edit Active example' }));
   expectEditor('Edit medication');
   await user.click(screen.getByRole('tab', { name: 'Timing' }));
@@ -223,6 +227,71 @@ it('shows a breadcrumb for existing medication edits and keeps drafts when retur
   expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Medications', level: 1 }));
   expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull();
   expect(requests).toHaveBeenCalledTimes(2);
+});
+
+it('shows medication details and returns there after editing', async () => {
+  const user = userEvent.setup();
+  const medication = {
+    id: 'existing', name: 'Active example', archivedAt: null, strengthForm: '10 mg tablet', doseInstructions: 'With food\nAt breakfast',
+    requiredCount: 0, dailyMaximum: 3, minIntervalMinutes: 90, maxIntervalMinutes: 60,
+    allowedWindows: [{ start: '08:00', end: '12:30' }], windowTimingPreference: 'prefer-start', fixedTimes: ['09:00'],
+    separations: [{ medicationId: 'archived', minimumMinutes: 30 }],
+  };
+  const archived = { ...medication, id: 'archived', name: 'Old medicine', archivedAt: '2026-11-24' };
+  const requests = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json([medication, archived]))
+    .mockResolvedValueOnce(Response.json({ ...medication, name: 'Revised example' }));
+  stubCatalogFetch(requests);
+  render(<MemoryRouter initialEntries={['/medications']}><App /></MemoryRouter>);
+  const name = await screen.findByRole('button', { name: medication.name });
+  name.focus();
+  await user.keyboard('{Enter}');
+  expect(document.activeElement).toBe(screen.getByRole('heading', { name: medication.name, level: 1 }));
+  expect(screen.getByText('10 mg tablet')).toBeTruthy();
+  expect(screen.getByText(/With food/).textContent).toBe('With food\nAt breakfast');
+  expect(screen.getByText('Required doses per day')).toBeTruthy();
+  expect(screen.getByText('Maximum doses per day')).toBeTruthy();
+  expect(screen.getByText('Minimum time between doses')).toBeTruthy();
+  expect(screen.getByText('Maximum time between doses')).toBeTruthy();
+  expect(screen.getByText('0')).toBeTruthy();
+  expect(screen.getByText('3')).toBeTruthy();
+  expect(screen.getByText('1 hour 30 minutes')).toBeTruthy();
+  expect(screen.getByText('1 hour')).toBeTruthy();
+  expect(screen.getByText('8:00 AM – 12:30 PM')).toBeTruthy();
+  expect(screen.getByText('Prefer start of window')).toBeTruthy();
+  expect(screen.getByText('9:00 AM')).toBeTruthy();
+  expect(screen.getByText(/Old medicine.*30 minutes/)).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: 'Edit' }));
+  expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Edit medication', level: 1 }));
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(document.activeElement).toBe(screen.getByRole('heading', { name: medication.name, level: 1 }));
+  await user.click(screen.getByRole('button', { name: 'Edit' }));
+  await user.clear(screen.getByRole('textbox', { name: 'Name' }));
+  await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Revised example');
+  await user.click(screen.getByRole('button', { name: 'Save medication' }));
+  expect(await screen.findByRole('heading', { name: 'Revised example', level: 1 })).toBe(document.activeElement);
+  await user.click(within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByRole('button', { name: 'Medications' }));
+  expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Medications', level: 1 }));
+  await user.click(screen.getByRole('button', { name: 'Revised example' }));
+  await user.click(screen.getByRole('button', { name: 'Edit' }));
+  await user.click(within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByRole('button', { name: 'Medications' }));
+  expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Medications', level: 1 }));
+});
+
+it('omits optional medication details when unset', async () => {
+  const medication = {
+    id: 'empty', name: 'Empty example', archivedAt: null, strengthForm: '', doseInstructions: '',
+    requiredCount: 0, dailyMaximum: 1, minIntervalMinutes: null, maxIntervalMinutes: null,
+    allowedWindows: [], windowTimingPreference: 'any', fixedTimes: [], separations: [],
+  };
+  stubCatalogFetch(vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json([medication])));
+  render(<MemoryRouter initialEntries={['/medications']}><App /></MemoryRouter>);
+  await userEvent.setup().click(await screen.findByRole('button', { name: medication.name }));
+  expect(screen.getByText('Required doses per day')).toBeTruthy();
+  expect(screen.getByText('Maximum doses per day')).toBeTruthy();
+  for (const label of ['Minimum time between doses', 'Maximum time between doses', 'Allowed windows', 'Window timing preference', 'Fixed times', 'Separation']) {
+    expect(screen.queryByText(label)).toBeNull();
+  }
 });
 
 it('saves a medication with zero required doses and blank descriptions', async () => {

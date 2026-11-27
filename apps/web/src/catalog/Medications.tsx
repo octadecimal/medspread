@@ -3,7 +3,7 @@ import type { FieldError, LocalWindow, Medication, MedicationInput, MedicationSe
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { Breadcrumb } from '../Breadcrumb';
-import { TimeField } from '../time';
+import { formatTime, formatWindow, TimeField } from '../time';
 import { Catalog, type CatalogEditorProps } from './Catalog';
 
 export function readMedication(form: FormData): MedicationInput {
@@ -215,16 +215,43 @@ function MedicationFields({ row, rows, errors, active, setActive, catalog }: Med
   );
 }
 
-function MedicationEditor({ row, rows, errors, header, busy, cancel, renderForm }: CatalogEditorProps<Medication>) {
+function MedicationEditor({ row, rows, errors, header, busy, backToList, renderForm }: CatalogEditorProps<Medication>) {
   const [active, setActive] = useState<MedicationTab>('Basics');
   return <>
     {row && <Breadcrumb
-      parent={<button type="button" onClick={cancel} disabled={busy}>Medications</button>}
+      parent={<button type="button" onClick={backToList} disabled={busy}>Medications</button>}
       record={<button type="button" onClick={() => setActive('Basics')} disabled={busy}>{row.name}</button>}
       current={active} />}
     {header}
     {renderForm(<MedicationFields row={row} rows={rows} errors={errors} active={active} setActive={setActive} catalog />)}
   </>;
+}
+
+function duration(minutes: number) {
+  const hours = Math.floor(minutes / 60);
+  const remainder = minutes % 60;
+  const parts = [];
+  if (hours) parts.push(`${hours} hour${hours === 1 ? '' : 's'}`);
+  if (remainder || !hours) parts.push(`${remainder} minute${remainder === 1 ? '' : 's'}`);
+  return parts.join(' ');
+}
+
+function MedicationDetails({ row, rows }: { row: Immutable<Medication>; rows: Immutable<Medication[]> }) {
+  return <div className="card medication-details">
+    {row.strengthForm && <p>{row.strengthForm}</p>}
+    {row.doseInstructions && <p className="medication-instructions">{row.doseInstructions}</p>}
+    <h2>Schedule</h2>
+    <dl>
+      <div><dt>Required doses per day</dt><dd>{row.requiredCount}</dd></div>
+      <div><dt>Maximum doses per day</dt><dd>{row.dailyMaximum}</dd></div>
+      {row.minIntervalMinutes !== null && <div><dt>Minimum time between doses</dt><dd>{duration(row.minIntervalMinutes)}</dd></div>}
+      {row.maxIntervalMinutes !== null && <div><dt>Maximum time between doses</dt><dd>{duration(row.maxIntervalMinutes)}</dd></div>}
+      {row.allowedWindows.length > 0 && <div><dt>Allowed windows</dt><dd>{row.allowedWindows.map(formatWindow).join(', ')}</dd></div>}
+      {row.windowTimingPreference === 'prefer-start' && <div><dt>Window timing preference</dt><dd>Prefer start of window</dd></div>}
+      {row.fixedTimes.length > 0 && <div><dt>Fixed times</dt><dd>{row.fixedTimes.map(formatTime).join(', ')}</dd></div>}
+      {row.separations.length > 0 && <div><dt>Separation</dt><dd>{row.separations.map((pair) => `${rows.find((target) => target.id === pair.medicationId)?.name ?? pair.medicationId}: ${duration(pair.minimumMinutes)}`).join(', ')}</dd></div>}
+    </dl>
+  </div>;
 }
 
 export function Medications() {
@@ -236,6 +263,7 @@ export function Medications() {
       standaloneEditor
       readForm={readMedication}
       renderEditor={(props) => <MedicationEditor key={props.row?.id} {...props} />}
+      renderDetails={(row, rows) => <MedicationDetails row={row} rows={rows} />}
       summarize={(row) => [row.strengthForm, `${row.requiredCount} required daily`, `${row.dailyMaximum} maximum`].filter(Boolean).join(' · ')}
     />
   );

@@ -12,7 +12,7 @@ export interface CatalogEditorProps<T extends NamedRecord> {
   errors: readonly FieldError[];
   header: ReactNode;
   busy: boolean;
-  cancel: () => void;
+  backToList: () => void;
   renderForm: (fields: ReactNode) => ReactNode;
 }
 
@@ -22,18 +22,20 @@ interface CatalogProps<T extends NamedRecord, Input> {
   noun: string;
   standaloneEditor?: boolean;
   renderEditor: (props: CatalogEditorProps<T>) => ReactNode;
+  renderDetails?: (row: Immutable<T>, rows: Immutable<T[]>) => ReactNode;
   readForm: (form: FormData) => Input;
   summarize: (row: Immutable<T>) => ReactNode;
   compare?: (left: Immutable<T>, right: Immutable<T>) => number;
 }
 
 export function Catalog<T extends NamedRecord, Input>({
-  path, title, noun, standaloneEditor = false, renderEditor, readForm, summarize, compare,
+  path, title, noun, standaloneEditor = false, renderEditor, renderDetails, readForm, summarize, compare,
 }: CatalogProps<T, Input>) {
   const resource = useResource<T[]>(path, []);
   const ui = useHookstate({
     editing: null as string | null, archiving: null as string | null, busy: false, failure: '', fieldErrors: [] as FieldError[],
   });
+  const selected = useHookstate<string | null>(null);
   const loading = resource.loading.get();
   const loadError = resource.failure.get();
   const rows = resource.data.get({ noproxy: true });
@@ -46,21 +48,24 @@ export function Catalog<T extends NamedRecord, Input>({
   const actionsDisabled = busy || editing !== null || archiving !== null;
   const error = ui.failure.get();
   const current = active.find((row) => row.id === editing);
+  const detail = active.find((row) => row.id === selected.get());
+  const detailScreen = !!detail && editing === null;
   const editorScreen = standaloneEditor && editing !== null;
   const editTitle = (current ? 'Edit ' : 'Add ') + noun;
   const heading = useRef<HTMLHeadingElement>(null);
-  const wasEditorScreen = useRef(false);
+  const screen = editorScreen ? 'editor' : detailScreen ? 'detail' : 'list';
+  const previousScreen = useRef(screen);
   const archivePrompt = useId();
   const archiveCancel = useRef<HTMLButtonElement>(null);
   const archivedHeading = useRef<HTMLHeadingElement>(null);
   const archiveTriggerId = useRef('');
 
   useLayoutEffect(() => {
-    if (wasEditorScreen.current !== editorScreen) {
-      wasEditorScreen.current = editorScreen;
+    if (previousScreen.current !== screen) {
+      previousScreen.current = screen;
       heading.current?.focus();
     }
-  }, [editorScreen]);
+  }, [screen]);
 
   useLayoutEffect(() => {
     if (archiving !== null) {
@@ -118,8 +123,8 @@ export function Catalog<T extends NamedRecord, Input>({
   const plural = noun + 's';
   const header = <>
     <div className="page-heading">
-      <h1 ref={heading} tabIndex={standaloneEditor ? -1 : undefined}>{editorScreen ? editTitle : title}</h1>
-      {!editorScreen && <button className="primary" type="button" onClick={() => edit('new')} disabled={loading || !!loadError || actionsDisabled}>
+      <h1 ref={heading} tabIndex={standaloneEditor ? -1 : undefined}>{editorScreen ? editTitle : detailScreen ? detail.name : title}</h1>
+      {detailScreen ? <button className="primary" type="button" onClick={() => edit(detail.id)}>Edit</button> : !editorScreen && <button className="primary" type="button" onClick={() => edit('new')} disabled={loading || !!loadError || actionsDisabled}>
         Add {noun}
       </button>}
     </div>
@@ -128,11 +133,19 @@ export function Catalog<T extends NamedRecord, Input>({
     {error && archiving === null && <p className="error" role="alert">{error}</p>}
   </>;
   const cancel = () => edit(null);
+  const backToList = () => { selected.set(null); edit(null); };
   return (
     <>
+      {detailScreen && <nav className="breadcrumb" aria-label="Breadcrumb">
+        <ol role="list">
+          <li><button type="button" onClick={backToList}>{title}</button></li>
+          <li><span aria-hidden="true">›</span><span aria-current="page">{detail.name}</span></li>
+        </ol>
+      </nav>}
       {!editorScreen && header}
+      {detailScreen && renderDetails?.(detail, rows)}
       {editing !== null && renderEditor({
-        row: current, rows, errors: ui.fieldErrors.get({ noproxy: true }), busy, cancel,
+        row: current, rows, errors: ui.fieldErrors.get({ noproxy: true }), busy, backToList,
         header: editorScreen ? header : null,
         renderForm: (fields) => <form key={editing} className="card editor" onSubmit={save}>
           <fieldset disabled={busy}>
@@ -145,7 +158,7 @@ export function Catalog<T extends NamedRecord, Input>({
           </fieldset>
         </form>,
       })}
-      {!editorScreen && !loading && !loadError && (
+      {!editorScreen && !detailScreen && !loading && !loadError && (
         <section className="card" aria-label={title}>
           {active.length === 0 && <p className="muted">{archived.length ? `No active ${plural}.` : `No ${plural} yet.`}</p>}
           {active.length > 0 && (
@@ -153,7 +166,7 @@ export function Catalog<T extends NamedRecord, Input>({
               {active.map((row) => (
                 <li key={row.id}>
                   <div>
-                    <strong>{row.name}</strong>
+                    <strong>{renderDetails ? <button className="catalog-name" type="button" disabled={actionsDisabled} onClick={() => selected.set(row.id)}>{row.name}</button> : row.name}</strong>
                     <p className="muted">{summarize(row)}</p>
                   </div>
                   {archiving === row.id ? <div>
@@ -179,7 +192,7 @@ export function Catalog<T extends NamedRecord, Input>({
           )}
         </section>
       )}
-      {!editorScreen && archived.length > 0 && (
+      {!editorScreen && !detailScreen && archived.length > 0 && (
         <section className="card" aria-label={'Archived ' + plural}>
           <h2 ref={archivedHeading} tabIndex={-1}>Archived {plural}</h2>
           <ul className="catalog-list">
