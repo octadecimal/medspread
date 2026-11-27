@@ -18,15 +18,14 @@ function CurrentUrl() {
 
 const breadcrumb = () => within(screen.getByRole('navigation', { name: 'Breadcrumb' }));
 
-function renderPatientRoute(path: string, configured = true) {
+function renderPatientRoute(path: string, settingsAvailable = true) {
   const fetch = vi.fn<typeof globalThis.fetch>(async (input) => {
     switch (String(input)) {
       case '/api/patients': return Response.json([
         { id: 'first', name: 'First Example', version: 1, archivedAt: null, medicationWindow: null },
         { id: 'second', name: 'Second Example', version: 1, archivedAt: '2026-01-01T00:00:00Z', medicationWindow: null },
       ]);
-      case '/api/clinic-settings': return Response.json(configured
-        ? { timezone: 'America/Los_Angeles', medicationWindow: { start: '08:00', end: '19:00' } } : null);
+      case '/api/clinic-settings': return settingsAvailable ? Response.json(clinic) : new Response(null, { status: 503 });
       default: return new Response(null, { status: 404 });
     }
   });
@@ -35,7 +34,7 @@ function renderPatientRoute(path: string, configured = true) {
   return fetch;
 }
 
-it('opens the exact dated tab for an archived patient before clinic setup', async () => {
+it('opens the exact dated tab for an archived patient when clinic settings are unavailable', async () => {
   const user = userEvent.setup();
   const fetch = renderPatientRoute('/patients/second/settings?date=2024-02-29', false);
   await screen.findByRole('heading', { name: 'Second Example' });
@@ -155,7 +154,7 @@ it('updates patient defaults when a save finishes after changing the date', asyn
   vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input, options) => {
     if (options?.method === 'PUT') return pending;
     if (String(input) === '/api/patients') return Response.json([patient]);
-    if (String(input) === '/api/clinic-settings') return Response.json(null);
+    if (String(input) === '/api/clinic-settings') return Response.json(clinic);
     return new Response(null, { status: 404 });
   }));
   render(<MemoryRouter initialEntries={['/patients/first/settings?date=2026-11-24']}><App /><CurrentUrl /></MemoryRouter>);
@@ -344,14 +343,17 @@ it('preserves an ongoing meeting draft when the conflict reload fails', async ()
   expect((screen.getByRole('button', { name: 'Save meeting' }) as HTMLButtonElement).disabled).toBe(true);
 });
 
-it('updates the patient breadcrumb across tabs and restores list focus before clinic setup', async () => {
+it('updates the patient breadcrumb across tabs and restores list focus when clinic settings are unavailable', async () => {
   const user = userEvent.setup();
   const patient = { id: 'patient', name: 'Example patient', version: 1, archivedAt: null, medicationWindow: null };
-  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input) => String(input) === '/api/patients'
-    ? Response.json([patient, { ...patient, id: 'other', name: 'Other patient' }]) : Response.json(null)));
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input) => {
+    if (input === '/api/patients') return Response.json([patient, { ...patient, id: 'other', name: 'Other patient' }]);
+    if (input === '/api/clinic-settings') return Response.json({ message: 'Clinic settings could not be loaded.' }, { status: 503 });
+    return Response.json(null);
+  }));
   render(<MemoryRouter initialEntries={['/patients']}><App /></MemoryRouter>);
   const row = within(await screen.findByRole('link', { name: 'Example patient' }));
-  await row.findByText('Clinic setup required');
+  await row.findByText('Clinic settings unavailable');
   expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Add patient' }));
   expect(screen.getByRole('textbox', { name: 'Patient name' })).toBeTruthy();
@@ -359,7 +361,7 @@ it('updates the patient breadcrumb across tabs and restores list focus before cl
   expect(screen.queryByRole('list', { name: 'Patients' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Add patient' })).toBeNull();
   expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: 'Example patient' }));
-  expect(screen.getByText(/Set the clinic timezone/)).toBeTruthy();
+  expect(screen.getByText('Clinic settings could not be loaded.')).toBeTruthy();
   expect(breadcrumb().getByRole('link', { name: 'Patients' }).getAttribute('href')).toBe('/patients');
   expect(breadcrumb().getByText('Example patient')).toBeTruthy();
   expect(breadcrumb().getByText('Schedule').getAttribute('aria-current')).toBe('page');

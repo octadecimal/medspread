@@ -4,6 +4,7 @@ import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createApp } from '../src/main';
+import { ClinicSettingsEntity } from '../src/settings/clinic-settings.entity';
 
 const settings = { timezone: 'America/Los_Angeles', medicationWindow: { start: '08:00', end: '19:00' } };
 const localDate = '2026-11-26';
@@ -76,9 +77,6 @@ it('seeds the fictional patient and a schedulable draft for the clinic’s local
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date(testTime));
   const api = await open(true);
-  await api.post('/api/debug/seed-patient').expect(409).expect(({ body }) => expect(body.message).toMatch(/configure/i));
-  await api.get('/api/medications').expect(200, []);
-  await api.put('/api/clinic-settings').send(settings).expect(200);
   await api.post('/api/debug/seed-meetings').expect(204);
 
   await Promise.all([api.post('/api/debug/seed-patient').expect(204), api.post('/api/debug/seed-patient').expect(204)]);
@@ -157,11 +155,13 @@ it('resets all application data and keeps the database usable', async () => {
   expect(await db.query(guardQuery)).toEqual(guards);
 
   await api.delete('/api/debug/database').expect(204);
-  for (const { tableName } of db.entityMetadatas) {
-    expect(await db.query(`SELECT COUNT(*) AS count FROM "${tableName}"`), tableName).toEqual([{ count: 0 }]);
+  for (const { tableName, target } of db.entityMetadatas) {
+    expect(await db.query(`SELECT COUNT(*) AS count FROM "${tableName}"`), tableName)
+      .toEqual([{ count: target === ClinicSettingsEntity ? 1 : 0 }]);
   }
-  await api.get('/api/clinic-settings').expect(200, 'null');
-  await api.put('/api/clinic-settings').send(settings).expect(200);
+  await api.get('/api/clinic-settings').expect(200, {
+    timezone: 'America/Los_Angeles', medicationWindow: { start: '06:00', end: '22:00' },
+  });
   await api.post('/api/debug/seed-patient').expect(204);
   await api.get('/api/patients').expect(200).expect(({ body }) => expect(body).toHaveLength(1));
   await api.get('/api/patients/' + patient!.id).expect(404);

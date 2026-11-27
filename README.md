@@ -1,6 +1,6 @@
 # Medspread
 
-Medspread is a prototype for planning daily medication schedules and recording dose outcomes. Configure the medication and meeting catalogs and clinic settings first. Catalogs start empty. Confirm the clinic timezone and enter the medication window in Settings. Use fictional records for local testing.
+Medspread is a prototype for planning daily medication schedules and recording dose outcomes. Catalogs start empty. Clinic settings start at America/Los_Angeles with a medication window of 6:00 AM to 10:00 PM. Change them in Settings as needed. Use fictional records for local testing.
 
 ## Local setup
 
@@ -17,7 +17,7 @@ In a second terminal, run `npm run dev:web`, then open http://127.0.0.1:5173. Th
 
 To turn the mode off, set `MEDSPREAD_ALLOW_FUTURE_ADMINISTRATIONS=0` in the shell before running `npm run dev:api` (`$env:MEDSPREAD_ALLOW_FUTURE_ADMINISTRATIONS = '0'` in PowerShell), then reload the web app. Shell values override the development file. Other API starts default to strict validation unless explicitly started with `MEDSPREAD_ALLOW_FUTURE_ADMINISTRATIONS=1`. The API refuses to start when `NODE_ENV=production` and the flag is `1`.
 
-In the development web app, **Settings → Debug** is available when testing mode is active and the API runs with `NODE_ENV=development`. The development launcher sets both. **Seed medications** and **Seed meetings** add missing sample catalog entries and preserve existing entries and edits. **Seed patient** uses the configured clinic timezone to create fictional John Doe and today’s draft with four medications and no meetings. **Drop database** asks for confirmation before permanently erasing all records and clinic settings. The database is ready for a new setup immediately afterward.
+In the development web app, **Settings → Debug** is available when testing mode is active and the API runs with `NODE_ENV=development`. The development launcher sets both. **Seed medications** and **Seed meetings** add missing sample catalog entries and preserve existing entries and edits. **Seed patient** uses the clinic timezone to create fictional John Doe and today’s draft with four medications and no meetings. **Drop database** asks for confirmation before permanently erasing all records and restoring the default clinic settings.
 
 ## Production web hosting
 
@@ -25,7 +25,7 @@ Serve the built web app with an SPA fallback to `index.html` for direct navigati
 
 ## Daily workflow
 
-1. In Settings, set the clinic timezone and medication window. Type the hour, press Tab to enter the minutes, then press Tab and choose AM or PM. Add fictional medications in Medications and meeting templates in Meetings.
+1. Add fictional medications in Medications and meeting templates in Meetings. To change the clinic timezone or medication window, open Settings. Type the hour, press Tab to enter the minutes, then press Tab and choose AM or PM.
 2. In Patients, add a patient, select a date, and create a patient day. Use the Medications and Meetings tabs to assign items. Open the patient Settings tab to change the daily window or patient defaults. Return to Schedule to generate the day. Choose **Today only** or **Also use for future days**. Review and refresh an existing day explicitly when its baseline changes.
 3. Select **Generate schedule**. A complete schedule is saved directly to the timeline and dose checklist. Each day is planned independently, including past dates, using its medication window and any saved resume time. The scheduler favors even gaps between outstanding doses, measured in elapsed time. It favors the available endpoints for multiple doses and uses the latest actual time to anchor the first gap when a dose has already been given. Meetings block administration slots. The result indicates whether optimality was proven. If the search stops without a complete schedule or proof of infeasibility, the result reports that limit.
 
@@ -39,7 +39,7 @@ Version 1 is for one clinic and uses SQLite with a single API process. Authentic
 ## Catalog API
 
 - `/api/medications` and `/api/meetings` list records including archived entries. Use POST to create a record, GET or PUT with its UUID to read or replace it, and DELETE with its UUID to archive it. Archived records stay readable and their UUIDs remain stable.
-- `/api/clinic-settings` returns JSON `null` before configuration. PUT saves the timezone and medication window together.
+- `GET /api/clinic-settings` returns the stored timezone and medication window. PUT saves both together.
 - Shared request and response types are in `packages/contracts/src/index.ts`. Windows use inclusive, same-day `HH:mm` endpoints. An empty medication-specific window list adds no window restriction. Fixed times must be on the half-hour grid. Pairwise rules point to other catalog medications by UUID and store elapsed minutes.
 
 Catalog values are entered manually.
