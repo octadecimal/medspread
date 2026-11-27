@@ -11,6 +11,7 @@ import { DaysService } from './days/days.service';
 import { PatientsController } from './patients/patients.controller';
 import { PatientsService } from './patients/patients.service';
 import { databaseOptions } from './database/data-source';
+import { DebugController } from './database/debug.controller';
 import { SchedulingModule } from './scheduling/scheduling.module';
 import { ClinicSettingsController, ClinicSettingsService } from './settings/clinic-settings.controller';
 
@@ -47,6 +48,7 @@ export class AppModule {
     return {
       module: AppModule,
       imports: [TypeOrmModule.forRoot(databaseOptions(database))],
+      controllers: allowFutureAdministrations ? [DebugController] : [],
       providers: [{ provide: ALLOW_FUTURE_ADMINISTRATIONS, useValue: allowFutureAdministrations }],
     };
   }

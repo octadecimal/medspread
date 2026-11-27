@@ -1,8 +1,7 @@
 import { MemoryRouter } from 'react-router';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { Medication, MedicationInput } from '@medspread/contracts';
 import { App } from '../App';
 
 function enterTime(label: string, hour: string, minute: string, period: 'AM' | 'PM') {
@@ -22,97 +21,7 @@ function stubCatalogFetch(requests: typeof fetch) {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
-  vi.unstubAllEnvs();
   vi.restoreAllMocks();
-});
-
-const seededMedications: MedicationInput[] = [
-  { name: 'Hydroxyzine', strengthForm: '', doseInstructions: '', requiredCount: 0, dailyMaximum: 4,
-    minIntervalMinutes: 240, maxIntervalMinutes: null, allowedWindows: [], fixedTimes: [], separations: [] },
-  { name: 'Muscle Relaxer', strengthForm: '', doseInstructions: '', requiredCount: 0, dailyMaximum: 4,
-    minIntervalMinutes: 240, maxIntervalMinutes: null, allowedWindows: [], fixedTimes: [], separations: [] },
-  { name: 'Valium', strengthForm: '', doseInstructions: '', requiredCount: 0, dailyMaximum: 4,
-    minIntervalMinutes: null, maxIntervalMinutes: null,
-    allowedWindows: [{ start: '06:00', end: '08:00' }, { start: '11:00', end: '13:00' },
-      { start: '16:00', end: '18:00' }, { start: '20:00', end: '22:00' }], fixedTimes: [], separations: [] },
-  { name: 'Naltrexone', strengthForm: '', doseInstructions: '', requiredCount: 1, dailyMaximum: 1,
-    minIntervalMinutes: null, maxIntervalMinutes: null, allowedWindows: [], fixedTimes: ['21:00'], separations: [] },
-];
-
-it('seeds the debug medications with their rules once, and hides seeding while editing', async () => {
-  const user = userEvent.setup();
-  const records: Medication[] = [];
-  const created: MedicationInput[] = [];
-  let finishFirst!: () => void;
-  const firstPost = new Promise<void>((resolve) => { finishFirst = resolve; });
-  stubCatalogFetch(async (_path, options) => {
-    if (options?.method !== 'POST') return Response.json(records);
-    const input = JSON.parse(String(options.body)) as MedicationInput;
-    created.push(input);
-    if (created.length === 1) await firstPost;
-    const record = { ...input, id: String(records.length), archivedAt: null };
-    records.push(record);
-    return Response.json(record, { status: 201 });
-  });
-  render(<MemoryRouter initialEntries={['/medications']}><App /></MemoryRouter>);
-  await screen.findByText('No medications yet.');
-  const seed = screen.getByRole<HTMLButtonElement>('button', { name: 'Seed medications' });
-  await user.click(seed);
-  expect(seed.disabled).toBe(true);
-  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Add medication' }).disabled).toBe(true);
-  fireEvent.click(seed);
-  await act(async () => { finishFirst(); });
-  expect(await screen.findByText('Naltrexone')).toBeTruthy();
-  expect(created).toEqual(seededMedications);
-  await user.click(seed);
-  expect(records).toHaveLength(4);
-  expect(created).toHaveLength(4);
-  await user.click(screen.getByRole('button', { name: 'Add medication' }));
-  expect(screen.queryByRole('button', { name: 'Seed medications' })).toBeNull();
-});
-
-it('preserves edited and archived medication names and retries a partial seed without duplicates', async () => {
-  const user = userEvent.setup();
-  const existing = { ...seededMedications[0]!, name: ' hydroXYZine ', strengthForm: 'Existing edited form',
-    requiredCount: 2, id: 'existing', archivedAt: null };
-  const archived = { ...seededMedications[2]!, id: 'archived', archivedAt: '2026-11-24T12:00:00Z' };
-  const records: Medication[] = [existing, archived];
-  const created: MedicationInput[] = [];
-  let fail = true;
-  stubCatalogFetch(async (_path, options) => {
-    if (options?.method !== 'POST') return Response.json(records);
-    const input = JSON.parse(String(options.body)) as MedicationInput;
-    if (input.name === 'Naltrexone' && fail) {
-      fail = false;
-      return Response.json({ message: 'Could not seed Naltrexone.' }, { status: 503 });
-    }
-    created.push(input);
-    const record = { ...input, id: 'new-' + records.length, archivedAt: null };
-    records.push(record);
-    return Response.json(record, { status: 201 });
-  });
-  render(<MemoryRouter initialEntries={['/medications']}><App /></MemoryRouter>);
-  await screen.findByText('Existing edited form · 2 required daily · 4 maximum');
-  await user.click(screen.getByRole('button', { name: 'Seed medications' }));
-  expect((await screen.findByRole('alert')).textContent).toBe('Could not seed Naltrexone.');
-  expect(screen.getByText('Muscle Relaxer')).toBeTruthy();
-  await user.click(screen.getByRole('button', { name: 'Seed medications' }));
-  expect(await screen.findByText('Naltrexone')).toBeTruthy();
-  expect(screen.queryByRole('alert')).toBeNull();
-  expect(created).toEqual([seededMedications[1], seededMedications[3]]);
-  expect(records).toEqual([existing, archived,
-    { ...seededMedications[1], id: 'new-2', archivedAt: null },
-    { ...seededMedications[3], id: 'new-3', archivedAt: null }]);
-  expect(within(screen.getByRole('region', { name: 'Archived medications' })).getByText('Valium')).toBeTruthy();
-  expect(screen.getByText('Existing edited form · 2 required daily · 4 maximum')).toBeTruthy();
-});
-
-it('hides medication seeding outside a debug build', async () => {
-  vi.stubEnv('DEV', false);
-  stubCatalogFetch(async () => Response.json([]));
-  render(<MemoryRouter initialEntries={['/medications']}><App /></MemoryRouter>);
-  await screen.findByText('No medications yet.');
-  expect(screen.queryByRole('button', { name: 'Seed medications' })).toBeNull();
 });
 
 it('rerenders the Hookstate-backed meeting list after adding, editing and archiving', async () => {

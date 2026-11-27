@@ -12,6 +12,7 @@ const pages = ['Patients', 'Medications', 'Meetings', 'Settings'] as const;
 
 export function App() {
   const config = useResource<RuntimeConfig | null>('/runtime-config', null);
+  const developmentMode = config.data.get()?.allowFutureAdministrations === true;
   return (
     <>
       <header className="masthead">
@@ -22,7 +23,7 @@ export function App() {
               <NavLink key={label} className="nav-link" to={'/' + label.toLowerCase()}>{label}</NavLink>
             ))}
           </nav>
-          {config.data.get()?.allowFutureAdministrations === true && (
+          {developmentMode && (
             <span className="ml-auto shrink-0 whitespace-nowrap text-xs text-slate-600"
               role="status" title="Future administrations allowed for testing">Development mode</span>
           )}
@@ -34,7 +35,7 @@ export function App() {
           <Route path="/patients/:patientId?/:tab?" element={<Patients />} />
           <Route path="/medications" element={<Medications />} />
           <Route path="/meetings" element={<Meetings />} />
-          <Route path="/settings" element={<ClinicSettings />} />
+          <Route path="/settings" element={<ClinicSettings showDebug={import.meta.env.DEV && developmentMode} />} />
           <Route path="*" element={<RouteError message="Page not found." />} />
         </Routes>
       </main>

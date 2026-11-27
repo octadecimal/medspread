@@ -11,14 +11,13 @@ interface CatalogProps<T extends NamedRecord, Input> {
   title: string;
   noun: string;
   standaloneEditor?: boolean;
-  debugSeed?: readonly (Input & { name: string })[];
   renderFields: (row: Immutable<T> | undefined, rows: Immutable<T[]>, errors: readonly FieldError[]) => ReactNode;
   readForm: (form: FormData) => Input;
   summarize: (row: Immutable<T>) => ReactNode;
 }
 
 export function Catalog<T extends NamedRecord, Input>({
-  path, title, noun, standaloneEditor = false, debugSeed, renderFields, readForm, summarize,
+  path, title, noun, standaloneEditor = false, renderFields, readForm, summarize,
 }: CatalogProps<T, Input>) {
   const resource = useResource<T[]>(path, []);
   const ui = useHookstate({ editing: null as string | null, busy: false, failure: '', fieldErrors: [] as FieldError[] });
@@ -85,26 +84,6 @@ export function Catalog<T extends NamedRecord, Input>({
     }
   }
 
-  async function seed() {
-    if (ui.busy.get() || !debugSeed) return;
-    ui.merge({ busy: true, failure: '' });
-    try {
-      // shortcut: Separate tabs can still race; add server-side uniqueness if concurrent seeding is needed.
-      const latest = await apiRequest<T[]>(path);
-      resource.data.set(latest);
-      const names = new Set(latest.map((row) => row.name.trim().toLowerCase()));
-      for (const input of debugSeed) {
-        if (names.has(input.name.toLowerCase())) continue;
-        replace(await apiRequest<T>(path, jsonRequest('POST', input)));
-        names.add(input.name.toLowerCase());
-      }
-    } catch (error) {
-      ui.failure.set(errorMessage(error));
-    } finally {
-      ui.busy.set(false);
-    }
-  }
-
   const plural = noun + 's';
   return (
     <>
@@ -164,12 +143,6 @@ export function Catalog<T extends NamedRecord, Input>({
             ))}
           </ul>
         </section>
-      )}
-      {!editorScreen && debugSeed && (
-        <button className="muted border-transparent bg-transparent text-xs font-normal" type="button"
-          disabled={loading || !!loadError || editing !== null || busy} onClick={() => void seed()}>
-          Seed {plural}
-        </button>
       )}
     </>
   );

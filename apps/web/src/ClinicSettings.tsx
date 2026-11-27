@@ -5,9 +5,10 @@ import { apiRequest, jsonRequest } from './api';
 import { errorMessage, LoadError, useResource } from './catalog/resource';
 import { TimeField } from './time';
 
-export function ClinicSettings() {
+export function ClinicSettings({ showDebug = false }: { showDebug?: boolean }) {
   const resource = useResource<Settings | null>('/clinic-settings', null);
   const status = useHookstate({ saving: false, saved: false, failure: '' });
+  const debug = useHookstate({ busy: false, message: '', failure: '', resets: 0 });
   const loadError = resource.failure.get();
   const settings = resource.data.get({ noproxy: true });
   const saveError = status.failure.get();
@@ -17,7 +18,7 @@ export function ClinicSettings() {
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (status.saving.get()) return;
+    if (status.saving.get() || debug.busy.get()) return;
     const data = new FormData(event.currentTarget);
     const input: Settings = {
       timezone: String(data.get('timezone')),
@@ -34,14 +35,36 @@ export function ClinicSettings() {
     }
   }
 
+  async function runDebug(path: string, method: 'POST' | 'DELETE', message: string) {
+    if (debug.busy.get() || status.saving.get()) return;
+    if (method === 'DELETE' && !window.confirm(
+      'Permanently delete all data in the development database? This includes clinic settings, medications, meetings, patients, schedules, and dose and administration history.',
+    )) return;
+    debug.merge({ busy: true, message: '', failure: '' });
+    try {
+      await apiRequest<void>('/debug/' + path, { method });
+      if (method === 'DELETE') {
+        status.set({ saving: false, saved: false, failure: '' });
+        resource.data.set(null);
+        debug.resets.set((previous) => previous + 1);
+        resource.retry();
+      }
+      debug.message.set(message);
+    } catch (error) {
+      debug.failure.set(errorMessage(error));
+    } finally {
+      debug.busy.set(false);
+    }
+  }
+
   return (
     <>
       <h1>Clinic settings</h1>
       {resource.loading.get() ? <p role="status">Loading clinic settings…</p> : loadError ? (
         <LoadError message={loadError} retry={resource.retry} />
       ) : (
-        <form className="card editor" onSubmit={save} onChange={() => status.saved.set(false)}>
-          <fieldset disabled={status.saving.get()}>
+        <form key={debug.resets.get()} className="card editor" onSubmit={save} onChange={() => status.saved.set(false)}>
+          <fieldset disabled={status.saving.get() || debug.busy.get()}>
             {!settings && <p className="muted">Set the clinic timezone and medication window to configure the clinic.</p>}
             <div className="fields">
               <div className="wide">
@@ -65,6 +88,16 @@ export function ClinicSettings() {
           </fieldset>
         </form>
       )}
+      {showDebug && <section className="card" aria-labelledby="debug-heading">
+        <h2 id="debug-heading">Debug</h2>
+        <fieldset className="actions" disabled={status.saving.get() || debug.busy.get()}>
+          <button type="button" onClick={() => void runDebug('seed-medications', 'POST', 'Medications seeded.')}>Seed medications</button>
+          <button type="button" onClick={() => void runDebug('seed-patient', 'POST', 'Test patient and today’s draft are ready.')}>Seed patient</button>
+          <button type="button" className="text-red-800" onClick={() => void runDebug('database', 'DELETE', 'Database reset.')}>Drop database</button>
+        </fieldset>
+        {debug.failure.get() && <p className="error" role="alert">{debug.failure.get()}</p>}
+        {debug.message.get() && <p role="status">{debug.message.get()}</p>}
+      </section>}
     </>
   );
 }
