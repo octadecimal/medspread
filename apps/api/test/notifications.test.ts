@@ -4,12 +4,15 @@ import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createApp } from '../src/main';
+import { PatientNotifications1795564800010 } from '../src/database/migrations/PatientNotifications';
 import type { PushTransport } from '../src/notifications/firebase-push';
 import { NotificationsService } from '../src/notifications/notifications.service';
 import * as candidates from '../src/notifications/notification-candidates';
+import { rollBackTo } from './roll-back-to';
 import { staffSession } from './staff-session';
 
 const preferences = '/api/me/notifications';
+const splitPreferences = preferences + '/preferences';
 const device = preferences + '/device';
 const debug = '/api/debug/notifications';
 let app: Awaited<ReturnType<typeof createApp>>;
@@ -51,6 +54,60 @@ it('persists only the signed-in patient’s own notification options', async () 
   await first.api.post('/api/auth/login').send({ username: first.patient.username, password: 'test' }).expect(200);
   await first.api.get(preferences).expect(200, options);
   await second.api.get(preferences).expect(200, defaults);
+});
+
+it('backfills both reminder categories for existing opt-ins and opt-outs', async () => {
+  const staff = await staffSession(app);
+  const optedIn = await addPatient(staff, 'Opted in');
+  const optedOut = await addPatient(staff, 'Opted out');
+  const db = app.get(DataSource);
+  await rollBackTo(db, PatientNotifications1795564800010.name);
+  await db.query('INSERT INTO notification_preference (patient_id, upcoming, closing) VALUES (?, 1, 0), (?, 0, 1)',
+    [optedIn.patient.id, optedOut.patient.id]);
+  await db.runMigrations();
+
+  await optedIn.api.get(splitPreferences).expect(200, { scheduledDoses: true, upcomingGroups: true, closing: false });
+  await optedOut.api.get(splitPreferences).expect(200, { scheduledDoses: false, upcomingGroups: false, closing: true });
+});
+
+it('keeps the legacy preference payload compatible and preserves split settings on closing-only edits', async () => {
+  const staff = await staffSession(app);
+  const { api } = await addPatient(staff, 'Split preferences');
+  const options = { scheduledDoses: false, upcomingGroups: true, closing: false };
+  await staff.get(splitPreferences).expect(403);
+  await api.get(splitPreferences).expect(200, { ...options, upcomingGroups: false });
+  await api.put(splitPreferences).send({ ...options, upcomingGroups: 'true' }).expect(400);
+  await api.put(splitPreferences).send(options).expect(200, options);
+  await api.get(preferences).expect(200, { upcoming: true, closing: false });
+  await api.put(preferences).send({ upcoming: true, closing: true }).expect(200, { upcoming: true, closing: true });
+  await api.get(splitPreferences).expect(200, { ...options, closing: true });
+  await api.put(preferences).send({ upcoming: false, closing: true }).expect(200, { upcoming: false, closing: true });
+  await api.get(splitPreferences).expect(200, { scheduledDoses: false, upcomingGroups: false, closing: true });
+  await api.put(preferences).send({ upcoming: true, closing: true }).expect(200, { upcoming: true, closing: true });
+  await api.get(splitPreferences).expect(200, { scheduledDoses: true, upcomingGroups: true, closing: true });
+});
+
+it.each([
+  { scheduledDoses: false, upcomingGroups: true, closing: false, kinds: ['group'] },
+  { scheduledDoses: true, upcomingGroups: false, closing: true, kinds: ['medication', 'ready', 'closing'] },
+])('honors split preferences in scheduled delivery and debug sends for $kinds', async ({ kinds, ...options }) => {
+  const staff = await staffSession(app);
+  const { patient, api } = await addPatient(staff, 'Split delivery');
+  await api.put(splitPreferences).send(options).expect(200);
+  await api.post(device).send({ token: 'split-reminders-device' }).expect(204);
+  const now = Date.now();
+  const allKinds = ['medication', 'ready', 'group', 'closing'] as const;
+  vi.spyOn(candidates, 'readNotificationCandidates').mockResolvedValue(allKinds.map(kind => ({
+    id: kind, kind, title: 'Medspread', body: kind, dueAt: now, expiresAt: now + 60_000,
+  })));
+  const transport = vi.fn<PushTransport>().mockResolvedValue('accepted');
+  await new NotificationsService(app.get(DataSource), transport).dispatch();
+  expect(transport.mock.calls.map(([, notification]) => notification.body)).toEqual(kinds);
+
+  for (const kind of allKinds) {
+    const { body } = await staff.post(debug + '/send').send({ patientId: patient.id, kind }).expect(200);
+    expect(body.message).toMatch(kinds.includes(kind) ? /delivery is disabled/i : /category turned off/i);
+  }
 });
 
 it('moves a shared device to its latest account and removes only that session’s devices on logout', async () => {

@@ -20,6 +20,7 @@ import { ScheduleProposalEntity } from '../scheduling/schedule-proposal.entity';
 import { ScopedAdministrationReplan1795564800007 } from './migrations/ScopedAdministrationReplan';
 import { NotificationDeliveryEntity, NotificationDeviceEntity, NotificationPreferenceEntity } from '../notifications/notification.entities';
 import { PatientNotifications1795564800010 } from './migrations/PatientNotifications';
+import { SplitReminderPreferences1795564800011 } from './migrations/SplitReminderPreferences';
 import { CareRequests1795564800010 } from './migrations/CareRequests';
 import { CareRequestEntity, StaffMemberEntity } from '../requests/request.entities';
 
@@ -49,6 +50,7 @@ export function databaseOptions(database: string): DataSourceOptions {
       PatientUsernames1795564800009,
       CareRequests1795564800010,
       PatientNotifications1795564800010,
+      SplitReminderPreferences1795564800011,
     ],
   };
 }

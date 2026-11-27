@@ -3,9 +3,10 @@ import { z } from 'zod';
 import { PatientId, PatientOnly } from '../auth/auth.guard';
 import type { AuthRequest } from '../auth/auth.service';
 import { deviceTokenSchema, idSchema, parseBody } from '../validation';
-import { NotificationsService } from './notifications.service';
+import { NotificationsService, toLegacyPreferences } from './notifications.service';
 
-const preferencesInput = z.strictObject({ upcoming: z.boolean(), closing: z.boolean() });
+const legacyPreferencesInput = z.strictObject({ upcoming: z.boolean(), closing: z.boolean() });
+const preferencesInput = z.strictObject({ scheduledDoses: z.boolean(), upcomingGroups: z.boolean(), closing: z.boolean() });
 const deviceInput = z.strictObject({ token: deviceTokenSchema });
 const testInput = z.strictObject({ patientId: idSchema, kind: z.enum(['medication', 'ready', 'group', 'closing']) });
 
@@ -16,12 +17,24 @@ export class NotificationsController {
   @Get()
   @PatientOnly()
   get(@PatientId() patientId: string) {
-    return this.notifications.preferences(patientId);
+    return this.notifications.preferences(patientId).then(toLegacyPreferences);
   }
 
   @Put()
   @PatientOnly()
   update(@PatientId() patientId: string, @Body() body: unknown) {
+    return this.notifications.updatePreferences(patientId, parseBody(legacyPreferencesInput, body)).then(toLegacyPreferences);
+  }
+
+  @Get('preferences')
+  @PatientOnly()
+  getPreferences(@PatientId() patientId: string) {
+    return this.notifications.preferences(patientId);
+  }
+
+  @Put('preferences')
+  @PatientOnly()
+  updatePreferences(@PatientId() patientId: string, @Body() body: unknown) {
     return this.notifications.updatePreferences(patientId, parseBody(preferencesInput, body));
   }
 

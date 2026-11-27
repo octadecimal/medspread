@@ -7,12 +7,13 @@ import { PUSH_TRANSPORT, type NotificationText, type PushOutcome, type PushTrans
 import { readNotificationCandidates, readyBody, type NotificationCandidate } from './notification-candidates';
 import { NotificationDeliveryEntity, NotificationDeviceEntity, NotificationPreferenceEntity } from './notification.entities';
 
-type Preferences = Pick<NotificationPreferenceEntity, 'upcoming' | 'closing'>;
+type Preferences = Omit<NotificationPreferenceEntity, 'patientId'>;
+type LegacyPreferences = { upcoming: boolean; closing: boolean };
 type DeviceSession = { deviceSessionKey: string; lifetime: AbortController; expiresAt: number };
 type TestNotification = { patientId: string; kind: keyof typeof testNotifications };
 type Recipient = Pick<PatientEntity, 'id' | 'name' | 'username'> & { deviceCount: number };
 
-const defaults: Preferences = { upcoming: false, closing: false };
+const defaults: Preferences = { scheduledDoses: false, upcomingGroups: false, closing: false };
 const testNotifications = {
   medication: { title: 'Medspread test · Upcoming medication', body: 'Example medication is scheduled for 9:00 AM.' },
   ready: { title: 'Medspread test · Medication is ready now', body: readyBody('9:00 AM') },
@@ -24,8 +25,15 @@ function activePatient(manager: EntityManager, id: string) {
   return manager.findOneBy(PatientEntity, { id, archivedAt: IsNull() });
 }
 
-function category(kind: TestNotification['kind']): keyof Preferences {
-  return kind === 'closing' ? 'closing' : 'upcoming';
+const category = {
+  medication: 'scheduledDoses',
+  ready: 'scheduledDoses',
+  group: 'upcomingGroups',
+  closing: 'closing',
+} satisfies Record<TestNotification['kind'], keyof Preferences>;
+
+export function toLegacyPreferences({ scheduledDoses, upcomingGroups, closing }: Preferences): LegacyPreferences {
+  return { upcoming: scheduledDoses || upcomingGroups, closing };
 }
 
 function deviceKey(token: string) {
@@ -61,15 +69,26 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     return onConnection(this.database, async () => {
       const { manager } = this.database;
       if (!await activePatient(manager, patientId)) throw new UnauthorizedException();
-      const { upcoming, closing } = await manager.findOneBy(NotificationPreferenceEntity, { patientId }) ?? defaults;
-      return { upcoming, closing };
+      const { scheduledDoses, upcomingGroups, closing } = await manager.findOneBy(NotificationPreferenceEntity, { patientId }) ?? defaults;
+      return { scheduledDoses, upcomingGroups, closing };
     });
   }
 
-  updatePreferences(patientId: string, preferences: Preferences) {
+  updatePreferences(patientId: string, input: Preferences | LegacyPreferences) {
     return onConnection(this.database, async () => {
       const { manager } = this.database;
       if (!await activePatient(manager, patientId)) throw new UnauthorizedException();
+      let preferences: Preferences;
+      if ('upcoming' in input) {
+        const { upcoming, closing } = input;
+        const current = await manager.findOneBy(NotificationPreferenceEntity, { patientId }) ?? defaults;
+        // Legacy clients send the combined value even when they only change closing.
+        preferences = upcoming === toLegacyPreferences(current).upcoming
+          ? { scheduledDoses: current.scheduledDoses, upcomingGroups: current.upcomingGroups, closing }
+          : { scheduledDoses: upcoming, upcomingGroups: upcoming, closing };
+      } else {
+        preferences = input;
+      }
       await manager.upsert(NotificationPreferenceEntity, { patientId, ...preferences }, ['patientId']);
       return preferences;
     });
@@ -121,7 +140,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
       const { manager } = this.database;
       if (!await activePatient(manager, patientId)) throw new NotFoundException('Patient not found.');
       const preferences = await manager.findOneBy(NotificationPreferenceEntity, { patientId });
-      if (!preferences?.[category(kind)]) return 'This patient has this reminder category turned off.';
+      if (!preferences?.[category[kind]]) return 'This patient has this reminder category turned off.';
       const devices = await manager.findBy(NotificationDeviceEntity, { patientId });
       if (!devices.length) return 'This patient has no registered devices.';
       if (!transport) return 'Push delivery is disabled.';
@@ -143,7 +162,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
       await this.database.manager.delete(NotificationDeliveryEntity, { expiresAt: LessThanOrEqual(Date.now()) });
       return this.database.query(`
         SELECT patient.id FROM patient JOIN notification_preference AS pref ON pref.patient_id = patient.id
-        WHERE patient.archived_at IS NULL AND (pref.upcoming OR pref.closing)
+        WHERE patient.archived_at IS NULL AND (pref.scheduled_doses OR pref.upcoming_groups OR pref.closing)
           AND EXISTS (SELECT 1 FROM notification_device WHERE patient_id = patient.id)
       `);
     });
@@ -165,7 +184,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
       const devices = await manager.findBy(NotificationDeviceEntity, { patientId: id });
       const candidates = await readNotificationCandidates(manager, patient, Date.now());
       for (const candidate of candidates) {
-        if (!options[category(candidate.kind)] || candidate.dueAt > Date.now()) continue;
+        if (!options[category[candidate.kind]] || candidate.dueAt > Date.now()) continue;
         const { title, body, expiresAt, claimUntil = expiresAt } = candidate;
         for (const device of devices) {
           if (expiresAt <= Date.now()) continue;

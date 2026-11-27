@@ -3,8 +3,23 @@ import { apiRequest, jsonRequest } from './api';
 import { errorMessage, LoadError, useResource } from './catalog/resource';
 import type { useNativeNotifications } from './native-notifications';
 
-type Preferences = { upcoming: boolean; closing: boolean };
-const path = '/me/notifications';
+type Preferences = { scheduledDoses: boolean; upcomingGroups: boolean; closing: boolean };
+const path = '/me/notifications/preferences';
+const sections = [
+  {
+    id: 'medication-reminders',
+    title: 'Medication Reminders',
+    rows: [
+      ['scheduledDoses', 'Scheduled doses', '10 minutes before and at the scheduled time'],
+      ['closing', 'Window closing', '15 minutes before the window closes'],
+    ],
+  },
+  {
+    id: 'group-reminders',
+    title: 'Group Reminders',
+    rows: [['upcomingGroups', 'Upcoming groups', '10 minutes before group starts']],
+  },
+] as const;
 
 export function NotificationPreferences({ device }: { device: ReturnType<typeof useNativeNotifications> }) {
   const preferences = useResource<Preferences | null>(path, null);
@@ -25,22 +40,21 @@ export function NotificationPreferences({ device }: { device: ReturnType<typeof 
     }
   }
 
-  return <section className="card grid gap-2" aria-labelledby="notification-heading">
-    <h2 id="notification-heading">Notifications</h2>
+  return <>
     {failure ? <LoadError message={failure} retry={preferences.retry} />
       : !settings || preferences.loading.get() ? <p role="status">Loading notification preferences…</p>
-        : <fieldset disabled={saving} className="grid gap-1" aria-label="Reminder preferences">
-          <label className="flex min-h-9 items-center gap-2">
-            <input type="checkbox" className="size-4 min-h-0" checked={settings.upcoming}
-              onChange={(event) => void save({ ...settings, upcoming: event.currentTarget.checked })} />
-            <span>Medication reminders <span className="muted">(10 minutes before and at the scheduled time)</span> and group reminders <span className="muted">(10 minutes before)</span></span>
-          </label>
-          <label className="flex min-h-9 items-center gap-2">
-            <input type="checkbox" className="size-4 min-h-0" checked={settings.closing}
-              onChange={(event) => void save({ ...settings, closing: event.currentTarget.checked })} />
-            <span>Medication window closing reminder <span className="muted">(15 minutes before)</span></span>
-          </label>
-        </fieldset>}
+        : sections.map(({ id, title, rows }) => <section key={id} className="card" aria-labelledby={id}>
+          <h2 id={id}>{title}</h2>
+          {rows.map(([key, label, subtitle]) => <label key={key} className="flex min-h-[48px] cursor-pointer items-center gap-3 py-1">
+            <input type="checkbox" className="size-[18px] min-h-0 shrink-0 p-0" checked={settings[key]} disabled={saving}
+              aria-labelledby={`reminder-${key}-label`} aria-describedby={`reminder-${key}-subtitle`}
+              onChange={(event) => void save({ ...settings, [key]: event.currentTarget.checked })} />
+            <span>
+              <span className="block" id={`reminder-${key}-label`}>{label}</span>
+              <span className="muted block text-[0.875em] font-normal" id={`reminder-${key}-subtitle`}>{subtitle}</span>
+            </span>
+          </label>)}
+        </section>)}
     {saveError && <p className="error" role="alert">{saveError}</p>}
     {device && <>
       <div aria-live="polite">
@@ -54,5 +68,5 @@ export function NotificationPreferences({ device }: { device: ReturnType<typeof 
       {(device.status === 'idle' || device.status === 'failed' || device.status === 'blocked') &&
         <div><button type="button" onClick={device.enable}>Enable notifications on this device</button></div>}
     </>}
-  </section>;
+  </>;
 }

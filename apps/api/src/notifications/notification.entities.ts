@@ -5,7 +5,8 @@ import { PatientEntity } from '../patients/patient.entities';
 @ForeignKey(() => PatientEntity, ['patientId'], ['id'], { onDelete: 'CASCADE' })
 export class NotificationPreferenceEntity {
   @PrimaryColumn('text', { name: 'patient_id' }) patientId!: string;
-  @Column('boolean') upcoming!: boolean;
+  @Column('boolean', { name: 'scheduled_doses' }) scheduledDoses!: boolean;
+  @Column('boolean', { name: 'upcoming_groups', default: false }) upcomingGroups!: boolean;
   @Column('boolean') closing!: boolean;
 }
 

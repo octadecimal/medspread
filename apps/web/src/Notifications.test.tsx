@@ -23,6 +23,8 @@ vi.mock('@capacitor/push-notifications', () => ({
   },
 }));
 
+const disabledReminders = { scheduledDoses: false, upcomingGroups: false, closing: false };
+
 function renderPatient(fetch: typeof globalThis.fetch, path = '/') {
   vi.mocked(Capacitor.getPlatform).mockReturnValue('android');
   vi.stubGlobal('fetch', fetch);
@@ -38,12 +40,12 @@ afterEach(() => {
 
 it('lets a web patient change reminder preferences in Settings', async () => {
   vi.mocked(Capacitor.getPlatform).mockReturnValue('web');
-  let reminders = { upcoming: false, closing: false };
+  let reminders = { ...disabledReminders };
   const fetch = vi.fn<typeof globalThis.fetch>(async (path, options) => {
     switch (path) {
       case '/api/auth/session': return Response.json({ name: 'Alex', username: 'alex', role: 'patient' });
       case '/api/me/day': return Response.json({ date: '2026-11-27', timezone: 'UTC', scheduleStatus: 'unavailable', items: [] });
-      case '/api/me/notifications':
+      case '/api/me/notifications/preferences':
         if (options?.method === 'PUT') reminders = JSON.parse(String(options.body));
         return Response.json(reminders);
       default: return new Response(null, { status: 404 });
@@ -53,18 +55,24 @@ it('lets a web patient change reminder preferences in Settings', async () => {
   render(<MemoryRouter><App /></MemoryRouter>);
   const user = userEvent.setup();
   await screen.findByRole('heading', { name: 'My Day' });
-  expect(screen.queryByRole('region', { name: 'Notifications' })).toBeNull();
+  expect(screen.queryByRole('region', { name: 'Medication Reminders' })).toBeNull();
   const settings = screen.getByRole('link', { name: 'Settings' });
   expect(settings.getAttribute('href')).toBe('/settings');
   await user.click(settings);
   await screen.findByRole('heading', { name: 'Settings', level: 1 });
   expect(settings.getAttribute('aria-current')).toBe('page');
-  const notifications = within(screen.getByRole('region', { name: 'Notifications' }));
-  const reminder = await notifications.findByRole<HTMLInputElement>('checkbox', { name: /medication window closing reminder/i });
-  await user.click(reminder);
+  const medication = within(await screen.findByRole('region', { name: 'Medication Reminders' }));
+  const groups = within(screen.getByRole('region', { name: 'Group Reminders' }));
+  const doses = medication.getByRole<HTMLInputElement>('checkbox', { name: 'Scheduled doses' });
+  const reminder = medication.getByRole<HTMLInputElement>('checkbox', { name: 'Window closing' });
+  const upcoming = groups.getByRole<HTMLInputElement>('checkbox', { name: 'Upcoming groups' });
+  await user.click(groups.getByText('10 minutes before group starts'));
+  await waitFor(() => expect(upcoming.checked).toBe(true));
+  expect(doses.checked).toBe(false);
+  await user.click(medication.getByText('15 minutes before the window closes'));
   await waitFor(() => expect(reminder.checked).toBe(true));
-  expect(reminders).toEqual({ upcoming: false, closing: true });
-  expect(notifications.queryByRole('button', { name: /enable notifications on this device/i })).toBeNull();
+  expect(reminders).toEqual({ scheduledDoses: false, upcomingGroups: true, closing: true });
+  expect(screen.queryByRole('button', { name: /enable notifications on this device/i })).toBeNull();
   expect(PushNotifications.addListener).not.toHaveBeenCalled();
 });
 
@@ -83,7 +91,7 @@ it.each(['sign out', 'session expiry', 'a lost registration response'])('keeps A
   const second = { name: 'Blair', username: 'blair', role: 'patient' };
   const lostResponse = exit === 'a lost registration response';
   const nextAccount = lostResponse ? patient : second;
-  let settings = { upcoming: false, closing: false };
+  let settings = { ...disabledReminders };
   let expired = false;
   let switched = false;
   const fetch = vi.fn<typeof globalThis.fetch>(async (path, options) => {
@@ -97,8 +105,8 @@ it.each(['sign out', 'session expiry', 'a lost registration response'])('keeps A
       case '/api/me/notifications/device':
         if (lostResponse) throw new TypeError('Connection lost while reading the registration response');
         return new Response(null, { status: 204 });
-      case '/api/me/notifications':
-        if (switched) return Response.json({ upcoming: false, closing: false });
+      case '/api/me/notifications/preferences':
+        if (switched) return Response.json(disabledReminders);
         if (options?.method === 'PUT') settings = JSON.parse(String(options.body));
         return Response.json(settings);
       case '/api/me/day': return Response.json({ date: '2026-11-27', timezone: 'UTC', scheduleStatus: 'unavailable', items: [] });
@@ -108,17 +116,16 @@ it.each(['sign out', 'session expiry', 'a lost registration response'])('keeps A
   renderPatient(fetch);
   const user = userEvent.setup();
   await screen.findByRole('heading', { name: 'My Day' });
-  expect(screen.queryByRole('region', { name: 'Notifications' })).toBeNull();
+  expect(screen.queryByRole('region', { name: 'Medication Reminders' })).toBeNull();
   await user.click(screen.getByRole('link', { name: 'Settings' }));
-  const notifications = within(await screen.findByRole('region', { name: 'Notifications' }));
-  await user.click(await notifications.findByRole('button', { name: 'Enable notifications on this device' }));
-  await notifications.findByText(lostResponse ? /Could not enable notifications/ : 'Notifications are enabled on this device.');
+  await user.click(await screen.findByRole('button', { name: 'Enable notifications on this device' }));
+  await screen.findByText(lostResponse ? /Could not enable notifications/ : 'Notifications are enabled on this device.');
   expect(PushNotifications.requestPermissions).toHaveBeenCalledTimes(1);
   expect(fetch).toHaveBeenCalledWith('/api/me/notifications/device', expect.objectContaining({
     method: 'POST', body: JSON.stringify({ token: 'android-token' }),
   }));
-  await user.click(notifications.getByRole('checkbox', { name: /medication.*at the scheduled time.*group.*10 minutes before/i }));
-  await waitFor(() => expect(settings).toEqual({ upcoming: true, closing: false }));
+  await user.click(screen.getByRole('checkbox', { name: 'Scheduled doses' }));
+  await waitFor(() => expect(settings).toEqual({ ...disabledReminders, scheduledDoses: true }));
   await user.click(screen.getByRole('link', { name: 'My Day' }));
   await screen.findByText('Your schedule is not available yet.');
   const daysBeforeTap = fetch.mock.calls.filter(([path]) => path === '/api/me/day').length;
@@ -144,12 +151,12 @@ it.each(['sign out', 'session expiry', 'a lost registration response'])('keeps A
     body: JSON.stringify({ username: nextAccount.username, password: 'test', notificationDeviceToken: 'android-token' }),
   }));
   expect(PushNotifications.removeAllDeliveredNotifications).toHaveBeenCalledTimes(expired ? 1 : 2);
-  expect((await screen.findByRole<HTMLInputElement>('checkbox', { name: /Medication.*group/i })).checked).toBe(lostResponse);
+  expect((await screen.findByRole<HTMLInputElement>('checkbox', { name: 'Scheduled doses' })).checked).toBe(lostResponse);
   await act(async () => previousRegistration?.({ value: 'late-token' } as never));
   expect(fetch.mock.calls.filter(([path]) => path === '/api/me/notifications/device')).toHaveLength(1);
 });
 
-it('keeps both preferences available after Android denies permission without registering', async () => {
+it('keeps all preferences available after Android denies permission without registering', async () => {
   vi.mocked(PushNotifications.addListener).mockResolvedValue({ remove: async () => {} });
   vi.mocked(PushNotifications.checkPermissions).mockResolvedValue({ receive: 'prompt' });
   vi.mocked(PushNotifications.requestPermissions).mockResolvedValue({ receive: 'prompt-with-rationale' });
@@ -157,7 +164,7 @@ it('keeps both preferences available after Android denies permission without reg
     switch (path) {
       case '/api/auth/session': return Response.json({ name: 'Alex', username: 'alex', role: 'patient' });
       case '/api/me/day': return Response.json({ date: '2026-11-27', timezone: 'UTC', scheduleStatus: 'unavailable', items: [] });
-      default: return Response.json({ upcoming: false, closing: false });
+      default: return Response.json(disabledReminders);
     }
   });
   renderPatient(fetch, '/settings');
@@ -165,7 +172,7 @@ it('keeps both preferences available after Android denies permission without reg
   await screen.findByText(/Allow Medspread notifications in Android settings/);
   expect(PushNotifications.register).not.toHaveBeenCalled();
   expect(screen.getAllByRole<HTMLInputElement>('checkbox').map(({ checked, disabled }) => [checked, disabled]))
-    .toEqual([[false, false], [false, false]]);
+    .toEqual([[false, false], [false, false], [false, false]]);
 });
 
 it('requires an explicit debug recipient and a fresh exact preview before sending', async () => {
@@ -225,7 +232,7 @@ it.each(['Requests', 'Settings'])('opens and reloads My Day when an Android remi
     switch (path) {
       case '/api/auth/session': return Response.json({ name: 'Alex', username: 'alex', role: 'patient' });
       case '/api/me/day': return Response.json({ date: '2026-11-27', timezone: 'UTC', scheduleStatus: 'unavailable', items: [] });
-      case '/api/me/notifications': return Response.json({ upcoming: true, closing: true });
+      case '/api/me/notifications/preferences': return Response.json({ scheduledDoses: true, upcomingGroups: true, closing: true });
       case '/api/me/requests': return Response.json([]);
       default: return new Response(null, { status: 404 });
     }

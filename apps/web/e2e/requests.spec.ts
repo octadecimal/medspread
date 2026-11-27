@@ -112,7 +112,24 @@ test('patient sends a request on mobile and the named staff member completes it'
   await settings.click();
   await expect(page).toHaveURL('/settings');
   await expect(settings).toHaveAttribute('aria-current', 'page');
-  await expect(page.getByRole('heading', { name: 'Notifications' })).toBeVisible();
+  const medication = page.getByRole('region', { name: 'Medication Reminders' });
+  const groups = page.getByRole('region', { name: 'Group Reminders' });
+  const doses = medication.getByRole('checkbox', { name: 'Scheduled doses' });
+  const closing = medication.getByRole('checkbox', { name: 'Window closing' });
+  const upcoming = groups.getByRole('checkbox', { name: 'Upcoming groups' });
+  for (const checkbox of [doses, closing, upcoming]) {
+    await expect(checkbox).toBeVisible();
+    await expect(checkbox).toHaveCSS('width', '18px');
+    await expect(checkbox).toHaveCSS('height', '18px');
+    expect((await checkbox.locator('..').boundingBox())!.height).toBeGreaterThanOrEqual(48);
+  }
+  await expect(doses).toHaveAccessibleDescription('10 minutes before and at the scheduled time');
+  await expect(closing).toHaveAccessibleDescription('15 minutes before the window closes');
+  await expect(upcoming).toHaveAccessibleDescription('10 minutes before group starts');
+  await groups.getByText('10 minutes before group starts').click();
+  await expect(upcoming).toBeChecked();
+  await expect(doses).not.toBeChecked();
+  await expect(closing).not.toBeChecked();
   await page.setViewportSize({ width: 1000, height: 670 });
   await expect(nav).not.toHaveCSS('position', 'fixed');
   await expect(settings.locator('span')).toBeVisible();
