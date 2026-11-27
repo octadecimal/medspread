@@ -6,7 +6,7 @@ test('switches from named staff to a read-only patient session across tabs', asy
   const picker = page.getByRole('combobox', { name: 'Account' });
   const signIn = page.getByRole('button', { name: 'Sign in' });
   const signOut = page.getByRole('button', { name: 'Sign out' });
-  for (const title of ['Doctor', 'Nurse', 'Tech', 'Therapist', 'Kitchen']) {
+  for (const title of ['Doctor', 'Nurse', 'Tech', 'Therapist', 'Kitchen', 'Case Manager']) {
     await expect(picker.getByRole('option', { name: `[${title}] Test ${title}` })).toHaveCount(1);
   }
   await picker.selectOption({ label: '[Doctor] Test Doctor' });

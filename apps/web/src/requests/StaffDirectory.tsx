@@ -45,7 +45,7 @@ export function StaffDirectory() {
           <label>Job title
             <select name="jobTitle" defaultValue="" required>
               <option value="" disabled>Select a job title</option>
-              {['Doctor', 'Nurse', 'Tech', 'Therapist', 'Kitchen'].map((title) => <option key={title}>{title}</option>)}
+              {['Doctor', 'Nurse', 'Tech', 'Therapist', 'Kitchen', 'Case Manager'].map((title) => <option key={title}>{title}</option>)}
             </select>
           </label>
         </div>

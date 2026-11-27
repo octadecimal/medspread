@@ -8,10 +8,12 @@ import { DataSource } from 'typeorm';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createApp } from '../src/main';
 import { databaseOptions } from '../src/database/data-source';
+import { seedDevelopmentStaff } from '../src/database/seed-development-staff';
 
 let app: Awaited<ReturnType<typeof createApp>>;
 const doctor = { username: 'test.doctor', name: 'Test Doctor', jobTitle: 'Doctor', role: 'staff' };
 const seededStaff = [
+  { username: 'test.case.manager', name: 'Test Case Manager', jobTitle: 'Case Manager', role: 'staff' },
   doctor,
   { username: 'test.kitchen', name: 'Test Kitchen', jobTitle: 'Kitchen', role: 'staff' },
   { username: 'test.nurse', name: 'Test Nurse', jobTitle: 'Nurse', role: 'staff' },
@@ -122,7 +124,7 @@ it('backfills patients and existing patient write receipts when upgrading a data
     const staff = await open('development', database);
     const seededDoctor = { ...doctor, username: 'test.doctor2' };
     await staff.get('/api/auth/accounts').expect(200, [
-      seededDoctor, ...seededStaff.slice(1),
+      seededStaff[0], seededDoctor, ...seededStaff.slice(2),
       { username: 'admin2', name: 'Admin', role: 'patient' },
       { username: 'jane.smith', name: 'Jane Smith', role: 'patient' },
       { username: 'jane.smith2', name: 'Jane Smith', role: 'patient' },
@@ -133,6 +135,37 @@ it('backfills patients and existing patient write receipts when upgrading a data
     expect(await app.get(DataSource).query('PRAGMA foreign_key_check')).toEqual([]);
   } finally {
     if (legacy.isInitialized) await legacy.destroy();
+    await app?.close();
+    await rm(folder, { recursive: true, force: true });
+  }
+});
+
+it('adds the case manager once to a database with a legacy staff seed receipt', async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'medspread-staff-upgrade-'));
+  const database = join(folder, 'staff.sqlite');
+  try {
+    await open('development', database);
+    const db = app.get(DataSource);
+    await db.query("DELETE FROM staff_member WHERE username IN ('test.case.manager', 'test.nurse')");
+    await db.query("DELETE FROM mutation_receipt WHERE key = 'debug:seed-staff:case-manager'");
+    await db.query("UPDATE staff_member SET job_title = 'Edited title' WHERE username = 'test.tech'");
+    const before = await db.query('SELECT * FROM staff_member ORDER BY username');
+    await app.close();
+
+    const api = await open('development', database);
+    const upgraded = app.get(DataSource);
+    const records = await upgraded.query('SELECT * FROM staff_member ORDER BY username');
+    expect(records.filter((row: { username: string }) => row.username !== 'test.case.manager')).toEqual(before);
+    expect(records.filter((row: { username: string }) => row.username === 'test.case.manager')).toMatchObject([
+      { name: 'Test Case Manager', job_title: 'Case Manager' },
+    ]);
+    await login(api, 'test.doctor').expect(200);
+    await upgraded.transaction(seedDevelopmentStaff);
+    expect(await upgraded.query('SELECT * FROM staff_member ORDER BY username')).toEqual(records);
+    await upgraded.query("DELETE FROM staff_member WHERE username = 'test.case.manager'");
+    await upgraded.transaction(seedDevelopmentStaff);
+    expect(await upgraded.query('SELECT * FROM staff_member ORDER BY username')).toEqual(before);
+  } finally {
     await app?.close();
     await rm(folder, { recursive: true, force: true });
   }

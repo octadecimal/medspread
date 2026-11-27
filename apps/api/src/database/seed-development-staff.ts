@@ -4,12 +4,10 @@ import { availableAccountUsername } from '../patients/patient-username';
 import { StaffMemberEntity } from '../requests/request.entities';
 import { MutationReceiptEntity, readReceipt } from './versioned-write';
 
-const route = 'debug:seed-staff';
-const input = { idempotencyKey: route };
-
-export async function seedDevelopmentStaff(manager: EntityManager) {
+async function seedStaff(manager: EntityManager, route: string, jobTitles: string[]) {
+  const input = { idempotencyKey: route };
   if (await readReceipt<null>(manager, route, input) !== undefined) return;
-  for (const jobTitle of ['Doctor', 'Nurse', 'Tech', 'Therapist', 'Kitchen']) {
+  for (const jobTitle of jobTitles) {
     const name = 'Test ' + jobTitle;
     const username = await availableAccountUsername(manager, name, 'staff');
     await manager.insert(StaffMemberEntity, { id: randomUUID(), name, username, jobTitle });
@@ -17,4 +15,9 @@ export async function seedDevelopmentStaff(manager: EntityManager) {
   await manager.insert(MutationReceiptEntity, {
     key: input.idempotencyKey, request: JSON.stringify([route, input]), response: 'null',
   });
+}
+
+export async function seedDevelopmentStaff(manager: EntityManager) {
+  await seedStaff(manager, 'debug:seed-staff', ['Doctor', 'Nurse', 'Tech', 'Therapist', 'Kitchen']);
+  await seedStaff(manager, 'debug:seed-staff:case-manager', ['Case Manager']);
 }

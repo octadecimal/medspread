@@ -69,7 +69,7 @@ Open the local development app, select a named staff account such as **[Doctor] 
 
 Patient usernames come from their names. Two patients named Jane Smith receive `jane.smith` and `jane.smith2`. The username stays with the record when staff change the patient's name. **My Day** shows the patient's schedule for today in the clinic timezone. Items appear in scheduled order. For an unscheduled medication, the list uses the time it was given. Items with neither time appear last. Staff generate the schedule and record dose outcomes in the back office.
 
-The development API seeds Test Doctor, Test Nurse, Test Tech, Test Therapist, and Test Kitchen before sign-in. Staff can also run **Settings → Debug → Seed staff**. That action preserves existing accounts and is safe to repeat. In **Settings → Staff directory**, choose Doctor, Nurse, Tech, Therapist, or Kitchen when adding a staff member.
+The development API seeds Test Doctor, Test Nurse, Test Tech, Test Therapist, Test Kitchen, and Test Case Manager before sign-in. Staff can also run **Settings → Debug → Seed staff**. That action preserves existing accounts and is safe to repeat. In **Settings → Staff directory**, choose Doctor, Nurse, Tech, Therapist, Kitchen, or Case Manager when adding a staff member.
 
 ## Daily workflow
 

@@ -249,12 +249,12 @@ it('runs the Settings debug actions and signs staff out after a confirmed reset'
   await screen.findByRole('heading', { name: 'Clinic settings' });
 });
 
-it('offers five job titles when adding staff and displays existing free-text titles', async () => {
+it('offers six job titles when adding staff and displays existing free-text titles', async () => {
   const existing = { id: 'existing', name: 'Avery Brooks', username: 'avery.brooks', jobTitle: 'Care coordinator' };
   const fetch = vi.fn<typeof globalThis.fetch>(async (path, options) => {
     if (path !== '/api/staff') return Response.json({});
     if (options?.method === 'POST') {
-      return Response.json({ id: 'new', name: 'Morgan Bell', username: 'morgan.bell', jobTitle: 'Nurse' }, { status: 201 });
+      return Response.json({ id: 'new', name: 'Morgan Bell', username: 'morgan.bell', jobTitle: 'Case Manager' }, { status: 201 });
     }
     return Response.json([existing]);
   });
@@ -263,14 +263,14 @@ it('offers five job titles when adding staff and displays existing free-text tit
   await screen.findByText('Care coordinator');
   const jobTitle = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Job title' });
   expect(within(jobTitle).getAllByRole<HTMLOptionElement>('option').filter(({ value }) => value)
-    .map(({ value }) => value)).toEqual(['Doctor', 'Nurse', 'Tech', 'Therapist', 'Kitchen']);
+    .map(({ value }) => value)).toEqual(['Doctor', 'Nurse', 'Tech', 'Therapist', 'Kitchen', 'Case Manager']);
   const user = userEvent.setup();
   await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Morgan Bell');
-  await user.selectOptions(jobTitle, 'Nurse');
+  await user.selectOptions(jobTitle, 'Case Manager');
   await user.click(screen.getByRole('button', { name: 'Add staff member' }));
   await screen.findByText('Staff member added.');
   const submission = fetch.mock.calls.find(([path, options]) => path === '/api/staff' && options?.method === 'POST');
-  expect(JSON.parse(String(submission?.[1]?.body))).toEqual({ name: 'Morgan Bell', jobTitle: 'Nurse', idempotencyKey: expect.any(String) });
+  expect(JSON.parse(String(submission?.[1]?.body))).toEqual({ name: 'Morgan Bell', jobTitle: 'Case Manager', idempotencyKey: expect.any(String) });
 });
 
 it.each([[false, true], [true, false]])('hides Settings debug actions with DEV=%s and server mode=%s', async (dev, serverMode) => {

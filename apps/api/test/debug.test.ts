@@ -39,7 +39,7 @@ it.each([[false, 'development'], [true, 'test']] as const)('keeps debug endpoint
   await api.delete('/api/debug/database').expect(404);
 });
 
-it('keeps the five startup staff and existing accounts through repeated debug seeding', async () => {
+it('keeps the six startup staff and existing accounts through repeated debug seeding', async () => {
   const api = await open(true);
   const server = app!.getHttpServer();
   const { body: patient }: { body: Patient } = await api.post('/api/patients')
@@ -60,6 +60,7 @@ it('keeps the five startup staff and existing accounts through repeated debug se
   expect(records).toContainEqual(staff);
   const seeded = records.filter(({ id }) => id !== staff.id);
   expect(seeded.map(({ name, jobTitle, username }) => [name, jobTitle, username])).toEqual([
+    ['Test Case Manager', 'Case Manager', 'test.case.manager'],
     ['Test Doctor', 'Doctor', 'test.doctor'],
     ['Test Kitchen', 'Kitchen', 'test.kitchen'],
     ['Test Nurse', 'Nurse', 'test.nurse'],
@@ -251,7 +252,7 @@ it('resets application data and sessions and restores access through seeded staf
   await api.get('/api/clinic-settings').expect(401);
   for (const { tableName, target } of db.entityMetadatas) {
     expect(await db.query(`SELECT COUNT(*) AS count FROM "${tableName}"`), tableName)
-      .toEqual([{ count: target === StaffMemberEntity ? 5 : target === ClinicSettingsEntity || target === MutationReceiptEntity ? 1 : 0 }]);
+      .toEqual([{ count: target === StaffMemberEntity ? 6 : target === MutationReceiptEntity ? 2 : target === ClinicSettingsEntity ? 1 : 0 }]);
   }
   const signedBackIn = await staffSession(app!);
   const { body: currentStaff }: { body: StaffMember[] } = await signedBackIn.get('/api/staff').expect(200);
