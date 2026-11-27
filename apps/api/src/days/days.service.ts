@@ -22,10 +22,8 @@ export async function findDay(manager: EntityManager, key: DayKey) {
   return day;
 }
 
-export async function clinicSettings(manager: EntityManager) {
-  const clinic = await manager.findOneBy(ClinicSettingsEntity, { id: 1 });
-  if (!clinic) throw new ConflictException('Configure the clinic timezone and medication window before creating a day.');
-  return clinic;
+export function clinicSettings(manager: EntityManager) {
+  return manager.findOneByOrFail(ClinicSettingsEntity, { id: 1 });
 }
 
 export async function baselineWindow(manager: EntityManager, patient: Patient, date: string, clinic: ClinicSettingsEntity) {

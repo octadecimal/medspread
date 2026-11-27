@@ -42,13 +42,13 @@ function useToday() {
       try {
         const [patients, clinic] = await Promise.all([
           apiRequest<Patient[]>('/patients', { signal }),
-          apiRequest<ClinicSettings | null>('/clinic-settings', { signal }),
+          apiRequest<ClinicSettings>('/clinic-settings', { signal }),
         ]);
         if (signal.aborted) return;
         const active = patients.filter((patient) => !patient.archivedAt);
         const now = new Date();
-        const header = { request, timezone: clinic?.timezone, patientCount: active.length, now };
-        if (!clinic || !active.length) {
+        const header = { request, timezone: clinic.timezone, patientCount: active.length, now };
+        if (!active.length) {
           setSnapshot({ ...header, days: [] });
           return;
         }
@@ -161,9 +161,6 @@ export function Today() {
     {error && <p className="error" role="alert">Today’s schedules could not be loaded. {error} Use Refresh to retry.</p>}
     {review?.incomplete && <p className="error" role="alert">Today’s schedules are incomplete. Use Refresh to retry.</p>}
     {patientCount === 0 && <p className="card muted">No active patients. <Link className="text-blue-800 underline" to="/patients">Patients</Link></p>}
-    {days && !timezone && <p className="card muted">
-      Set the clinic timezone and medication window in <Link className="text-blue-800 underline" to="/settings">Settings</Link> to view schedules.
-    </p>}
     <section className="card" aria-labelledby="today-attention">
       <h2 id="today-attention">Needs attention</h2>
       <ul className="daily-list">

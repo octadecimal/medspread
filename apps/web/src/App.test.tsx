@@ -14,12 +14,14 @@ afterEach(() => {
 });
 
 it('runs the Settings debug actions and requires confirmation before resetting the database', async () => {
-  let settings = { timezone: 'UTC', medicationWindow: { start: '07:00', end: '19:00' } } as object | null;
+  let settings = { timezone: 'UTC', medicationWindow: { start: '07:00', end: '19:00' } };
   const fetch = vi.fn<typeof globalThis.fetch>(async (path, options) => {
     switch (String(path)) {
       case '/api/runtime-config': return Response.json({ allowFutureAdministrations: true, debugTools: true });
       case '/api/clinic-settings': return Response.json(settings);
-      case '/api/debug/database': if (options?.method === 'DELETE') settings = null; break;
+      case '/api/debug/database': if (options?.method === 'DELETE') {
+        settings = { timezone: 'America/Los_Angeles', medicationWindow: { start: '06:00', end: '22:00' } };
+      } break;
     }
     return new Response(null, { status: 204 });
   });
@@ -44,7 +46,7 @@ it('runs the Settings debug actions and requires confirmation before resetting t
   await user.click(drop);
   await debug.findByText('Database reset.');
   expect(fetch).toHaveBeenCalledWith('/api/debug/database', { method: 'DELETE' });
-  expect(await screen.findByText('Set the clinic timezone and medication window to configure the clinic.')).toBeTruthy();
+  expect((await screen.findByLabelText<HTMLInputElement>('IANA timezone')).value).toBe('America/Los_Angeles');
 });
 
 it.each([[false, true], [true, false]])('hides Settings debug actions with DEV=%s and server mode=%s', async (dev, serverMode) => {

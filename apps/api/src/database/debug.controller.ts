@@ -8,6 +8,7 @@ import { clinicSettings, ensurePatientDay } from '../days/days.service';
 import { PatientEntity, PatientMeetingRevisionEntity } from '../patients/patient.entities';
 import { addMeetingRevision, addRegimenRevision } from '../patients/patients.service';
 import { localDateAt } from '../scheduling/schedule-time';
+import { seedClinicSettings } from '../settings/clinic-settings.entity';
 import { onConnection } from './connection-queue';
 import { MutationReceiptEntity } from './versioned-write';
 
@@ -116,6 +117,7 @@ export class DebugController {
       await manager.query('DROP TRIGGER administration_discrepancy_no_delete');
       await manager.query('PRAGMA defer_foreign_keys = ON');
       for (const { target } of this.database.entityMetadatas) await manager.deleteAll(target);
+      await seedClinicSettings(manager);
       for (const { sql } of guards) await manager.query(sql);
     }));
   }
