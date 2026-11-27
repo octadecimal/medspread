@@ -6,7 +6,8 @@ import { apiRequest, jsonRequest } from './api';
 const support = registerPlugin<{ check(): Promise<{ available: boolean; enabled: boolean }> }>('NotificationSupport');
 const devicePath = '/me/notifications/device';
 const lastDeviceTokenKey = 'medspread:notification-device';
-type DeviceStatus = 'checking' | 'idle' | 'registering' | 'enabled' | 'blocked' | 'unavailable' | 'failed';
+const permissionRequestedKey = 'medspread:notification-permission-requested';
+type DeviceStatus = 'checking' | 'registering' | 'enabled' | 'blocked' | 'unavailable' | 'failed';
 
 export function isAndroidApp() {
   return Capacitor.getPlatform() === 'android';
@@ -34,7 +35,6 @@ export function useNativeNotifications(username: string, openDay: () => void) {
     let bound: string | undefined;
     let accepting = false;
     let checking = false;
-    let requested = Boolean(enrolled);
     let timer: number | undefined;
     let writes = Promise.resolve();
     const stop = () => {
@@ -69,10 +69,9 @@ export function useNativeNotifications(username: string, openDay: () => void) {
     const listeners = [action, registration, registrationError];
     const ready = Promise.all(listeners);
 
-    async function check(prompt: boolean) {
+    async function check(reason: 'sign-in' | 'resume' | 'retry') {
       if (signal.aborted || checking || (accepting && !bound)) return;
       checking = true;
-      if (prompt) requested = true;
       try {
         await ready;
         const system = await support.check();
@@ -84,7 +83,11 @@ export function useNativeNotifications(username: string, openDay: () => void) {
         let { receive } = await PushNotifications.checkPermissions();
         let { enabled } = system;
         if (signal.aborted) return;
-        if (prompt && (receive === 'prompt' || receive === 'prompt-with-rationale')) {
+        const firstPrompt = reason === 'sign-in' && receive === 'prompt'
+          && !localStorage.getItem(permissionRequestedKey) && !notificationDeviceToken();
+        const retry = reason === 'retry' && (receive === 'prompt' || receive === 'prompt-with-rationale');
+        if (firstPrompt || retry) {
+          localStorage.setItem(permissionRequestedKey, '1');
           ({ receive } = await PushNotifications.requestPermissions());
           ({ enabled } = await support.check());
         }
@@ -95,15 +98,15 @@ export function useNativeNotifications(username: string, openDay: () => void) {
           bound = undefined;
           if (enrolled && !signal.aborted) {
             await apiRequest(devicePath, { ...jsonRequest('DELETE', { token: enrolled }), signal }, 10_000);
+            if (!signal.aborted) {
+              localStorage.removeItem(storageKey);
+              enrolled = null;
+            }
           }
-          if (!signal.aborted) setStatus(requested || receive !== 'prompt' ? 'blocked' : 'idle');
+          if (!signal.aborted) setStatus('blocked');
           return;
         }
         if (bound) return;
-        if (!requested) {
-          setStatus('idle');
-          return;
-        }
         accepting = true;
         setStatus('registering');
         timer = window.setTimeout(fail, 20_000);
@@ -116,10 +119,10 @@ export function useNativeNotifications(username: string, openDay: () => void) {
     }
 
     const resumed = () => {
-      if (document.visibilityState === 'visible') void check(false);
+      if (document.visibilityState === 'visible') void check('resume');
     };
-    enable.current = () => void check(true);
-    void check(false);
+    enable.current = () => void check('retry');
+    void check('sign-in');
     document.addEventListener('visibilitychange', resumed);
     return () => {
       controller.abort();

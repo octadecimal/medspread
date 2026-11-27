@@ -119,6 +119,7 @@ test('patient sends a request on mobile and the named staff member completes it'
   const upcoming = groups.getByRole('checkbox', { name: 'Upcoming groups' });
   for (const checkbox of [doses, closing, upcoming]) {
     await expect(checkbox).toBeVisible();
+    await expect(checkbox).toBeChecked();
     await expect(checkbox).toHaveCSS('width', '18px');
     await expect(checkbox).toHaveCSS('height', '18px');
     expect((await checkbox.locator('..').boundingBox())!.height).toBeGreaterThanOrEqual(48);
@@ -127,9 +128,9 @@ test('patient sends a request on mobile and the named staff member completes it'
   await expect(closing).toHaveAccessibleDescription('15 minutes before the window closes');
   await expect(upcoming).toHaveAccessibleDescription('10 minutes before group starts');
   await groups.getByText('10 minutes before group starts').click();
-  await expect(upcoming).toBeChecked();
-  await expect(doses).not.toBeChecked();
-  await expect(closing).not.toBeChecked();
+  await expect(upcoming).not.toBeChecked();
+  await expect(doses).toBeChecked();
+  await expect(closing).toBeChecked();
   await page.setViewportSize({ width: 1000, height: 670 });
   await expect(nav).not.toHaveCSS('position', 'fixed');
   await expect(settings.locator('span')).toBeVisible();

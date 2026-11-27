@@ -13,7 +13,7 @@ type DeviceSession = { deviceSessionKey: string; lifetime: AbortController; expi
 type TestNotification = { patientId: string; kind: keyof typeof testNotifications };
 type Recipient = Pick<PatientEntity, 'id' | 'name' | 'username'> & { deviceCount: number };
 
-const defaults: Preferences = { scheduledDoses: false, upcomingGroups: false, closing: false };
+const defaults: Preferences = { scheduledDoses: true, upcomingGroups: true, closing: true };
 const testNotifications = {
   medication: { title: 'Medspread test · Upcoming medication', body: 'Example medication is scheduled for 9:00 AM.' },
   ready: { title: 'Medspread test · Medication is ready now', body: readyBody('9:00 AM') },
@@ -139,8 +139,8 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     const pending = await onConnection(this.database, async () => {
       const { manager } = this.database;
       if (!await activePatient(manager, patientId)) throw new NotFoundException('Patient not found.');
-      const preferences = await manager.findOneBy(NotificationPreferenceEntity, { patientId });
-      if (!preferences?.[category[kind]]) return 'This patient has this reminder category turned off.';
+      const preferences = await manager.findOneBy(NotificationPreferenceEntity, { patientId }) ?? defaults;
+      if (!preferences[category[kind]]) return 'This patient has this reminder category turned off.';
       const devices = await manager.findBy(NotificationDeviceEntity, { patientId });
       if (!devices.length) return 'This patient has no registered devices.';
       if (!transport) return 'Push delivery is disabled.';
@@ -161,10 +161,10 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     const patients: { id: string }[] = await onConnection(this.database, async () => {
       await this.database.manager.delete(NotificationDeliveryEntity, { expiresAt: LessThanOrEqual(Date.now()) });
       return this.database.query(`
-        SELECT patient.id FROM patient JOIN notification_preference AS pref ON pref.patient_id = patient.id
-        WHERE patient.archived_at IS NULL AND (pref.scheduled_doses OR pref.upcoming_groups OR pref.closing)
+        SELECT patient.id FROM patient LEFT JOIN notification_preference AS pref ON pref.patient_id = patient.id
+        WHERE patient.archived_at IS NULL AND COALESCE(pref.scheduled_doses OR pref.upcoming_groups OR pref.closing, ?)
           AND EXISTS (SELECT 1 FROM notification_device WHERE patient_id = patient.id)
-      `);
+      `, [Number(defaults.scheduledDoses || defaults.upcomingGroups || defaults.closing)]);
     });
     const pending: Promise<PushOutcome>[] = [];
     try {
@@ -179,8 +179,8 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     return onConnection(this.database, async () => {
       const { manager } = this.database;
       const patient = await activePatient(manager, id);
-      const options = await manager.findOneBy(NotificationPreferenceEntity, { patientId: id });
-      if (!patient || !options) return;
+      if (!patient) return;
+      const options = await manager.findOneBy(NotificationPreferenceEntity, { patientId: id }) ?? defaults;
       const devices = await manager.findBy(NotificationDeviceEntity, { patientId: id });
       const candidates = await readNotificationCandidates(manager, patient, Date.now());
       for (const candidate of candidates) {

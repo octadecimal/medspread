@@ -3,9 +3,9 @@ import type { Patient } from '@medspread/contracts';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { createApp } from '../src/main';
 import { PatientNotifications1795564800010 } from '../src/database/migrations/PatientNotifications';
-import type { PushTransport } from '../src/notifications/firebase-push';
+import { createApp } from '../src/main';
+import { firebasePushTransport, type PushTransport } from '../src/notifications/firebase-push';
 import { NotificationsService } from '../src/notifications/notifications.service';
 import * as candidates from '../src/notifications/notification-candidates';
 import { rollBackTo } from './roll-back-to';
@@ -13,6 +13,7 @@ import { staffSession } from './staff-session';
 
 const preferences = '/api/me/notifications';
 const splitPreferences = preferences + '/preferences';
+const defaultSplitPreferences = { scheduledDoses: true, upcomingGroups: true, closing: true };
 const device = preferences + '/device';
 const debug = '/api/debug/notifications';
 let app: Awaited<ReturnType<typeof createApp>>;
@@ -21,6 +22,7 @@ beforeEach(async () => {
   vi.stubEnv('NODE_ENV', 'development');
   vi.stubEnv('MEDSPREAD_ALLOW_FUTURE_ADMINISTRATIONS', '1');
   vi.stubEnv('MEDSPREAD_FCM_ENABLED', undefined);
+  vi.stubEnv('GOOGLE_APPLICATION_CREDENTIALS', undefined);
   app = await createApp(':memory:');
   await app.init();
 });
@@ -43,7 +45,7 @@ it('persists only the signed-in patient’s own notification options', async () 
   const staff = await staffSession(app);
   const first = await addPatient(staff, 'First patient');
   const second = await addPatient(staff, 'Second patient');
-  const defaults = { upcoming: false, closing: false };
+  const defaults = { upcoming: true, closing: true };
   await request(app.getHttpServer()).get(preferences).expect(401);
   await staff.get(preferences).expect(403);
   await first.api.get(preferences).expect(200, defaults);
@@ -60,6 +62,7 @@ it('backfills both reminder categories for existing opt-ins and opt-outs', async
   const staff = await staffSession(app);
   const optedIn = await addPatient(staff, 'Opted in');
   const optedOut = await addPatient(staff, 'Opted out');
+  const unsaved = await addPatient(staff, 'No saved preferences');
   const db = app.get(DataSource);
   await rollBackTo(db, PatientNotifications1795564800010.name);
   await db.query('INSERT INTO notification_preference (patient_id, upcoming, closing) VALUES (?, 1, 0), (?, 0, 1)',
@@ -68,6 +71,7 @@ it('backfills both reminder categories for existing opt-ins and opt-outs', async
 
   await optedIn.api.get(splitPreferences).expect(200, { scheduledDoses: true, upcomingGroups: true, closing: false });
   await optedOut.api.get(splitPreferences).expect(200, { scheduledDoses: false, upcomingGroups: false, closing: true });
+  await unsaved.api.get(splitPreferences).expect(200, defaultSplitPreferences);
 });
 
 it('keeps the legacy preference payload compatible and preserves split settings on closing-only edits', async () => {
@@ -75,7 +79,7 @@ it('keeps the legacy preference payload compatible and preserves split settings 
   const { api } = await addPatient(staff, 'Split preferences');
   const options = { scheduledDoses: false, upcomingGroups: true, closing: false };
   await staff.get(splitPreferences).expect(403);
-  await api.get(splitPreferences).expect(200, { ...options, upcomingGroups: false });
+  await api.get(splitPreferences).expect(200, defaultSplitPreferences);
   await api.put(splitPreferences).send({ ...options, upcomingGroups: 'true' }).expect(400);
   await api.put(splitPreferences).send(options).expect(200, options);
   await api.get(preferences).expect(200, { upcoming: true, closing: false });
@@ -182,6 +186,7 @@ it('honors independent preferences, uses the occurrence deadline, and keeps clai
   const { patient, api } = await addPatient(staff, 'Scheduled reminder patient');
   const other = await addPatient(staff, 'Opted-out patient');
   await api.put(preferences).send({ upcoming: true, closing: false }).expect(200);
+  await other.api.put(preferences).send({ upcoming: false, closing: false }).expect(200);
   await api.post(device).send({ token: 'schedule-device' }).expect(204);
   await other.api.post(device).send({ token: 'opted-out-device' }).expect(204);
   const now = Date.now();
@@ -203,6 +208,35 @@ it('honors independent preferences, uses the occurrence deadline, and keeps clai
   await staff.post('/api/patients/' + patient.id + '/archive').send({ idempotencyKey: randomUUID(), expectedVersion: 1 }).expect(200);
   await firstScan.dispatch();
   expect(transport).toHaveBeenCalledTimes(1);
+});
+
+it('dispatches each reminder type on a registered device with default preferences', async () => {
+  const staff = await staffSession(app);
+  const { patient, api } = await addPatient(staff, 'Default preferences patient');
+  await api.post(device).send({ token: 'default-reminder-device' }).expect(204);
+  const now = Date.now();
+  const kinds = ['medication', 'ready', 'group', 'closing'] as const;
+  vi.spyOn(candidates, 'readNotificationCandidates').mockResolvedValue(kinds.map((kind) => ({
+    id: kind, kind, title: kind, body: 'Reminder', dueAt: now, expiresAt: now + 60_000,
+  })));
+  const transport = vi.fn<PushTransport>().mockResolvedValue('accepted');
+  const notifications = new NotificationsService(app.get(DataSource), transport);
+  await notifications.dispatch();
+  expect(transport.mock.calls.map(([token, { title }]) => [token, title])).toEqual(
+    kinds.map((kind) => ['default-reminder-device', kind]),
+  );
+  expect((await notifications.sendTest({ patientId: patient.id, kind: 'closing' })).message).toMatch(/accepted 1 of 1/i);
+});
+
+it('enables FCM for explicitly configured ADC unless the delivery switch is off', () => {
+  expect(firebasePushTransport()).toBeNull();
+  vi.stubEnv('GOOGLE_APPLICATION_CREDENTIALS', 'test-adc.json');
+  expect(firebasePushTransport()).toBeTypeOf('function');
+  vi.stubEnv('MEDSPREAD_FCM_ENABLED', '0');
+  expect(firebasePushTransport()).toBeNull();
+  vi.stubEnv('GOOGLE_APPLICATION_CREDENTIALS', undefined);
+  vi.stubEnv('MEDSPREAD_FCM_ENABLED', '1');
+  expect(firebasePushTransport()).toBeTypeOf('function');
 });
 
 it('starts separate patients’ deliveries without waiting for the first provider response', async () => {
@@ -261,6 +295,7 @@ it('reports partial provider outcomes and removes an unregistered token', async 
   const transport = vi.fn<PushTransport>(async (token) => token === 'live-device' ? 'accepted' : 'unregistered');
   const notifications = new NotificationsService(app.get(DataSource), transport);
   const input = { patientId: patient.id, kind: 'closing' as const };
+  await api.put(preferences).send({ upcoming: true, closing: false }).expect(200);
   expect((await notifications.sendTest(input)).message).toMatch(/turned off/i);
   expect(transport).not.toHaveBeenCalled();
   await api.put(preferences).send({ upcoming: false, closing: true }).expect(200);

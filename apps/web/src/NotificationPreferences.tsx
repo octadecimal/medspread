@@ -65,7 +65,7 @@ export function NotificationPreferences({ device }: { device: ReturnType<typeof 
         {device.status === 'unavailable' && <p>This app build does not have push notifications configured.</p>}
         {device.status === 'failed' && <p className="error">Could not enable notifications. Try again.</p>}
       </div>
-      {(device.status === 'idle' || device.status === 'failed' || device.status === 'blocked') &&
+      {(device.status === 'failed' || device.status === 'blocked') &&
         <div><button type="button" onClick={device.enable}>Enable notifications on this device</button></div>}
     </>}
   </>;

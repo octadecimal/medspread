@@ -7,7 +7,8 @@ export type PushTransport = (token: string, text: NotificationText, expiresAt: n
 export const PUSH_TRANSPORT = Symbol('PUSH_TRANSPORT');
 
 export function firebasePushTransport(): PushTransport | null {
-  if (process.env.MEDSPREAD_FCM_ENABLED !== '1') return null;
+  const enabled = process.env.MEDSPREAD_FCM_ENABLED ?? (process.env.GOOGLE_APPLICATION_CREDENTIALS ? '1' : '0');
+  if (enabled !== '1') return null;
   const name = 'medspread-push';
   const messaging = getMessaging(getApps().find((app) => app.name === name) ?? initializeApp({}, name));
   return async (token, notification, expiresAt) => {

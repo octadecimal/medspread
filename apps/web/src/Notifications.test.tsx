@@ -118,7 +118,6 @@ it.each(['sign out', 'session expiry', 'a lost registration response'])('keeps A
   await screen.findByRole('heading', { name: 'My Day' });
   expect(screen.queryByRole('region', { name: 'Medication Reminders' })).toBeNull();
   await user.click(screen.getByRole('link', { name: 'Settings' }));
-  await user.click(await screen.findByRole('button', { name: 'Enable notifications on this device' }));
   await screen.findByText(lostResponse ? /Could not enable notifications/ : 'Notifications are enabled on this device.');
   expect(PushNotifications.requestPermissions).toHaveBeenCalledTimes(1);
   expect(fetch).toHaveBeenCalledWith('/api/me/notifications/device', expect.objectContaining({
@@ -146,33 +145,59 @@ it.each(['sign out', 'session expiry', 'a lost registration response'])('keeps A
   await user.selectOptions(picker, nextAccount.username);
   await user.click(screen.getByRole('button', { name: 'Sign in' }));
   await user.click(await screen.findByRole('link', { name: 'Settings' }));
-  await screen.findByRole('button', { name: 'Enable notifications on this device' });
+  await screen.findByText(lostResponse ? /Could not enable notifications/ : 'Notifications are enabled on this device.');
   expect(fetch).toHaveBeenCalledWith('/api/auth/login', expect.objectContaining({
     body: JSON.stringify({ username: nextAccount.username, password: 'test', notificationDeviceToken: 'android-token' }),
   }));
   expect(PushNotifications.removeAllDeliveredNotifications).toHaveBeenCalledTimes(expired ? 1 : 2);
+  expect(PushNotifications.requestPermissions).toHaveBeenCalledTimes(1);
   expect((await screen.findByRole<HTMLInputElement>('checkbox', { name: 'Scheduled doses' })).checked).toBe(lostResponse);
   await act(async () => previousRegistration?.({ value: 'late-token' } as never));
-  expect(fetch.mock.calls.filter(([path]) => path === '/api/me/notifications/device')).toHaveLength(1);
+  expect(fetch.mock.calls.filter(([path]) => path === '/api/me/notifications/device')).toHaveLength(2);
 });
 
-it('keeps all preferences available after Android denies permission without registering', async () => {
+it('prompts on patient sign-in and respects Android denial until the patient retries in Settings', async () => {
   vi.mocked(PushNotifications.addListener).mockResolvedValue({ remove: async () => {} });
   vi.mocked(PushNotifications.checkPermissions).mockResolvedValue({ receive: 'prompt' });
   vi.mocked(PushNotifications.requestPermissions).mockResolvedValue({ receive: 'prompt-with-rationale' });
+  const patient = { name: 'Alex', username: 'alex', role: 'patient' };
+  let signedIn = false;
   const fetch = vi.fn<typeof globalThis.fetch>(async (path) => {
     switch (path) {
-      case '/api/auth/session': return Response.json({ name: 'Alex', username: 'alex', role: 'patient' });
+      case '/api/auth/session': return Response.json(signedIn ? patient : null);
+      case '/api/auth/accounts': return Response.json([patient]);
+      case '/api/auth/login':
+        signedIn = true;
+        return Response.json(patient);
       case '/api/me/day': return Response.json({ date: '2026-11-27', timezone: 'UTC', scheduleStatus: 'unavailable', items: [] });
-      default: return Response.json(disabledReminders);
+      case '/api/me/notifications/preferences': return Response.json({ scheduledDoses: true, upcomingGroups: true, closing: true });
+      default: return new Response(null, { status: 404 });
     }
   });
-  renderPatient(fetch, '/settings');
-  await userEvent.click(await screen.findByRole('button', { name: 'Enable notifications on this device' }));
+  const view = renderPatient(fetch);
+  const user = userEvent.setup();
+  await screen.findByRole('combobox', { name: 'Account' });
+  expect(PushNotifications.requestPermissions).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('button', { name: 'Sign in' }));
+  await screen.findByRole('heading', { name: 'My Day' });
+  await waitFor(() => expect(PushNotifications.requestPermissions).toHaveBeenCalledTimes(1));
+  await user.click(screen.getByRole('link', { name: 'Settings' }));
   await screen.findByText(/Allow Medspread notifications in Android settings/);
+  view.unmount();
+
+  renderPatient(fetch, '/settings');
+  await screen.findByText(/Allow Medspread notifications in Android settings/);
+  expect(PushNotifications.requestPermissions).toHaveBeenCalledTimes(1);
   expect(PushNotifications.register).not.toHaveBeenCalled();
   expect(screen.getAllByRole<HTMLInputElement>('checkbox').map(({ checked, disabled }) => [checked, disabled]))
-    .toEqual([[false, false], [false, false], [false, false]]);
+    .toEqual([[true, false], [true, false], [true, false]]);
+
+  vi.mocked(PushNotifications.checkPermissions).mockResolvedValue({ receive: 'prompt-with-rationale' });
+  vi.mocked(PushNotifications.requestPermissions).mockResolvedValue({ receive: 'granted' });
+  await user.click(screen.getByRole('button', { name: 'Enable notifications on this device' }));
+  await screen.findByText('Enabling notifications…');
+  expect(PushNotifications.requestPermissions).toHaveBeenCalledTimes(2);
+  expect(PushNotifications.register).toHaveBeenCalledTimes(1);
 });
 
 it('requires an explicit debug recipient and a fresh exact preview before sending', async () => {

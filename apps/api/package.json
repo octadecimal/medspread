@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "nodemon --watch src --watch ../../packages/contracts/src --ext ts --exec \"node --env-file=development.env -r ts-node/register\" src/main.ts",
+    "dev": "nodemon --watch src --watch ../../packages/contracts/src --ext ts --exec \"node --env-file=development.env --env-file-if-exists=.env -r ts-node/register\" src/main.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "build": "tsc -p tsconfig.build.json"
