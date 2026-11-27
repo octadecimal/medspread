@@ -9,8 +9,9 @@ export type SchedulerMessage =
 
 const port = parentPort!;
 const send = (message: SchedulerMessage) => port.postMessage(message);
+const input = workerData as ScheduleInput;
 const start = performance.now();
 send({ type: 'started' });
-const result = searchSchedule(workerData as ScheduleInput, () => performance.now() - start >= 1750,
+const result = searchSchedule({ ...input, searchLimit: input.searchLimit ?? Infinity }, () => performance.now() - start >= 1750,
   (incumbent) => send({ type: 'incumbent', result: incumbent }));
 send({ type: 'complete', result, solverMs: performance.now() - start });

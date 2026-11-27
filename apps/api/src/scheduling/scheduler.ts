@@ -1,5 +1,5 @@
 import type {
-  RegimenMedication, ScheduleAssignment, ScheduleInput, ScheduleIssue, ScheduleResult,
+  LocalWindow, RegimenMedication, ScheduleAssignment, ScheduleInput, ScheduleIssue, ScheduleResult,
 } from '@medspread/contracts';
 import {
   type Anchor, byTime, compareDose, compareId, maximumViolation, minimumViolation, type OwnedDose, selectedDoses,
@@ -239,7 +239,7 @@ function solve(
   }
 
   const proposal = conflicts.size ? result('infeasible', conflicts)
-    : optimize(variables, anchorsByMed, fixed, calendar, startingActual, result, takeCandidate, onIncumbent);
+    : optimize(variables, anchorsByMed, fixed, calendar, startingActual, result, takeCandidate, shouldStop, onIncumbent);
   // A manual full-day plan can use earlier slots for medications with no actual at the global cutoff.
   if (proposal.status === 'infeasible' && !fullDay && !input.remainingOnly && !day.scheduleFrom && latest !== undefined
     && [...selectedGroups.keys()].some((id) => anchorsByMed.get(id)?.at(-1)?.time !== latest)) {
@@ -254,6 +254,7 @@ type ResultFactory = (status: ScheduleResult['status'], issues: Map<string, Sche
 function optimize(
   variables: Variable[], anchors: Map<string, Anchor[]>, fixed: Map<string, Set<string>>,
   calendar: Calendar, latest: number | undefined, result: ResultFactory, takeCandidate: () => boolean,
+  shouldStop: () => boolean,
   onIncumbent?: (result: ScheduleResult) => void,
 ) {
   const total = variables.length;
@@ -421,6 +422,22 @@ function optimize(
     return false;
   }
 
+  function withPlacement(anchor: Anchor, slot: Slot, covered: [LocalWindow, number][], index: number | undefined, descend: () => void) {
+    const { dose } = anchor;
+    const id = dose.medication.medicationId;
+    const missing = windowRules.get(id)?.missing;
+    const left = remaining.get(id)! - 1;
+    remaining.set(id, left);
+    placed.push(anchor);
+    chosen.set(dose.id, slot);
+    for (const [window] of covered) missing!.delete(window);
+    if ((index === undefined || canCoverFixed(id, index)) && (left > 0 || finishMedication(id))) descend();
+    for (const [window, last] of covered) missing!.set(window, last);
+    chosen.delete(dose.id);
+    placed.pop();
+    remaining.set(id, left + 1);
+  }
+
   function visit(index: number, coverage: number, delay: number, movement: number) {
     if (index === total) return record(coverage, delay, movement);
     if (best) {
@@ -436,9 +453,9 @@ function optimize(
     const id = variable.dose.medication.medicationId;
     const windowRule = windowRules.get(id);
     const earliest = variable.equivalent === undefined ? -Infinity : chosen.get(variable.equivalent)!.time;
-    const coveredWindows = (slot: Slot) => windowRule && [...windowRule.missing].filter(([window]) => within(slot.localTime, window));
+    const coveredWindows = (slot: Slot) => windowRule ? [...windowRule.missing].filter(([window]) => within(slot.localTime, window)) : [];
     const domain = preferStarts && windowRule?.missing.size
-      ? variable.domain.map((slot) => ({ slot, count: coveredWindows(slot)!.length }))
+      ? variable.domain.map((slot) => ({ slot, count: coveredWindows(slot).length }))
         .sort((a, b) => b.count - a.count).map(({ slot }) => slot)
       : variable.domain;
     for (const slot of domain) {
@@ -453,25 +470,134 @@ function optimize(
         report(conflicts, minimumViolation(anchor, other)!, [anchor, other]);
         continue;
       }
-      const left = remaining.get(id)! - 1;
-      remaining.set(id, left);
-      placed.push(anchor);
-      chosen.set(variable.dose.id, slot);
       const covered = coveredWindows(slot);
-      covered?.forEach(([window]) => windowRule!.missing.delete(window));
-      if (canCoverFixed(id, index) && (left > 0 || finishMedication(id))) {
-        visit(index + 1, coverage + (covered?.length ?? 0), delay + slot.delay,
-          movement + (variable.previous === null ? 0 : Math.abs(slot.time - variable.previous)));
-      }
-      covered?.forEach(([window, last]) => windowRule!.missing.set(window, last));
-      chosen.delete(variable.dose.id);
-      placed.pop();
-      remaining.set(id, left + 1);
+      withPlacement(anchor, slot, covered, index, () => visit(index + 1, coverage + covered.length, delay + slot.delay,
+        movement + (variable.previous === null ? 0 : Math.abs(slot.time - variable.previous))));
       if (exhausted) return;
     }
   }
 
-  visit(0, 0, 0, 0);
+  function visitChronologically() {
+    const times = [...new Set(variables.flatMap(({ domain }) => domain.map(({ time }) => time)))].sort((a, b) => a - b);
+    const timeIndex = new Map(times.map((time, index) => [time, index]));
+    const gap = (before: number, after: number) => square((after - before) * denominator - span);
+    // Ignore medication rules to find the cheapest possible continuation for each slot and dose count.
+    const gaps = times.map((before, index) => times.slice(index).map((after) => gap(before, after)));
+    const tail = [times.map((time) => square((end - time) * denominator))];
+    for (let count = 1; count < total; count += 1) {
+      if (!takeCandidate()) {
+        exhausted = true;
+        return;
+      }
+      const previous = tail[count - 1]!;
+      tail.push(gaps.map((row, index) => row.reduce<bigint | undefined>((best, cost, offset) => {
+        const next = cost + previous[index + offset]!;
+        return best === undefined || next < best ? next : best;
+      }, undefined)!));
+    }
+
+    const predecessors = new Map<string, string>();
+    const lastWithDomain = new Map<string, Variable>();
+    for (const variable of variables) {
+      const { day, dose, domain, previous } = variable;
+      const key = JSON.stringify([day.id, dose.medication.medicationId, domain.map(({ time }) => time).sort((a, b) => a - b)]);
+      const before = lastWithDomain.get(key);
+      // Uncrossing these assignments preserves hard rules and cannot increase movement or worsen a tie.
+      if (before && (before.previous === previous || (before.previous !== null && previous !== null && before.previous <= previous))) {
+        predecessors.set(dose.id, before.dose.id);
+      }
+      lastWithDomain.set(key, variable);
+    }
+
+    const capacities = [...groups].map(([id, group]) => {
+      const minimum = (group[0]!.dose.medication.rules.minIntervalMinutes ?? 0) * minute;
+      const times = [...new Set(group.flatMap(({ domain }) => domain.map(({ time }) => time)))].sort((a, b) => b - a);
+      // The union of the domains is a relaxation. Packing backward gives the latest possible start.
+      const latestStart = [Infinity];
+      let next = Infinity;
+      for (let count = 1; count <= group.length; count += 1) {
+        next = times.find((time) => time <= next - minimum) ?? -Infinity;
+        latestStart.push(next);
+      }
+      return { id, group, minimum, latestStart };
+    });
+    function walk(coverage: number, delay: number, spread: bigint, movement: number, delayLeft: number) {
+      const left = total - placed.length;
+      if (left === 0) return record(coverage, delay, movement);
+      const previous = placed.at(-1);
+      const lastByMedication = new Map(placed.map(({ dose, time }) => [dose.medication.medicationId, time]));
+      const upperCoverage = coverage + partialWindows.reduce((sum, { missing }) =>
+        sum + [...missing.values()].filter((last) => last >= 0).length, 0);
+      const lowerDelay = delay + delayLeft;
+      const dominated = (bound: bigint, moved: number, addedDelay: number) => {
+        if (!best) return false;
+        const priority = best.coverage - upperCoverage || lowerDelay + addedDelay - best.delay;
+        return priority > 0 || (priority === 0 && (bound > best.spread || (bound === best.spread && moved > best.movement)));
+      };
+      const next: { anchor: Anchor; slot: Candidate; spread: bigint; bound: bigint; movement: number;
+        extraDelay: number; covered: [LocalWindow, number][] }[] = [];
+      for (const variable of variables) {
+        if (shouldStop()) {
+          exhausted = true;
+          return;
+        }
+        const { dose } = variable;
+        const predecessor = predecessors.get(dose.id);
+        if (chosen.has(dose.id) || (predecessor !== undefined && !chosen.has(predecessor))) continue;
+        const id = dose.medication.medicationId;
+        const windows = windowRules.get(id)?.missing;
+        for (const slot of variable.domain) {
+          const { time } = slot;
+          if (previous && (time < previous.time || (time === previous.time && compareDose(variable, previous) <= 0))) continue;
+          const anchor = { ...variable, time, actual: false };
+          const other = placed.find((entry) => minimumViolation(anchor, entry));
+          if (other) {
+            report(conflicts, minimumViolation(anchor, other)!, [anchor, other]);
+            continue;
+          }
+          const short = capacities.find((capacity) => {
+            const same = id === capacity.id;
+            const last = same ? time : lastByMedication.get(capacity.id) ?? -Infinity;
+            return Math.max(time, last + capacity.minimum) > capacity.latestStart[remaining.get(capacity.id)! - Number(same)]!;
+          });
+          if (short) {
+            const rule = time <= short.latestStart[1]! ? 'minimum-interval' : fixed.get(short.id)?.size ? 'fixed-time'
+              : short.group.every(({ dose }) => dose.pinnedAt !== null) ? 'pinned-time' : 'medication-window';
+            report(conflicts, rule, short.group);
+            continue;
+          }
+          if (!takeCandidate()) {
+            exhausted = true;
+            return;
+          }
+          const cost = spread + (previous ? gap(previous.time, time) : latest === undefined ? square(coordinate(time)) : gap(latest, time));
+          const bound = cost + tail[left - 1]![timeIndex.get(time)!]!;
+          const moved = movement + (variable.previous === null ? 0 : Math.abs(time - variable.previous));
+          const extraDelay = slot.delay - variable.domain[0]!.delay;
+          if (dominated(bound, moved, extraDelay)) continue;
+          const covered = windows ? [...windows].filter(([window]) => within(slot.localTime, window)) : [];
+          next.push({ anchor, slot, spread: cost, bound, movement: moved, extraDelay, covered });
+        }
+      }
+      next.sort((a, b) => b.covered.length - a.covered.length || a.extraDelay - b.extraDelay
+        || (a.bound < b.bound ? -1 : a.bound > b.bound ? 1 : a.movement - b.movement || byTime(a.anchor, b.anchor)));
+      for (const candidate of next) {
+        const { anchor, slot, bound, extraDelay, covered } = candidate;
+        if (dominated(bound, candidate.movement, extraDelay)) continue;
+        const id = anchor.dose.medication.medicationId;
+        const index = remaining.get(id) === 1 ? total - 1 : undefined;
+        withPlacement(anchor, slot, covered, index, () =>
+          walk(coverage + covered.length, delay + slot.delay, candidate.spread, candidate.movement, delayLeft - slot.delay + extraDelay));
+        if (exhausted) return;
+      }
+    }
+
+    walk(0, 0, 0n, 0, minimumDelay[0]!);
+  }
+
+  // The dose-first search has lower setup cost for small schedules and lower branching for large ones.
+  if (total >= 8 && total <= 24) visitChronologically();
+  else visit(0, 0, 0, 0);
   if (best) return completed(exhausted ? 'feasible' : 'optimal', best);
   if (exhausted) report(conflicts, 'search-budget');
   return result(exhausted ? 'search-limit' : 'infeasible', conflicts);
