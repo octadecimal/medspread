@@ -3,6 +3,7 @@ import { Temporal } from '@js-temporal/polyfill';
 import type { ClinicSettings, DayPlan, Patient } from '@medspread/contracts';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
+import { Breadcrumb } from '../Breadcrumb';
 import { LoadError, useResource } from '../catalog/resource';
 import { DayWorkspace, readWindow, WindowFields } from '../days/day-settings';
 import { clinicDate, useDay, useRecordWrite } from '../days/day-store';
@@ -255,7 +256,9 @@ export function Patients() {
 
   if (routeError) return <RouteError message={routeError} />;
   if (patientId) return <>
-    <Link className="nav-link mb-3" to="/patients">Back to patients</Link>
+    {selected && active ? <Breadcrumb parent={<Link to="/patients">Patients</Link>}
+      record={<Link to={patientUrl(selected.id, 'Schedule', routeDate ?? today)}>{selected.name}</Link>} current={active} />
+      : <Link className="nav-link mb-3" to="/patients">Back to patients</Link>}
     {patientError}
     {selected && active ? <>
       {clinicNotice}

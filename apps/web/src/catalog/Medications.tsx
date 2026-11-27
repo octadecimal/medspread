@@ -2,8 +2,9 @@ import { useHookstate, type Immutable } from '@hookstate/core';
 import type { FieldError, LocalWindow, Medication, MedicationInput, MedicationSeparation } from '@medspread/contracts';
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
+import { Breadcrumb } from '../Breadcrumb';
 import { TimeField } from '../time';
-import { Catalog } from './Catalog';
+import { Catalog, type CatalogEditorProps } from './Catalog';
 
 export function readMedication(form: FormData): MedicationInput {
   function optionalMinutes(name: string) {
@@ -67,12 +68,21 @@ const tabFields = {
 type MedicationTab = keyof typeof tabFields;
 const tabs = Object.keys(tabFields) as MedicationTab[];
 
-export function MedicationRuleFields({ row, rows, errors }: {
+interface MedicationRuleFieldsProps {
   row: Immutable<Medication> | undefined;
   rows: Immutable<Medication[]>;
   errors?: readonly FieldError[];
-}) {
+}
+
+export function MedicationRuleFields(props: MedicationRuleFieldsProps) {
   const [active, setActive] = useState<MedicationTab>('Basics');
+  return <MedicationFields {...props} active={active} setActive={setActive} />;
+}
+
+function MedicationFields({ row, rows, errors, active, setActive }: MedicationRuleFieldsProps & {
+  active: MedicationTab;
+  setActive: (tab: MedicationTab) => void;
+}) {
   const id = useId();
   const tabId = (tab: MedicationTab) => id + '-tab-' + tab;
   const panelId = (tab: MedicationTab) => id + '-panel-' + tab;
@@ -88,7 +98,7 @@ export function MedicationRuleFields({ row, rows, errors }: {
         break;
       }
     }
-  }, [errors]);
+  }, [errors, setActive]);
 
   const panels: Record<MedicationTab, ReactNode> = {
     Basics: (
@@ -192,6 +202,18 @@ export function MedicationRuleFields({ row, rows, errors }: {
   );
 }
 
+function MedicationEditor({ row, rows, errors, header, busy, cancel, renderForm }: CatalogEditorProps<Medication>) {
+  const [active, setActive] = useState<MedicationTab>('Basics');
+  return <>
+    {row && <Breadcrumb
+      parent={<button type="button" onClick={cancel} disabled={busy}>Medications</button>}
+      record={<button type="button" onClick={() => setActive('Basics')} disabled={busy}>{row.name}</button>}
+      current={active} />}
+    {header}
+    {renderForm(<MedicationFields row={row} rows={rows} errors={errors} active={active} setActive={setActive} />)}
+  </>;
+}
+
 export function Medications() {
   return (
     <Catalog<Medication, MedicationInput>
@@ -200,7 +222,7 @@ export function Medications() {
       noun="medication"
       standaloneEditor
       readForm={readMedication}
-      renderFields={(row, rows, errors) => <MedicationRuleFields row={row} rows={rows} errors={errors} />}
+      renderEditor={(props) => <MedicationEditor key={props.row?.id} {...props} />}
       summarize={(row) => [row.strengthForm, `${row.requiredCount} required daily`, `${row.dailyMaximum} maximum`].filter(Boolean).join(' · ')}
     />
   );
