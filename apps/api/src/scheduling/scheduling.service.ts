@@ -3,7 +3,8 @@ import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import type {
   ScheduleApplyInput, ScheduleInput, SchedulePinInput, SchedulePreviewInput, ScheduleProposal,
 } from '@medspread/contracts';
-import { DataSource, type EntityManager } from 'typeorm';
+import { DataSource, type EntityManager, In } from 'typeorm';
+import { MedicationEntity } from '../catalog/catalog.entities';
 import { onConnection } from '../database/connection-queue';
 import { checkVersion, idempotentWrite, readReceipt, versionConflict } from '../database/versioned-write';
 import { DayPlanEntity, DoseObligationEntity } from '../days/day.entities';
@@ -71,8 +72,21 @@ export class SchedulingService {
     checkVersion(day.version, expectedVersion);
     const patient = await findPatient(manager, day.patientId);
     requireActivePatient(patient);
+    const scheduleDay = await readScheduleDay(manager, day);
+    const inherited = scheduleDay.medications.filter(({ rules }) => !rules.windowTimingOverride).map(({ medicationId }) => medicationId);
+    const catalog = inherited.length ? await manager.find(MedicationEntity, {
+      select: { id: true, windowTimingPreference: true }, where: { id: In(inherited) },
+    }) : [];
+    const preferences = new Map(catalog.map(({ id, windowTimingPreference }) => [id, windowTimingPreference]));
+    scheduleDay.medications = scheduleDay.medications.map((medication) => {
+      const { medicationId, rules } = medication;
+      const windowTimingPreference = rules.windowTimingOverride ?? preferences.get(medicationId) ?? 'any';
+      // Preserve fingerprints when a legacy snapshot already produced the same effective timing.
+      return windowTimingPreference === (rules.windowTimingPreference ?? 'any') ? medication
+        : { ...medication, rules: { ...rules, windowTimingPreference } };
+    });
     const input: ScheduleInput = {
-      day: await readScheduleDay(manager, day),
+      day: scheduleDay,
       neighbors: [],
       actualAdministrations: (await this.actuals.read(manager, day.patientId, day.id))
         .toSorted((a, b) => compareId(a.obligationId, b.obligationId)),

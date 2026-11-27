@@ -71,6 +71,49 @@ it('does not clear a stored regimen start when editing visible medication detail
 });
 
 it.each([
+  { stored: undefined, initial: '', chosen: 'prefer-start', saved: 'prefer-start', clinic: 'any', label: 'any time in window' },
+  { stored: 'prefer-start', initial: 'prefer-start', chosen: 'any', saved: 'any', clinic: 'prefer-start', label: 'prefer start of window' },
+  { stored: 'any', initial: 'any', chosen: '', saved: null, clinic: 'any', label: 'any time in window' },
+] as const)('shows the explicit timing override $stored and saves $saved', async ({ stored, initial, chosen, saved, clinic, label }) => {
+  const user = userEvent.setup();
+  const entry = { ...medication, rules: { ...medication.rules, windowTimingPreference: 'prefer-start' as const, windowTimingOverride: stored } };
+  const save = vi.fn().mockResolvedValue(true);
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json([
+    { ...medication.rules, id: medication.medicationId, archivedAt: null, windowTimingPreference: clinic },
+  ])));
+  render(<DaySettings section="Medications" day={initialDay} revision="1" medications={[entry]} meetings={[]} archived={false}
+    reload={vi.fn()} save={save} />);
+  await user.click(screen.getByRole('button', { name: 'Edit Example tablet' }));
+  await user.click(await screen.findByRole('tab', { name: 'Timing' }));
+  const preference = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Window timing preference' });
+  expect(preference.value).toBe(initial);
+  expect(Array.from(preference.options, (option) => option.textContent)).toEqual([
+    'Follow clinic default (' + label + ')', 'Prefer start of window for this patient', 'Any time in window for this patient',
+  ]);
+  await user.selectOptions(preference, chosen);
+  await user.click(screen.getByRole('tab', { name: 'Basics' }));
+  await user.click(screen.getByRole('button', { name: 'Save medication' }));
+  expect(save).toHaveBeenCalledWith(expect.objectContaining({ windowTimingOverride: saved, value: medication.rules }), expect.any(Function));
+});
+
+it('uses the current clinic default and patient override wording in the refresh summary', async () => {
+  const user = userEvent.setup();
+  const before: RegimenMedication = { ...medication, rules: { ...medication.rules, windowTimingPreference: 'prefer-start' } };
+  const after: RegimenMedication = { ...medication, rules: { ...medication.rules, windowTimingOverride: 'prefer-start' } };
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json([
+    { ...medication.rules, id: medication.medicationId, archivedAt: null, windowTimingPreference: 'any' },
+  ])));
+  const day: DayPlan = { ...initialDay, needsRefresh: true, refreshReview: {
+    token: 'refresh', changes: [{ kind: 'medication', before, after }],
+  } };
+  render(<DaySettings section="Settings" day={day} revision="1" medications={[before]} meetings={[]} archived={false}
+    reload={vi.fn()} save={vi.fn()} />);
+  await user.click(screen.getByRole('button', { name: 'Review refresh' }));
+  await screen.findByText('Window timing preference · Follow clinic default (any time in window)');
+  expect(screen.getByText('Window timing preference · Prefer start of window for this patient')).toBeTruthy();
+});
+
+it.each([
   { section: 'Medications', kind: 'medication', trigger: 'Add medication', row: { id: medication.medicationId, ...medication.rules } },
   { section: 'Meetings', kind: 'meeting', trigger: 'Assign meeting', row: { id: 'meeting', name: 'Therapy', startTime: '09:00', durationMinutes: 30 } },
 ] as const)('explains empty $section choices and keeps unavailable assignments from saving', async ({ section, kind, trigger, row }) => {

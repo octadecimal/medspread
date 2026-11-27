@@ -19,7 +19,7 @@ const valiumWindows = [
 const seedMedications: MedicationInput[] = [
   { name: 'Hydroxyzine', minIntervalMinutes: 240 },
   { name: 'Muscle Relaxer', minIntervalMinutes: 240 },
-  { name: 'Valium', allowedWindows: valiumWindows },
+  { name: 'Valium', allowedWindows: valiumWindows, windowTimingPreference: 'prefer-start' as const },
   { name: 'Naltrexone', requiredCount: 1, dailyMaximum: 1, fixedTimes: ['21:00'] },
 ].map((medication) => ({
   strengthForm: '', doseInstructions: '', requiredCount: 0, dailyMaximum: 4,
@@ -78,7 +78,8 @@ export class DebugController {
         await manager.insert(PatientEntity, patient);
         for (const { id: medicationId, archivedAt, input } of entries) {
           if (archivedAt) throw new ConflictException(`${input.name} is archived. Add an active catalog entry to seed the patient.`);
-          const rules: MedicationInput = { ...input, requiredCount: input.dailyMaximum };
+          const rules = { ...input, requiredCount: input.dailyMaximum };
+          delete rules.windowTimingPreference;
           if (input.name === 'Valium') {
             rules.requiredCount = 2;
             rules.allowedWindows = [valiumWindows[0]!, valiumWindows[3]!];

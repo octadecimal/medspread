@@ -6,7 +6,7 @@ import type {
   AssignedMeeting, DayEdit, DayPlan, DayRefreshChange, DaySource, EditScope, FieldError, LocalWindow, Medication, Meeting, Patient,
   PatientMeetings, PatientRegimen, RegimenMedication,
 } from '@medspread/contracts';
-import { MedicationRuleFields, readMedication } from '../catalog/Medications';
+import { MedicationRuleFields, patientWindowTimingLabel, readMedication } from '../catalog/Medications';
 import { LoadError, useResource } from '../catalog/resource';
 import { PatientPanel, type PatientTab } from '../patients/patient-tabs';
 import { formatTime, formatWindow, TimeField } from '../time';
@@ -65,7 +65,8 @@ function MedicationFields({ editor, rows, choices, errors }: {
         </label>
       )}
       {editor.remove && <p>Remove {initial?.rules.name}?</p>}
-      {selected && !editor.remove && <MedicationRuleFields key={id} row={selected} rows={rows} errors={errors} />}
+      {selected && !editor.remove && <MedicationRuleFields key={id} row={selected} rows={rows} errors={errors}
+        windowTimingOverride={initial?.rules.windowTimingOverride} />}
     </>
   );
 }
@@ -103,12 +104,13 @@ function readEdit(editor: Editor, form: FormData, day: Immutable<DayPlan> | null
   const scope: EditScope = form.get('scope') === 'future' ? 'future' : 'today';
   const sourceId = String(form.get('sourceId'));
   const confirmPinnedCancellation = form.has('confirmPinnedCancellation');
+  const timing = form.get('windowTimingOverride');
   switch (editor.kind) {
     case 'medication':
       return editor.remove
         ? { kind: 'medication', scope, medicationId: sourceId, value: null, confirmPinnedCancellation }
         : { kind: 'medication', scope, medicationId: sourceId, value: readMedication(form),
-          confirmPinnedCancellation };
+          windowTimingOverride: timing === 'any' || timing === 'prefer-start' ? timing : null, confirmPinnedCancellation };
     case 'meeting':
       return {
         kind: 'meeting', scope, meetingId: sourceId,
@@ -123,8 +125,11 @@ function readEdit(editor: Editor, form: FormData, day: Immutable<DayPlan> | null
   }
 }
 
-function summarizeRegimen(entry: Immutable<RegimenMedication>, medications: Immutable<RegimenMedication[]>) {
+function summarizeRegimen(
+  entry: Immutable<RegimenMedication>, medications: Immutable<RegimenMedication[]>, catalog: Immutable<Medication[]>,
+) {
   const { rules } = entry;
+  const clinicMedication = catalog.find((row) => row.id === entry.medicationId);
   const names = new Map(medications.map((medication) => [medication.medicationId, medication.rules.name]));
   const pairs = rules.separations.map((rule) => (names.get(rule.medicationId) ?? rule.medicationId)
     + ' (' + rule.minimumMinutes + ' min)');
@@ -133,6 +138,7 @@ function summarizeRegimen(entry: Immutable<RegimenMedication>, medications: Immu
     rules.doseInstructions && 'Dose instructions ' + rules.doseInstructions,
     rules.requiredCount + ' required daily · ' + rules.dailyMaximum + ' maximum',
     'Allowed windows ' + (rules.allowedWindows.map(formatWindow).join(', ') || 'daily window'),
+    'Window timing preference · ' + patientWindowTimingLabel(rules.windowTimingOverride, clinicMedication),
     'Fixed times ' + (rules.fixedTimes.map(formatTime).join(', ') || 'none'),
     'Interval minimum ' + (rules.minIntervalMinutes === null ? 'none' : rules.minIntervalMinutes + ' min')
       + ' · maximum ' + (rules.maxIntervalMinutes === null ? 'none' : rules.maxIntervalMinutes + ' min'),
@@ -140,8 +146,8 @@ function summarizeRegimen(entry: Immutable<RegimenMedication>, medications: Immu
   ].filter(Boolean);
 }
 
-function RefreshDetails({ change, medications }: {
-  change: Immutable<DayRefreshChange>; medications: Immutable<RegimenMedication[]>;
+function RefreshDetails({ change, medications, catalog }: {
+  change: Immutable<DayRefreshChange>; medications: Immutable<RegimenMedication[]>; catalog: Immutable<Medication[]>;
 }) {
   if (change.kind === 'window') {
     return <li><strong>Medication window</strong>
@@ -158,7 +164,7 @@ function RefreshDetails({ change, medications }: {
         {!entry && <p>Unassigned</p>}
         {entry && ('startTime' in entry.rules
           ? <p>{entry.rules.name} · {formatTime(entry.rules.startTime)} · {entry.rules.durationMinutes} min</p>
-          : 'medicationId' in entry && summarizeRegimen(entry, medications).map((line) => <p key={line}>{line}</p>))}
+          : 'medicationId' in entry && summarizeRegimen(entry, medications, catalog).map((line) => <p key={line}>{line}</p>))}
       </div>)}
     </div>
   </li>;
@@ -175,14 +181,17 @@ function EditForm({ editor, day, revision, medications, meetings, reload, save, 
   close: () => void;
   embedded: boolean;
 }) {
-  const catalogPath = editor.kind === 'medication' ? '/medications' : '/meetings';
+  const [original] = useState(() => ({ revision, save, day, medications, meetings }));
+  const medicationRefresh = editor.kind === 'refresh'
+    && original.day?.refreshReview?.changes.some((change) => change.kind === 'medication');
+  const catalogPath = editor.kind === 'medication' || medicationRefresh ? '/medications' : '/meetings';
   const assigning = (editor.kind === 'medication' || editor.kind === 'meeting') && !editor.entry;
   const needsCatalog = assigning || (editor.kind === 'medication' && !editor.remove);
-  const catalog = useResource<(Medication | Meeting)[]>(catalogPath, [], needsCatalog);
+  const catalog = useResource<(Medication | Meeting)[]>(catalogPath, [], needsCatalog || medicationRefresh === true);
   const write = useRecordWrite(reload);
-  const [original] = useState(() => ({ revision, save, day, medications, meetings }));
   const stale = original.revision !== revision || (write.error?.status === 409 && write.error.code !== 'pinned-cancellation');
   const catalogRows = catalog.data.get({ noproxy: true });
+  const medicationRows = catalogRows.filter((row): row is Immutable<Medication> => 'requiredCount' in row);
   const assignedIds = editor.kind === 'medication'
     ? original.medications.map((entry) => entry.medicationId)
     : original.meetings.map((entry) => entry.meetingId);
@@ -223,14 +232,14 @@ function EditForm({ editor, day, revision, medications, meetings, reload, save, 
     <form className={embedded ? undefined : 'card'} onSubmit={(event) => void submit(event)}>
       {!embedded && <h3>{action}</h3>}
       {editor.kind === 'medication' && <MedicationFields editor={editor}
-        rows={catalogRows.filter((row): row is Immutable<Medication> => 'requiredCount' in row)}
+        rows={medicationRows}
         choices={choices.filter((row): row is Immutable<Medication> => 'requiredCount' in row)} errors={write.error?.status === 400 ? write.error.fields : undefined} />}
       {editor.kind === 'meeting' && <MeetingFields editor={editor} choices={choices.filter((row): row is Immutable<Meeting> => 'startTime' in row)} />}
       {editor.kind === 'window' && <div className="fields"><WindowFields window={original.day?.medicationWindow ?? null} required /></div>}
       {editor.kind === 'refresh' && (
         <>
           <ul className="refresh-changes">{original.day?.refreshReview?.changes.map((change, index) => (
-            <RefreshDetails key={index} change={change} medications={original.medications} />
+            <RefreshDetails key={index} change={change} medications={original.medications} catalog={medicationRows} />
           ))}</ul>
           <p className="muted">Daily overrides and dose history will be preserved.</p>
         </>
@@ -360,7 +369,8 @@ function useOngoingSettings(path: string, date: string, enabled: boolean, onPati
     if (!regimenValue || !meetingsValue) return false;
     if (edit.kind === 'medication') {
       const result = await submit<PatientRegimen>(regimenPath, 'PUT', {
-        medicationId: edit.medicationId, value: edit.value, regimenStartAt: edit.regimenStartAt, expectedVersion: regimenValue.version,
+        medicationId: edit.medicationId, value: edit.value, regimenStartAt: edit.regimenStartAt,
+        windowTimingOverride: edit.windowTimingOverride, expectedVersion: regimenValue.version,
       });
       if (!result) return false;
       regimen.data.set(result);

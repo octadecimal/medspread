@@ -1,4 +1,4 @@
-import type { LocalWindow, MedicationInput, MeetingInput, Patient } from '@medspread/contracts';
+import type { LocalWindow, MeetingInput, Patient, RegimenMedication } from '@medspread/contracts';
 import { Column, Entity, ForeignKey, Index, PrimaryColumn } from 'typeorm';
 import { MedicationEntity, MeetingEntity } from '../catalog/catalog.entities';
 
@@ -23,7 +23,7 @@ abstract class PatientRevision {
 @Index('patient_regimen_effective', ['patientId', 'effectiveDate', 'version'])
 export class PatientRegimenRevisionEntity extends PatientRevision {
   @Column('text', { name: 'medication_id' }) medicationId!: string;
-  @Column('simple-json', { nullable: true }) rules!: MedicationInput | null;
+  @Column('simple-json', { nullable: true }) rules!: RegimenMedication['rules'] | null;
   @Column('text', { name: 'regimen_start_at', nullable: true }) regimenStartAt!: string | null;
 }
 

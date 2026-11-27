@@ -27,7 +27,7 @@ export interface MedicationInput {
   requiredCount: number;
   dailyMaximum: number;
   allowedWindows: LocalWindow[];
-  /** Omission in older requests and snapshots means any time in the window. */
+  /** Catalog default or effective solver preference. Legacy assignment copies do not set an override. */
   windowTimingPreference?: WindowTimingPreference;
   fixedTimes: string[];
   minIntervalMinutes: number | null;
@@ -86,7 +86,7 @@ export interface RevisionConflict {
 
 export interface RegimenMedication {
   medicationId: string;
-  rules: MedicationInput;
+  rules: MedicationInput & { windowTimingOverride?: WindowTimingPreference };
   regimenStartAt: string | null;
 }
 
@@ -99,6 +99,8 @@ export interface RegimenEdit {
   medicationId: string;
   /** Omission copies the catalog for a new assignment. Null removes the assignment. */
   value?: MedicationInput | null;
+  /** Omission preserves an existing override. Null returns to the catalog setting. */
+  windowTimingOverride?: WindowTimingPreference | null;
   /** A UTC instant for starting an interval regimen without a prior anchor. */
   regimenStartAt?: string | null;
 }

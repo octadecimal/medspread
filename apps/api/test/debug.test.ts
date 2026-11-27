@@ -46,10 +46,14 @@ it('seeds missing medications while preserving edited and archived entries acros
   const valium = records.find(({ name }) => name === 'Valium')!;
   expect(records).toHaveLength(4);
   expect(records).toContainEqual(existing);
-  expect(valium).toMatchObject({ requiredCount: 0, allowedWindows: [
+  expect(valium).toMatchObject({ requiredCount: 0, windowTimingPreference: 'prefer-start', allowedWindows: [
     { start: '06:00', end: '08:00' }, { start: '11:00', end: '13:00' },
     { start: '16:00', end: '18:00' }, { start: '20:00', end: '22:00' },
   ] });
+  const { id: valiumId, archivedAt, ...valiumRules } = valium;
+  await api.put('/api/medications/' + valiumId).send({ ...valiumRules, windowTimingPreference: 'any' }).expect(200);
+  await api.post('/api/debug/seed-medications').expect(204);
+  await api.get('/api/medications/' + valiumId).expect(200, { ...valiumRules, id: valiumId, archivedAt, windowTimingPreference: 'any' });
   await api.delete('/api/medications/' + valium.id).expect(204);
   const archived = (await api.get('/api/medications').expect(200)).body;
   await api.post('/api/debug/seed-medications').expect(204);
@@ -96,6 +100,10 @@ it('seeds the fictional patient and a schedulable draft for the clinic’s local
   expect(day.obligations).toHaveLength(11);
   const valium = day.medications.find(({ rules }) => rules.name === 'Valium')!;
   expect(valium.rules.allowedWindows).toEqual([{ start: '06:00', end: '08:00' }, { start: '20:00', end: '22:00' }]);
+  expect(valium.rules).not.toHaveProperty('windowTimingOverride');
+  expect(valium.rules).not.toHaveProperty('windowTimingPreference');
+  await api.get('/api/medications/' + valium.medicationId).expect(200)
+    .expect(({ body }) => expect(body.windowTimingPreference).toBe('prefer-start'));
   const { body: proposal }: { body: ScheduleProposal } = await api.post('/api/days/' + day.id + '/schedule-preview')
     .send({ ...key(), expectedVersion: day.version }).expect(201);
   expect(proposal.result.assignments).toHaveLength(11);
@@ -104,9 +112,7 @@ it('seeds the fictional patient and a schedulable draft for the clinic’s local
     .map((dose) => dose.localTime)).toEqual(['21:00']);
   const valiumTimes = proposal.result.assignments.filter(({ medicationId }) => medicationId === valium.medicationId)
     .map(({ localTime }) => localTime).sort();
-  expect(valiumTimes).toHaveLength(2);
-  expect(valiumTimes[0]).toMatch(/^(06|07):|^08:00$/);
-  expect(valiumTimes[1]).toMatch(/^(20|21):|^22:00$/);
+  expect(valiumTimes).toEqual(['06:00', '20:00']);
 
   await api.put(patientPath).send({ ...key(), expectedVersion: patient.version, name: 'Edited John', medicationWindow: null }).expect(200);
   await api.post('/api/debug/seed-patient').expect(204);

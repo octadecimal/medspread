@@ -13,7 +13,7 @@ const settings = { timezone: 'America/Los_Angeles', medicationWindow: { start: '
 const medicationInput: MedicationInput = {
   name: 'Example A', strengthForm: 'Test form', doseInstructions: 'Example directions', requiredCount: 2,
   dailyMaximum: 4, allowedWindows: [], fixedTimes: [], minIntervalMinutes: null, maxIntervalMinutes: null,
-  separations: [], windowTimingPreference: 'any',
+  separations: [],
 };
 const meeting = { name: 'Check-in', startTime: '09:17', durationMinutes: 26 };
 const patientWindow = { start: '09:00', end: '18:30' };

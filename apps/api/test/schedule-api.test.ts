@@ -61,36 +61,96 @@ async function approve(day: DayPlan): Promise<DayPlan> {
   return approved;
 }
 
-it('schedules from the assigned catalog preference after the catalog changes', async () => {
-  const rules = { ...medicationInput, requiredCount: 1, allowedWindows: [{ start: '08:00', end: '10:00' }] };
-  const early = { ...rules, windowTimingPreference: 'prefer-start' } as const;
-  const { day, path } = await setup([early]);
-  const { medicationId } = day.medications[0]!;
-  expect(day.medications[0]?.rules).toMatchObject(early);
-  expect(day.obligations[0]?.medication.rules).toMatchObject(early);
-  const medicationPath = '/api/medications/' + medicationId;
-  await api.get(medicationPath).expect(200).expect(({ body }) => expect(body).toMatchObject(early));
-  await api.put(medicationPath).send(rules).expect(200)
-    .expect(({ body }) => expect(body.windowTimingPreference).toBe('any'));
+it.each([undefined, 'any', 'prefer-start'] as const)('inherits live timing for legacy %s without replacing two patient windows', async (legacy) => {
+  const catalogRules = { ...medicationInput, allowedWindows: [{ start: '08:00', end: '08:30' }] };
+  const { day, path } = await setup([catalogRules], { start: '08:00', end: '18:00' });
+  const { medicationId, id: dayMedicationId } = day.medications[0]!;
+  const rules = {
+    ...medicationInput, allowedWindows: [{ start: '09:00', end: '11:00' }, { start: '14:00', end: '16:00' }],
+    minIntervalMinutes: 240, windowTimingPreference: legacy,
+  };
+  // Reproduce the JSON written by the previous editor, including both values it could copy.
+  const db = app.get(DataSource);
+  await db.query('UPDATE patient_regimen_revision SET rules = ? WHERE medication_id = ?', [JSON.stringify(rules), medicationId]);
+  await db.query('UPDATE day_medication SET rules = ? WHERE id = ?', [JSON.stringify(rules), dayMedicationId]);
+  await db.query("UPDATE dose_obligation SET medication = json_set(medication, '$.rules', json(?)) WHERE day_medication_id = ?",
+    [JSON.stringify(rules), dayMedicationId]);
+  const approved = await approve(day);
+  expect(approved.obligations.map(({ currentPlannedAt }) => currentPlannedAt?.slice(11, 16))).toEqual(['09:00', '16:00']);
+  const previous = await preview(approved);
+  await api.put('/api/medications/' + medicationId).send({ ...catalogRules, windowTimingPreference: 'prefer-start' }).expect(200);
+  await api.post(url(day) + '/schedule-apply').send({ ...write(approved.version), proposalId: previous.id })
+    .expect(409).expect(({ body }) => expect(body.code).toBe('schedule-context-changed'));
   const next: DayPlan = (await api.post(path + '/days/2099-01-03').send(key()).expect(201)).body;
-  for (const snapshot of [day, next]) {
-    expect((await preview(snapshot)).result).toMatchObject({ status: 'optimal', assignments: [{ localTime: '08:00' }] });
+  for (const snapshot of [approved, next]) {
+    expect((await preview(snapshot)).result).toMatchObject({
+      status: 'optimal', assignments: [{ localTime: '09:00' }, { localTime: '14:00' }], unresolved: [],
+    });
   }
+  await api.get(url(day)).expect(200, approved);
 });
 
-it('uses ordinary spread for legacy snapshots even when the live catalog prefers early slots', async () => {
+it('keeps explicit timing choices across catalog edits and clears them through the dated refresh flow', async () => {
   const rules = { ...medicationInput, requiredCount: 1, allowedWindows: [{ start: '08:00', end: '10:00' }] };
   const { day, path } = await setup([rules]);
-  const { medicationId, id: dayMedicationId } = day.medications[0]!;
-  const db = app.get(DataSource);
-  await db.query("UPDATE patient_regimen_revision SET rules = json_remove(rules, '$.windowTimingPreference') WHERE medication_id = ?", [medicationId]);
-  await db.query("UPDATE day_medication SET rules = json_remove(rules, '$.windowTimingPreference') WHERE id = ?", [dayMedicationId]);
-  await db.query("UPDATE dose_obligation SET medication = json_remove(medication, '$.rules.windowTimingPreference') WHERE day_medication_id = ?", [dayMedicationId]);
-  await api.put('/api/medications/' + medicationId).send({ ...rules, windowTimingPreference: 'prefer-start' }).expect(200);
-  const next: DayPlan = (await api.post(path + '/days/2099-01-03').send(key()).expect(201)).body;
-  for (const snapshot of [day, next]) {
-    expect((await preview(snapshot)).result).toMatchObject({ status: 'optimal', assignments: [{ localTime: '09:00' }] });
-  }
+  const { medicationId } = day.medications[0]!;
+  const catalog = '/api/medications/' + medicationId;
+  const dayPath = path + '/days/' + date;
+  const edit = { kind: 'medication', medicationId };
+  const times = async (snapshot: DayPlan) => (await preview(snapshot)).result.assignments.map(({ localTime }) => localTime);
+  const early: DayPlan = (await api.put(dayPath).send({
+    ...write(day.version), ...edit, scope: 'future', expectedPatientVersion: day.patientVersion,
+    windowTimingOverride: 'prefer-start',
+  }).expect(200)).body;
+  expect(await times(early)).toEqual(['08:00']);
+
+  const nextDate = '2099-01-03';
+  const nextPath = path + '/days/' + nextDate;
+  const next: DayPlan = (await api.post(nextPath).send(key()).expect(201)).body;
+  const proposal = await preview(next);
+  await api.put(catalog).send({ ...rules, windowTimingPreference: 'prefer-start' }).expect(200);
+  await api.post(url(next) + '/schedule-apply').send({ ...write(next.version), proposalId: proposal.id }).expect(200);
+  const spread: DayPlan = (await api.put(dayPath).send({
+    ...write(early.version), ...edit, windowTimingOverride: 'any',
+  }).expect(200)).body;
+  expect(await times(spread)).toEqual(['09:00']);
+  await api.put(catalog).send(rules).expect(200);
+  await api.put(catalog).send({ ...rules, windowTimingPreference: 'prefer-start' }).expect(200);
+  expect(await times(spread)).toEqual(['09:00']);
+
+  const regimenPath = path + '/regimen/' + nextDate;
+  await api.put(regimenPath).send({
+    ...write(spread.patientVersion), medicationId, windowTimingOverride: null,
+  }).expect(200);
+  await api.put(catalog).send(rules).expect(200);
+  const pending: DayPlan = (await api.get(nextPath).expect(200)).body;
+  expect(await times(pending)).toEqual(['08:00']);
+  const refreshed: DayPlan = (await api.put(nextPath).send({
+    ...write(pending.version), kind: 'refresh', baselineToken: pending.refreshReview!.token,
+  }).expect(200)).body;
+  expect(await times(refreshed)).toEqual(['09:00']);
+  expect(refreshed.obligations[0]?.currentPlannedAt).toBe(nextDate + 'T08:00:00.000Z');
+  expect(refreshed.medications[0]?.rules).toMatchObject(rules);
+  await api.get(dayPath).expect(200, { ...spread, patientVersion: spread.patientVersion + 1 });
+});
+
+it('uses live timing when automatically replanning after a given dose', async () => {
+  const rules = { ...medicationInput, allowedWindows: [{ start: '08:00', end: '12:00' }], minIntervalMinutes: 60 };
+  const { day } = await setup([rules], { start: '08:00', end: '12:00' });
+  const ready = await approve(day);
+  const occurredAt = date + 'T08:30:00.000Z';
+  vi.spyOn(Date, 'now').mockReturnValue(Date.parse(occurredAt));
+  const first = ready.obligations[0]!;
+  const { body: saved } = await api.post('/api/doses/' + first.id + '/events')
+    .send({ ...write(ready.version), status: 'given', occurredAt }).expect(201);
+  await api.put('/api/medications/' + first.medication.medicationId)
+    .send({ ...rules, windowTimingPreference: 'prefer-start' }).expect(200);
+  const before: DayPlan = (await api.get(url(day)).expect(200)).body;
+  const proposal = await preview(before, { ...write(saved.ownerDayVersion), administrationEventId: saved.event.id });
+  expect(proposal.result).toMatchObject({ status: 'optimal', assignments: [{ localTime: '09:30' }] });
+  await api.post(url(day) + '/schedule-apply')
+    .send({ ...write(before.version), proposalId: proposal.id }).expect(200)
+    .expect(({ body }) => expect(body.obligations[0]).toEqual(saved.obligation));
 });
 
 it('previews a late wake, saves the proposal boundary once and leaves the next day at its usual hours', async () => {

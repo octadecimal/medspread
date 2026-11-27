@@ -1,5 +1,5 @@
 import { useHookstate, type Immutable } from '@hookstate/core';
-import type { FieldError, LocalWindow, Medication, MedicationInput, MedicationSeparation } from '@medspread/contracts';
+import type { FieldError, LocalWindow, Medication, MedicationInput, MedicationSeparation, WindowTimingPreference } from '@medspread/contracts';
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { Breadcrumb } from '../Breadcrumb';
@@ -64,7 +64,7 @@ function RuleRows<T>({ title, noun, initial, blank, children, canAdd = true }: {
 const tabFields = {
   Basics: ['name', 'requiredCount', 'dailyMaximum'],
   Details: ['strengthForm', 'doseInstructions'],
-  Timing: ['minIntervalMinutes', 'maxIntervalMinutes', 'allowedWindows', 'windowTimingPreference', 'fixedTimes'],
+  Timing: ['minIntervalMinutes', 'maxIntervalMinutes', 'allowedWindows', 'windowTimingPreference', 'windowTimingOverride', 'fixedTimes'],
   Separation: ['separations'],
 } as const;
 type MedicationTab = keyof typeof tabFields;
@@ -74,6 +74,19 @@ interface MedicationRuleFieldsProps {
   row: Immutable<Medication> | undefined;
   rows: Immutable<Medication[]>;
   errors?: readonly FieldError[];
+  windowTimingOverride?: WindowTimingPreference;
+}
+
+const windowTimingLabels = {
+  'prefer-start': 'Prefer start of window',
+  any: 'Any time in window',
+};
+
+export function patientWindowTimingLabel(override: WindowTimingPreference | undefined, clinicMedication?: Pick<Medication, 'windowTimingPreference'>) {
+  if (override) return windowTimingLabels[override] + ' for this patient';
+  return clinicMedication
+    ? 'Follow clinic default (' + windowTimingLabels[clinicMedication.windowTimingPreference ?? 'any'].toLowerCase() + ')'
+    : 'Follow clinic default';
 }
 
 export function MedicationRuleFields(props: MedicationRuleFieldsProps) {
@@ -81,7 +94,7 @@ export function MedicationRuleFields(props: MedicationRuleFieldsProps) {
   return <MedicationFields {...props} active={active} setActive={setActive} />;
 }
 
-function MedicationFields({ row, rows, errors, active, setActive, catalog }: MedicationRuleFieldsProps & {
+function MedicationFields({ row, rows, errors, windowTimingOverride, active, setActive, catalog }: MedicationRuleFieldsProps & {
   active: MedicationTab;
   setActive: (tab: MedicationTab) => void;
   catalog?: boolean;
@@ -90,7 +103,9 @@ function MedicationFields({ row, rows, errors, active, setActive, catalog }: Med
   const tabId = (tab: MedicationTab) => id + '-tab-' + tab;
   const panelId = (tab: MedicationTab) => id + '-panel-' + tab;
   const dailyCountHelp = id + '-daily-count-help';
+  const timingHelp = id + '-timing-help';
   const targets = rows.filter((target) => target.id !== row?.id && !target.archivedAt);
+  const clinicMedication = rows.find((medication) => medication.id === row?.id);
 
   useEffect(() => {
     for (const { field } of errors ?? []) {
@@ -135,16 +150,20 @@ function MedicationFields({ row, rows, errors, active, setActive, catalog }: Med
             </>
           )}
         </RuleRows>
-        {catalog ? (
+        <div>
           <label>Window timing preference
-            <select name="windowTimingPreference" defaultValue={row ? row.windowTimingPreference ?? 'any' : 'prefer-start'}>
-              <option value="prefer-start">Prefer start of window</option>
-              <option value="any">Any time in window</option>
+            <select name={catalog ? 'windowTimingPreference' : 'windowTimingOverride'}
+              defaultValue={catalog ? (row ? row.windowTimingPreference ?? 'any' : 'prefer-start') : windowTimingOverride ?? ''}
+              aria-describedby={catalog ? undefined : timingHelp}>
+              {!catalog && <option value="">{patientWindowTimingLabel(undefined, clinicMedication)}</option>}
+              <option value="prefer-start">{catalog ? windowTimingLabels['prefer-start'] : patientWindowTimingLabel('prefer-start')}</option>
+              <option value="any">{catalog ? windowTimingLabels.any : patientWindowTimingLabel('any')}</option>
             </select>
           </label>
-        ) : row?.windowTimingPreference && (
-          <input type="hidden" name="windowTimingPreference" value={row.windowTimingPreference} />
-        )}
+          {!catalog && <small className="muted" id={timingHelp}>
+            Following the clinic default uses the latest catalog preference for new schedules.
+          </small>}
+        </div>
         <RuleRows<string> title="Fixed times" noun="fixed time" initial={row?.fixedTimes ?? []} blank="">
           {(time) => <TimeField label="Fixed time" name="fixedTime" defaultValue={time} step={1800} required />}
         </RuleRows>

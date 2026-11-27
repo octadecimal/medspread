@@ -185,7 +185,7 @@ export class PatientsService {
   async resolveMedication(
     manager: EntityManager, input: RegimenEdit, current?: RegimenMedication,
   ): Promise<RegimenMedication | null> {
-    const { medicationId, value, regimenStartAt } = input;
+    const { medicationId, value, regimenStartAt, windowTimingOverride } = input;
     await validateMedicationSource(manager, medicationId, Boolean(current) || value === null);
     if (value === null) {
       if (regimenStartAt !== undefined) badFields([{ field: 'regimenStartAt', message: 'Remove the regimen start when removing a medication.' }]);
@@ -197,12 +197,18 @@ export class PatientsService {
       rules = {
         name: catalog.name, strengthForm: catalog.strengthForm, doseInstructions: catalog.doseInstructions,
         requiredCount: catalog.requiredCount, dailyMaximum: catalog.dailyMaximum, allowedWindows: catalog.allowedWindows,
-        windowTimingPreference: catalog.windowTimingPreference,
         fixedTimes: catalog.fixedTimes, minIntervalMinutes: catalog.minIntervalMinutes,
         maxIntervalMinutes: catalog.maxIntervalMinutes, separations: catalog.separations,
       };
     }
     await checkSeparationTargets(manager, medicationId, rules.separations, current?.rules.separations ?? [], 'value.');
-    return { medicationId, rules, regimenStartAt: regimenStartAt === undefined ? current?.regimenStartAt ?? null : regimenStartAt };
+    const override = windowTimingOverride === undefined ? current?.rules.windowTimingOverride : windowTimingOverride;
+    const storedRules: RegimenMedication['rules'] = { ...rules };
+    delete storedRules.windowTimingPreference;
+    if (override) storedRules.windowTimingOverride = override;
+    else delete storedRules.windowTimingOverride;
+    return {
+      medicationId, rules: storedRules, regimenStartAt: regimenStartAt === undefined ? current?.regimenStartAt ?? null : regimenStartAt,
+    };
   }
 }

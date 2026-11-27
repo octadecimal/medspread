@@ -1,5 +1,5 @@
 import type {
-  DayPlan, DoseObligation, DoseStatus, LocalWindow, MedicationInput, MeetingInput, RegimenMedication, ScheduleCarryForward, ScheduleDay,
+  DayPlan, DoseObligation, DoseStatus, LocalWindow, MeetingInput, RegimenMedication, ScheduleCarryForward, ScheduleDay,
 } from '@medspread/contracts';
 import { Column, Entity, ForeignKey, PrimaryColumn, Unique } from 'typeorm';
 import { MedicationEntity, MeetingEntity } from '../catalog/catalog.entities';
@@ -35,7 +35,7 @@ abstract class DayAssignment {
 @Unique(['dayId', 'medicationId'])
 export class DayMedicationEntity extends DayAssignment {
   @Column('text', { name: 'medication_id' }) medicationId!: string;
-  @Column('simple-json', { nullable: true }) rules!: MedicationInput | null;
+  @Column('simple-json', { nullable: true }) rules!: RegimenMedication['rules'] | null;
   @Column('text', { name: 'regimen_start_at', nullable: true }) regimenStartAt!: string | null;
 }
 

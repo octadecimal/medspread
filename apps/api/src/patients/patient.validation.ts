@@ -10,6 +10,7 @@ const versioned = { ...receipt, expectedVersion: z.int().positive() };
 const regimenFields = {
   medicationId: idSchema,
   value: medicationInput.nullable().optional(),
+  windowTimingOverride: z.enum(['any', 'prefer-start']).nullable().optional(),
   regimenStartAt: utcInstant.nullable().optional(),
 };
 const assignmentFields = { meetingId: idSchema, value: meetingInput.nullable().optional() };

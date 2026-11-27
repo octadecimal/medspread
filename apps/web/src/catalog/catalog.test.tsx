@@ -371,6 +371,7 @@ it('sends manually entered medication rules and keeps the form open for field er
   await user.type(screen.getByLabelText('Dose instructions'), 'Fictional instructions');
   await user.click(screen.getByRole('tab', { name: 'Timing' }));
   const preference = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Window timing preference' });
+  expect(Array.from(preference.options, (option) => option.textContent)).toEqual(['Prefer start of window', 'Any time in window']);
   expect(preference.selectedOptions[0]?.textContent).toBe('Prefer start of window');
   await user.selectOptions(preference, screen.getByRole('option', { name: 'Any time in window' }));
   await user.click(screen.getByRole('button', { name: 'Add window' }));
