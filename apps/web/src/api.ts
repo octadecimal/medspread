@@ -9,6 +9,30 @@ export class ApiError extends Error {
 }
 
 export async function apiRequest<T>(path: string, options?: RequestInit): Promise<T> {
+  if (path !== '/auth/session' && path !== '/auth/accounts' && path !== '/auth/login') {
+    return request<T>(path, options);
+  }
+
+  const controller = new AbortController();
+  const callerSignal = options?.signal;
+  const cancel = () => controller.abort(callerSignal?.reason);
+  if (callerSignal?.aborted) cancel();
+  else callerSignal?.addEventListener('abort', cancel, { once: true });
+  const deadline = setTimeout(() => controller.abort(), 10_000);
+  try {
+    return await request<T>(path, { ...options, signal: controller.signal });
+  } catch (error) {
+    if (!callerSignal?.aborted && (controller.signal.aborted || error instanceof TypeError)) {
+      throw new ApiError(0, 'Could not reach Medspread. Check your connection and try again.');
+    }
+    throw error;
+  } finally {
+    clearTimeout(deadline);
+    callerSignal?.removeEventListener('abort', cancel);
+  }
+}
+
+async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch('/api' + path, options);
   if (!response.ok) {
     if (response.status === 401 && !path.startsWith('/auth/') && !options?.signal?.aborted) {

@@ -81,6 +81,43 @@ it('leaves the development picker unavailable when the server disables it', asyn
   expect(screen.queryByRole('combobox', { name: 'Account' })).toBeNull();
 });
 
+it.each(['session', 'accounts', 'login'])('allows retry after an unresponsive %s request', async (request) => {
+  vi.useFakeTimers();
+  let connected = false;
+  let stalledSignal: AbortSignal | null | undefined;
+  const fetch = vi.fn<typeof globalThis.fetch>(async (path, options) => {
+    if (path === '/api/auth/' + request && !connected) {
+      stalledSignal = options?.signal;
+      return new Promise<Response>((_, reject) => stalledSignal?.addEventListener('abort', () => reject(stalledSignal?.reason), { once: true }));
+    }
+    switch (path) {
+      case '/api/auth/session': return Response.json(null);
+      case '/api/auth/accounts': return Response.json([patient]);
+      case '/api/auth/login': return Response.json(patient);
+      default: return Response.json({ date: '2026-11-24', timezone: 'America/Los_Angeles', scheduleStatus: 'unavailable', items: [] });
+    }
+  });
+  vi.stubGlobal('fetch', fetch);
+  await act(async () => { render(<MemoryRouter><App /></MemoryRouter>); });
+  if (request === 'login') {
+    const signIn = screen.getByRole<HTMLButtonElement>('button', { name: 'Sign in' });
+    fireEvent.click(signIn);
+    expect(signIn.disabled).toBe(true);
+  }
+
+  await act(() => vi.advanceTimersByTimeAsync(10_000));
+  expect(screen.getByRole('alert').textContent).toMatch(/check your connection and try again/i);
+  expect(stalledSignal?.aborted).toBe(true);
+  const retry = screen.getByRole<HTMLButtonElement>('button', { name: request === 'login' ? 'Sign in' : 'Retry' });
+  expect(retry.disabled).toBe(false);
+
+  connected = true;
+  await act(async () => { fireEvent.click(retry); });
+  expect(screen.queryByRole('alert')).toBeNull();
+  if (request === 'login') expect(screen.getByRole('heading', { name: 'My Day' })).toBeTruthy();
+  else expect(screen.getByRole('combobox', { name: 'Account' })).toBeTruthy();
+});
+
 it.each(['signed out in another tab', 'expired while refreshing'])('returns to sign-in when a session %s', async (cause) => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-11-24T18:00:00Z'));

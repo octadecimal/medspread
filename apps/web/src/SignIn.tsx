@@ -1,7 +1,7 @@
 import type { AuthAccount } from '@medspread/contracts';
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
-import { apiRequest, jsonRequest } from './api';
+import { ApiError, apiRequest, jsonRequest } from './api';
 import { errorMessage, LoadError, useResource } from './catalog/resource';
 
 export function SignIn({ onSignedIn }: { onSignedIn: (account: AuthAccount) => void }) {
@@ -23,7 +23,7 @@ export function SignIn({ onSignedIn }: { onSignedIn: (account: AuthAccount) => v
       onSignedIn(account);
     } catch (failure) {
       setError(errorMessage(failure));
-      accounts.retry();
+      if (failure instanceof ApiError && failure.status === 401) accounts.retry();
     } finally {
       setBusy(false);
     }

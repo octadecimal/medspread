@@ -71,6 +71,10 @@ jobs:
       - run: npm run test:web
       - run: npm run build
       - run: node --test apps/api/test/schedule-runtime-smoke.cjs
+      - name: Assemble Android debug APK
+        run: |
+          npm run android:sync
+          JAVA_HOME="$JAVA_HOME_21_X64" ./android/gradlew -p android --no-daemon assembleDebug
 
   windows:
     name: Windows smoke

@@ -23,6 +23,36 @@ In the development web app, **Settings → Debug** is available when testing mod
 
 Serve the built web app with an SPA fallback to `index.html` for direct navigation and refreshes on routes such as `/patients/<patientId>/schedule?date=2026-11-24`. Serve existing static files normally and route `/api` requests to the API before applying the fallback.
 
+## Android development
+
+Install [Android Studio](https://developer.android.com/studio), JDK 21, and Android SDK Platform 36 with SDK Build-Tools. Use JDK 21 as the Gradle JDK in Android Studio and set `JAVA_HOME` to it for command-line builds. Set `ANDROID_HOME` to your Android SDK directory.
+
+From the repository root, build and sync the web app, then assemble a debug APK in PowerShell.
+
+```powershell
+npm ci --strict-peer-deps
+npm run android:sync
+cd android
+.\gradlew.bat assembleDebug
+```
+
+On macOS or Linux, use `./gradlew assembleDebug`. The APK is at `android/app/build/outputs/apk/debug/app-debug.apk`. To run the app from Android Studio, open the `android` project and select an emulator or USB-debugging device. Run `npm run android:sync` from the repository root after changing the web app and before rebuilding the APK.
+
+### Connect a debug APK over USB
+
+From the repository root, start `npm run dev:api` with a fictional test database. Then connect a device with USB debugging enabled or start an Android emulator, and run the Android SDK's `adb` commands from another terminal.
+
+```sh
+adb reverse tcp:80 tcp:3000
+adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+If your API listens on a different port, change the second port in `adb reverse`. Open **Medspread** on the device and follow the prototype sign-in steps below. The APK contains the web app, and its `/api` requests reach the same development API as the desktop site. If sign-in stalls after reconnecting the phone, run `adb devices`, restore the forwarding rule, and retry sign-in. For a desktop session served on port 4455, use `adb reverse tcp:80 tcp:4455` to share its API. Use `adb reverse --remove tcp:80` to remove it.
+
+### Configure a hosted Android build
+
+Set `MEDSPREAD_ANDROID_ORIGIN` to the shared API's HTTPS origin, such as `https://clinic.example.com`, then run `npm run android:sync` before building the Android release. Use a DNS hostname and the default HTTPS port. The build requires a configured origin and uses the bundled web app with `/api` served by that host. A functional hosted build needs a server that supports production sign-in and authenticated writes. The prototype currently limits sign-in and writes to local development.
+
 ## Prototype sign-in
 
 Open the local development app, leave **Admin** selected, and choose **Sign in** to use the staff back office. To test the patient view, create a fictional patient (or use **Settings → Debug → Seed patient**), then sign out and select that patient. Each account uses the development password `test` automatically. Anyone with access to the development picker can sign in as any listed account, so use fictional data.
@@ -52,7 +82,7 @@ Catalog values are entered manually.
 
 ## Checks
 
-GitHub Actions runs on every pull request and on pushes to `master`. The required `ci` check passes only when workflow and whitespace validation, Linux checks, and Windows smoke checks all succeed. CI runs lint, type checking, API and web tests, the build, and the API runtime smoke test. Windows runs a clean strict install, type checking, API tests, the build, and the API runtime smoke test. Run the full local check below, including E2E, before handing off a change.
+GitHub Actions runs on every pull request and on pushes to `master`. The required `ci` check passes only when workflow and whitespace validation, Linux checks, and Windows smoke checks all succeed. Linux runs lint, type checking, API and web tests, the build, the API runtime smoke test, and Android debug APK assembly. Windows runs a clean strict install, type checking, API tests, the build, and the API runtime smoke test. Run the full local check below, including E2E, before handing off a change.
 
 ```sh
 npm run lint
