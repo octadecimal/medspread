@@ -46,6 +46,7 @@ export function DoseChecklist({ day, archived, busy, open }: {
         const openDose = (trigger: HTMLElement, mode: DoseDialogSelection['mode'], status?: DoseDialogSelection['status']) =>
           open({ trigger, mode, id: dose.id, ownerDayId: day.id, status });
         const headingId = doseHeadingId(dose.id);
+        const timeAction = dose.pinnedAt ? 'Edit dose time' : 'Set dose time';
         return <li key={dose.id} aria-labelledby={headingId}>
           <div className="dose-heading">
             <h3 id={headingId} tabIndex={-1}>{rules.name} <span className="muted">· Dose {dose.ordinal}</span></h3>
@@ -53,23 +54,30 @@ export function DoseChecklist({ day, archived, busy, open }: {
           </div>
           {details && <p>{details}</p>}
           <p className="muted">{dose.currentPlannedAt ? 'Planned ' + plannedTime(dose.currentPlannedAt, day.date, day.timezone) : 'Unscheduled'}</p>
-          {dose.pinnedAt && <p className="muted">Pinned {clinicTimestamp(dose.pinnedAt, day.timezone)}</p>}
+          {dose.pinnedAt && <p className="muted">Time set for {clinicTimestamp(dose.pinnedAt, day.timezone)}</p>}
           {dose.cancellationReason && <p className="muted">{dose.cancellationReason}</p>}
           <div className="actions dose-actions">
-            {!archived && outstanding && recordStatuses.filter((status) => status !== dose.status).map((status) =>
+            {!archived && outstanding && recordStatuses.filter((status) => status !== 'delayed').map((status) =>
               <button type="button" key={status} className={status === 'given' ? 'primary' : undefined} disabled={busy} onClick={(event) =>
                 openDose(event.currentTarget, 'record', status)}>{statusLabels[status]}</button>)}
-            <button type="button" className="dose-utility dose-record" onClick={(event) => openDose(event.currentTarget, 'history')}>View record</button>
+            <button type="button" className="dose-utility dose-icon dose-record" aria-label="View record" title="View record"
+              onClick={(event) => openDose(event.currentTarget, 'history')}>
+              <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M12 11v5m0-8h.01" />
+              </svg>
+            </button>
             {!archived && dose.status !== 'pending' && dose.status !== 'cancelled' &&
               <button type="button" className="dose-utility" disabled={busy} onClick={(event) => openDose(event.currentTarget, 'correct')}>Correct</button>}
             {!archived && outstanding &&
-              <button type="button" className="dose-utility dose-pin" disabled={busy}
-                aria-label={dose.pinnedAt ? 'Edit pin' : 'Pin slot'} title={dose.pinnedAt ? 'Edit pin' : 'Pin slot'}
+              <button type="button" className="dose-utility dose-icon" disabled={busy}
+                aria-label={timeAction} title={timeAction}
                 onClick={(event) => openDose(event.currentTarget, 'pin')}>
                 <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                   strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="m16 3 5 5-4 1-3 5 1 3-2 2-8-8 2-2 3 1 5-3 1-4Z" />
-                  <path d="m9 15-6 6" />
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M12 7v5l3 2" />
                 </svg>
               </button>}
           </div>

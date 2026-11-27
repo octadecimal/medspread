@@ -172,17 +172,17 @@ export function PinDialog({ day, selection, refresh, update, close }: {
     setInvalid(!instant);
     if (instant) void save(instant);
   }
-  return <DayDialog title="Pin dose slot" trigger={selection.trigger} close={close} busy={write.busy}>
+  return <DayDialog title="Set dose time" trigger={selection.trigger} close={close} busy={write.busy}>
     <p>{initial.dose.medication.rules.name} · Dose {initial.dose.ordinal} · {day.date} · {day.timezone}</p>
-    <p className="muted">Choose a half-hour slot. Generate the schedule to update the planned time.</p>
+    <p className="muted">Choose a half-hour slot for this dose. Generate the schedule after saving a time or switching back to automatic scheduling.</p>
     <form className="dialog-form" onSubmit={pin}>
-      <ClinicTimeField label="Pinned clinic time" timezone={day.timezone} date={day.date} initial={initial.dose.pinnedAt ?? sameDaySlot} />
+      <ClinicTimeField label="Planned time" timezone={day.timezone} date={day.date} initial={initial.dose.pinnedAt ?? sameDaySlot} />
       {invalid && <p role="alert" className="error">Select an existing local time and its offset.</p>}
       {write.failure && <p role="alert" className="error">{write.failure}</p>}
-      {stale && <p role="alert" className="error">Close and reopen this dose to review its current pin before editing again.</p>}
+      {stale && <p role="alert" className="error">Close and reopen this dialog to review the current dose time before editing again.</p>}
       <div className="actions">
-        <button className="primary" disabled={stale || write.busy}>Save pin</button>
-        {initial.dose.pinnedAt && <button type="button" disabled={stale || write.busy} onClick={() => void save(null)}>Unpin</button>}
+        <button className="primary" disabled={stale || write.busy}>Save time</button>
+        {initial.dose.pinnedAt && <button type="button" disabled={stale || write.busy} onClick={() => void save(null)}>Use automatic scheduling</button>}
       </div>
     </form>
   </DayDialog>;

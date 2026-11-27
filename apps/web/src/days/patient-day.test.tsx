@@ -252,14 +252,18 @@ it('orders planned doses by instant and keeps repeated local times distinguishab
     { selector: '.timeline-slot-heading' }).map(({ textContent }) => textContent)).toEqual(planned);
 });
 
-it('offers explicit outcomes and focuses the administration dialog', async () => {
+it('offers Given, Missed, and Refused shortcuts and focuses the administration dialog', async () => {
   const { user, open } = setup(() => Response.json({ ownerDay: initialDay, obligation: dose, latestEventId: null,
     effectiveEventId: null, receivingDays: [], events: [] }));
   await open();
   const list = await screen.findByRole('region', { name: 'Dose checklist' });
-  for (const name of ['Given', 'Delayed', 'Missed', 'Refused']) {
+  for (const name of ['Given', 'Missed', 'Refused']) {
     expect(within(list).getByRole('button', { name })).toBeTruthy();
   }
+  expect(within(list).queryByRole('button', { name: 'Delayed' })).toBeNull();
+  const viewRecord = within(list).getByRole('button', { name: 'View record' });
+  expect(within(list).getByTitle('View record')).toBe(viewRecord);
+  expect(viewRecord.textContent).toBe('');
   const trigger = within(list).getByRole('button', { name: 'Given' });
   await user.click(trigger);
   const dialog = await screen.findByRole('dialog', { name: 'Record outcome' });
@@ -627,7 +631,7 @@ it('requires acknowledgement for retrospective outcomes and for reconciliation o
   expect(writes[1]).toMatchObject({ acknowledgeCancellation: true, confirmPinnedCancellation: true, reason: 'Retrospective note' });
 });
 
-it('pins an unambiguous repeated slot using the chosen offset and unpins using null', async () => {
+it('sets a dose time using the chosen offset and restores automatic scheduling', async () => {
   let day = { ...initialDay, date: '2026-11-01' };
   const writes: object[] = [];
   const { user, open } = setup((_path, options) => {
@@ -638,24 +642,24 @@ it('pins an unambiguous repeated slot using the chosen offset and unpins using n
     return Response.json(day);
   }, () => day);
   await open();
-  const pin = await screen.findByRole('button', { name: 'Pin slot' });
-  expect(screen.getByTitle('Pin slot')).toBe(pin);
+  const pin = await screen.findByRole('button', { name: 'Set dose time' });
+  expect(screen.getByTitle('Set dose time')).toBe(pin);
   await user.click(pin);
-  const dialog = within(await screen.findByRole('dialog', { name: 'Pin dose slot' }));
-  fireEvent.change(dialog.getByLabelText('Pinned clinic time hour'), { target: { value: '1' } });
-  fireEvent.change(dialog.getByLabelText('Pinned clinic time minute'), { target: { value: '30' } });
-  fireEvent.change(dialog.getByLabelText('Pinned clinic time AM/PM'), { target: { value: 'AM' } });
+  const dialog = within(await screen.findByRole('dialog', { name: 'Set dose time' }));
+  fireEvent.change(dialog.getByLabelText('Planned time hour'), { target: { value: '1' } });
+  fireEvent.change(dialog.getByLabelText('Planned time minute'), { target: { value: '30' } });
+  fireEvent.change(dialog.getByLabelText('Planned time AM/PM'), { target: { value: 'AM' } });
   const offset = dialog.getByLabelText('UTC offset for repeated time');
-  await user.click(dialog.getByRole('button', { name: 'Save pin' }));
+  await user.click(dialog.getByRole('button', { name: 'Save time' }));
   expect(writes).toHaveLength(0);
   await user.selectOptions(offset, '-08:00');
-  await user.click(dialog.getByRole('button', { name: 'Save pin' }));
-  await screen.findByText('Pinned 2026-11-01 1:30 AM -08:00');
-  const editPin = screen.getByRole('button', { name: 'Edit pin' });
-  expect(screen.getByTitle('Edit pin')).toBe(editPin);
+  await user.click(dialog.getByRole('button', { name: 'Save time' }));
+  await screen.findByText('Time set for 2026-11-01 1:30 AM -08:00');
+  const editPin = screen.getByRole('button', { name: 'Edit dose time' });
+  expect(screen.getByTitle('Edit dose time')).toBe(editPin);
   expect(document.activeElement).toBe(editPin);
   await user.click(editPin);
-  await user.click(await screen.findByRole('button', { name: 'Unpin' }));
+  await user.click(await screen.findByRole('button', { name: 'Use automatic scheduling' }));
   expect(writes).toMatchObject([
     { expectedVersion: 1, pinnedAt: '2026-11-01T01:30:00-08:00' },
     { expectedVersion: 2, pinnedAt: null },

@@ -203,13 +203,13 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   await page.setViewportSize({ width: 1280, height: 900 });
   await expect(jumpToChecklist).toBeHidden();
-  await dose(1).getByRole('button', { name: 'Pin slot' }).click();
-  await enterTime(dialog, 'Pinned clinic time', '9', '0', 'AM');
-  await dialog.getByRole('button', { name: 'Save pin' }).click();
-  await expect(dose(1).getByText('Pinned ' + activeDay + ' 9:00 AM +00:00')).toBeVisible();
-  await dose(1).getByRole('button', { name: 'Edit pin' }).click();
-  await dialog.getByRole('button', { name: 'Unpin' }).click();
-  await expect(dose(1).getByText('Pinned ', { exact: false })).toHaveCount(0);
+  await dose(1).getByRole('button', { name: 'Set dose time' }).click();
+  await enterTime(dialog, 'Planned time', '9', '0', 'AM');
+  await dialog.getByRole('button', { name: 'Save time' }).click();
+  await expect(dose(1).getByText('Time set for ' + activeDay + ' 9:00 AM +00:00')).toBeVisible();
+  await dose(1).getByRole('button', { name: 'Edit dose time' }).click();
+  await dialog.getByRole('button', { name: 'Use automatic scheduling' }).click();
+  await expect(dose(1).getByText('Time set for ', { exact: false })).toHaveCount(0);
 
   await button('Generate schedule').click();
   await expect(page.getByText('Schedule ready')).toBeVisible();
@@ -233,7 +233,14 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
   await expect(timeline.getByText('Given', { exact: true })).toBeVisible();
   await expect(timelineActual).toHaveCount(0);
 
-  for (const [ordinal, outcome] of [[2, 'Delayed'], [3, 'Missed'], [4, 'Refused']] as const) {
+  await dose(2).getByRole('button', { name: 'View record' }).click();
+  await dialog.getByRole('button', { name: 'Record outcome' }).click();
+  await dialog.getByLabel('Outcome').selectOption('delayed');
+  await dialog.getByRole('button', { name: 'Save outcome' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(dose(2).getByText('Delayed', { exact: true })).toBeVisible();
+
+  for (const [ordinal, outcome] of [[3, 'Missed'], [4, 'Refused']] as const) {
     await dose(ordinal).getByRole('button', { name: outcome, exact: true }).click();
     await dialog.getByRole('button', { name: 'Save outcome' }).click();
     await expect(dialog).toHaveCount(0);
