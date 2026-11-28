@@ -713,6 +713,16 @@ it('pins and unpins outstanding doses with revision validation and invalidates p
   expect(unpinned.obligations[0].pinnedAt).toBeNull();
 });
 
+it('names the event blocking a pin and accepts its end time without changing the day on rejection', async () => {
+  const { day } = await withWhatIfMeeting();
+  const pin = url(day) + '/doses/' + day.obligations[0]!.id + '/pin';
+  const response = await api.put(pin).send({ ...write(day.version), pinnedAt: date + 'T09:00:00Z' }).expect(400);
+  expect(response.body.errors).toContainEqual({ field: 'pinnedAt', message: 'This time overlaps Demo group. Choose a time outside the event.' });
+  await api.get(url(day)).expect(200, day);
+  const accepted = await api.put(pin).send({ ...write(day.version), pinnedAt: date + 'T09:30:00Z' }).expect(200);
+  expect(accepted.body.obligations[0].pinnedAt).toBe(date + 'T09:30:00.000Z');
+});
+
 it('rejects a pin before the saved resume time without invalidating the approved schedule', async () => {
   const { day } = await setup();
   const scheduleFrom = date + 'T09:00:00.000Z';

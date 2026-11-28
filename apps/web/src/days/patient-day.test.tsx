@@ -956,6 +956,19 @@ it('requires acknowledgement for retrospective outcomes and for reconciliation o
   expect(writes[1]).toMatchObject({ acknowledgeCancellation: true, confirmPinnedCancellation: true, reason: 'Retrospective note' });
 });
 
+it('shows the pin validation message without its internal field name', async () => {
+  const message = 'This time overlaps Breakfast. Choose a time outside the event.';
+  const { user, open } = setup(() => Response.json({ errors: [{ field: 'pinnedAt', message }] }, { status: 400 }));
+  await open();
+  await user.click(await screen.findByRole('button', { name: 'Set dose time' }));
+  const dialog = within(await screen.findByRole('dialog', { name: 'Set dose time' }));
+  fireEvent.change(dialog.getByLabelText('Planned time hour'), { target: { value: '9' } });
+  fireEvent.change(dialog.getByLabelText('Planned time minute'), { target: { value: '00' } });
+  fireEvent.change(dialog.getByLabelText('Planned time AM/PM'), { target: { value: 'AM' } });
+  await user.click(dialog.getByRole('button', { name: 'Save time' }));
+  expect((await dialog.findByRole('alert')).textContent).toBe(message);
+});
+
 it('sets a dose time using the chosen offset and restores automatic scheduling', async () => {
   let day = { ...initialDay, date: '2026-11-01' };
   const writes: object[] = [];

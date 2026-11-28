@@ -272,7 +272,10 @@ export class SchedulingService {
         const slot = calendar.available.find(({ time }) => time === pinnedAt);
         const windows = dose.medication.rules.allowedWindows;
         if (!slot || calendar.meetingGaps.length || (windows.length && !windows.some((window) => within(slot.localTime, window)))) {
-          badFields([{ field: 'pinnedAt', message: 'Use an available half-hour instant inside the medication windows.' }]);
+          const meeting = calendar.blockingMeeting(pinnedAt);
+          badFields([{ field: 'pinnedAt', message: meeting
+            ? `This time overlaps ${meeting}. Choose a time outside the event.`
+            : 'Use an available half-hour instant inside the medication windows.' }]);
         }
       }
       const scheduleTimingChanged = dose.pinnedAt !== request.pinnedAt;

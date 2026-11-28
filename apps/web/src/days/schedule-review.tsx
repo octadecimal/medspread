@@ -281,7 +281,7 @@ export function PinDialog({ day, selection, refresh, update, close }: {
     <form className="dialog-form" onSubmit={pin}>
       <ClinicTimeField label="Planned time" timezone={day.timezone} date={day.date} initial={initial.dose.pinnedAt ?? sameDaySlot} />
       {invalid && <p role="alert" className="error">Select an existing local time and its offset.</p>}
-      {write.failure && <p role="alert" className="error">{write.failure}</p>}
+      {write.failure && <p role="alert" className="error">{write.error?.fields.find(({ field }) => field === 'pinnedAt')?.message ?? write.failure}</p>}
       {stale && <p role="alert" className="error">Close and reopen this dialog to review the current dose time before editing again.</p>}
       <div className="actions">
         <button className="primary" disabled={stale || write.busy}>Save time</button>

@@ -104,11 +104,13 @@ export function buildCalendar({ day, blockedIntervals = [] }: Pick<ScheduleInput
   const blocks = blockedIntervals.map(({ startAt, endAt }) => ({
     start: Date.parse(startAt), end: Date.parse(endAt),
   }));
+  const meetingBlocks: { name: string; start: number; end: number }[] = [];
   for (const { meetingId, rules } of day.meetings) {
     const overlap = meetingOverlap(day, rules, start, end);
     if (!overlap) continue;
     if (overlap.gap) meetingGaps.push(meetingId);
     blocks.push(...overlap.blocks);
+    meetingBlocks.push(...overlap.blocks.map((block) => ({ ...block, name: rules.name })));
   }
 
   const merged: typeof blocks = [];
@@ -130,5 +132,6 @@ export function buildCalendar({ day, blockedIntervals = [] }: Pick<ScheduleInput
   }
   grid.sort((a, b) => a.time - b.time);
   const available = grid.filter((slot) => slot.time >= earliest && within(slot.localTime, day.medicationWindow) && !isBlocked(slot.time));
-  return { start, end, grid, available, isBlocked, meetingGaps };
+  const blockingMeeting = (time: number) => meetingBlocks.find((block) => block.start <= time && time < block.end)?.name;
+  return { start, end, grid, available, isBlocked, meetingGaps, blockingMeeting };
 }
