@@ -21,7 +21,11 @@ The API development launcher reloads on TypeScript changes in `apps/api/src` and
 
 To turn the mode off, set `MEDSPREAD_ALLOW_FUTURE_ADMINISTRATIONS=0` in the shell before running `npm run dev:api` (`$env:MEDSPREAD_ALLOW_FUTURE_ADMINISTRATIONS = '0'` in PowerShell), then reload the web app. Shell values override the development file. Other API starts default to strict validation unless explicitly started with `MEDSPREAD_ALLOW_FUTURE_ADMINISTRATIONS=1`. The API refuses to start when `NODE_ENV=production` and the flag is `1`.
 
-In the development web app, **Settings → Debug** is available when testing mode is active and the API runs with `NODE_ENV=development`. The development launcher sets both. **Seed medications** and **Seed events** add missing sample catalog entries and preserve existing entries and edits. **Seed patient** uses the clinic timezone to create fictional John Doe and today’s draft with four medications and all active event catalog entries as recurring defaults. It adds missing events to an existing seeded patient and preserves edits and removals. Refresh an existing day to apply the new defaults. **Drop database** asks for confirmation before permanently erasing all records, restoring the default clinic settings and test staff accounts, and signing everyone out.
+In the development web app, **Settings → Debug** is available when testing mode is active and the API runs with `NODE_ENV=development`. The development launcher sets both. **Seed medications** and **Seed events** add missing sample catalog entries and preserve existing entries and edits. **Seed patient** uses the clinic timezone to create fictional John Doe and today’s draft with four medications and all active event catalog entries as recurring defaults. It adds missing events to an existing seeded patient and preserves edits and removals. Refresh an existing day to apply the new defaults.
+
+Under **Patient seeds**, choose **Seed Dylan Heyes** to create that patient and today’s draft in the clinic timezone. The fixture includes Hydroxyzine, Muscle Relaxer, and Naltrexone, a 06:00–23:00 medication window, and eight daily events including Dinner at 16:30. It works in a fresh development database and adds missing catalog entries. Repeating the seed preserves edits. If an active patient named Dylan Heyes already exists, the seed leaves that record alone.
+
+**Drop database** asks for confirmation before permanently erasing all records, restoring the default clinic settings and test staff accounts, and signing everyone out.
 
 ## Production web hosting
 

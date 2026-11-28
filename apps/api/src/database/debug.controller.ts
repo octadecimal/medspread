@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { ConflictException, Controller, Delete, HttpCode, Inject, Post } from '@nestjs/common';
 import type { MedicationInput, MeetingInput } from '@medspread/contracts';
-import { DataSource, LessThanOrEqual, type EntityManager } from 'typeorm';
+import { DataSource, IsNull, LessThanOrEqual, type EntityManager } from 'typeorm';
 import { AdministrationService } from '../administrations/administration.service';
 import { MedicationEntity, MeetingEntity } from '../catalog/catalog.entities';
 import { MedicationsService } from '../catalog/medications.service';
@@ -39,6 +39,14 @@ const seedMeetings: MeetingInput[] = [
   { name: 'Evening Group', startTime: '19:00', durationMinutes: 60 },
 ];
 const seedPatientKey = 'debug:seed-patient';
+const dylanName = 'Dylan Heyes';
+const dylanMedications = seedMedications.filter(({ name }) => ['Hydroxyzine', 'Muscle Relaxer', 'Naltrexone'].includes(name));
+const dylanMeetings: MeetingInput[] = [
+  ...seedMeetings,
+  { name: 'Breakfast', startTime: '07:00', durationMinutes: 30 },
+  { name: 'Lunch', startTime: '12:00', durationMinutes: 30 },
+  { name: 'Dinner', startTime: '16:30', durationMinutes: 30 },
+];
 
 @Controller('debug')
 export class DebugController {
@@ -121,6 +129,39 @@ export class DebugController {
     })).then((patientId) => { myDayChanges(this.database).next({ patientId }); });
   }
 
+  @Post('seed-dylan-heyes')
+  @HttpCode(204)
+  async seedDylanHeyes() {
+    const patientId = await onConnection(this.database, () => this.database.transaction(async (manager) => {
+      const key = 'debug:seed-dylan-heyes';
+      if (await manager.existsBy(MutationReceiptEntity, { key })) return;
+      if (await manager.existsBy(PatientEntity, { name: dylanName, archivedAt: IsNull() })) return;
+
+      const clinic = await clinicSettings(manager);
+      const date = localDateAt(Date.now(), clinic.timezone);
+      const patient = {
+        id: randomUUID(), name: dylanName, username: await availableAccountUsername(manager, dylanName, 'patient'),
+        archivedAt: null, version: 1, medicationWindow: { start: '06:00', end: '23:00' },
+      };
+      await manager.insert(PatientEntity, patient);
+      for (const { id: medicationId, archivedAt, input } of await this.ensureMedications(manager, dylanMedications)) {
+        if (archivedAt) throw new ConflictException(`${input.name} is archived. Add an active catalog entry to seed the patient.`);
+        const rules = { ...input, requiredCount: input.dailyMaximum };
+        await addRegimenRevision(manager, patient, date, medicationId, { medicationId, rules, regimenStartAt: null });
+      }
+      const catalog = await this.ensureMeetings(manager, dylanMeetings);
+      for (const rules of dylanMeetings) {
+        const meeting = catalog.find(({ name, archivedAt }) => !archivedAt && name.trim().toLowerCase() === rules.name.toLowerCase());
+        if (!meeting) throw new ConflictException(`${rules.name} is archived. Add an active catalog entry to seed the patient.`);
+        await addMeetingRevision(manager, patient, date, meeting.id, { meetingId: meeting.id, rules });
+      }
+      await ensurePatientDay(manager, patient, date, clinic);
+      await manager.insert(MutationReceiptEntity, { key, request: JSON.stringify([date]), response: JSON.stringify(patient.id) });
+      return patient.id;
+    }));
+    if (patientId) myDayChanges(this.database).next({ patientId });
+  }
+
   @Post('seed-demo-clinic')
   @HttpCode(204)
   seedDemoClinic() {
@@ -158,10 +199,10 @@ export class DebugController {
     })).then(() => { myDayChanges(this.database).next({ revoked: true }); });
   }
 
-  private async ensureMedications(manager: EntityManager) {
+  private async ensureMedications(manager: EntityManager, inputs = seedMedications) {
     const rows = await manager.find(MedicationEntity, { order: { archivedAt: 'ASC', id: 'ASC' } });
     const entries = [];
-    for (const input of seedMedications) {
+    for (const input of inputs) {
       const entry = rows.find(({ name }) => name.trim().toLowerCase() === input.name.toLowerCase())
         ?? await this.medications.createInTransaction(manager, input);
       entries.push({ id: entry.id, archivedAt: entry.archivedAt, input });
@@ -169,10 +210,10 @@ export class DebugController {
     return entries;
   }
 
-  private async ensureMeetings(manager: EntityManager) {
+  private async ensureMeetings(manager: EntityManager, inputs = seedMeetings) {
     const rows = await manager.find(MeetingEntity);
     const names = new Set(rows.map(({ name }) => name.trim().toLowerCase()));
-    const missing = seedMeetings.filter(({ name }) => !names.has(name.toLowerCase()))
+    const missing = inputs.filter(({ name }) => !names.has(name.toLowerCase()))
       .map((input) => ({ id: randomUUID(), ...input, archivedAt: null }));
     if (missing.length) await manager.insert(MeetingEntity, missing);
     return [...rows, ...missing];

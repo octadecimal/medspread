@@ -100,23 +100,29 @@ export function ClinicSettings({ showDebug, onDatabaseReset }: { showDebug: bool
       )}
       {showDebug && <section className="card" aria-labelledby="debug-heading">
         <h2 id="debug-heading">Debug</h2>
-        <fieldset className="mt-2 space-y-3" disabled={controlsDisabled}>
-          <fieldset className="rounded-md border border-slate-200 bg-slate-50 px-3 pb-3">
-            <legend className="px-1">Demo scenarios</legend>
-            <div className="actions">
+        <fieldset className="mt-2 divide-y divide-slate-200" disabled={controlsDisabled}>
+          <div role="group" aria-labelledby="debug-patient-seeds" className="grid gap-2 py-3 sm:grid-cols-[9rem_minmax(0,1fr)]">
+            <h3 id="debug-patient-seeds" className="font-semibold">Patient seeds</h3>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={() => void runDebug('seed-patient', 'POST', 'Test patient and today’s day plan are ready.')}>Seed patient</button>
+              <button type="button" onClick={() => void runDebug('seed-dylan-heyes', 'POST', 'Dylan Heyes is ready.')}>Seed Dylan Heyes</button>
+            </div>
+          </div>
+          <div role="group" aria-labelledby="debug-scenarios" className="grid gap-2 py-3 sm:grid-cols-[9rem_minmax(0,1fr)]">
+            <h3 id="debug-scenarios" className="font-semibold">Demo scenarios</h3>
+            <div className="flex flex-wrap gap-2">
               <button type="button" onClick={() => void runDebug('seed-demo-clinic', 'POST', 'Demo clinic is ready for today.')}>Seed demo clinic</button>
               <button type="button" onClick={() => void runDebug('seed-overnight-handoff', 'POST', 'Overnight handoff is ready.')}>Seed overnight handoff</button>
             </div>
-          </fieldset>
-          <fieldset>
-            <legend>Basic tools</legend>
-            <div className="actions">
+          </div>
+          <div role="group" aria-labelledby="debug-catalog" className="grid gap-2 py-3 sm:grid-cols-[9rem_minmax(0,1fr)]">
+            <h3 id="debug-catalog" className="font-semibold">Catalog and staff</h3>
+            <div className="flex flex-wrap gap-2">
               <button type="button" onClick={() => void runDebug('seed-medications', 'POST', 'Medications seeded.')}>Seed medications</button>
               <button type="button" onClick={() => void runDebug('seed-meetings', 'POST', 'Events seeded.')}>Seed events</button>
-              <button type="button" onClick={() => void runDebug('seed-patient', 'POST', 'Test patient and today’s day plan are ready.')}>Seed patient</button>
               <button type="button" onClick={() => void runDebug('seed-staff', 'POST', 'Test staff accounts are ready.')}>Seed staff</button>
             </div>
-          </fieldset>
+          </div>
         </fieldset>
         {debug.failure.get() && <p className="error" role="alert">{debug.failure.get()}</p>}
         {debug.message.get() && <p role="status">{debug.message.get()}</p>}

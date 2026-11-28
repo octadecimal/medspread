@@ -35,10 +35,62 @@ it.each([[false, 'development'], [true, 'test']] as const)('keeps debug endpoint
   await api.post('/api/debug/seed-medications').expect(404);
   await api.post('/api/debug/seed-meetings').expect(404);
   await api.post('/api/debug/seed-patient').expect(404);
+  await api.post('/api/debug/seed-dylan-heyes').expect(404);
   await api.post('/api/debug/seed-staff').expect(404);
   await api.post('/api/debug/seed-demo-clinic').expect(404);
   await api.post('/api/debug/seed-overnight-handoff').expect(404);
   await api.delete('/api/debug/database').expect(404);
+});
+
+it('seeds the Dylan Heyes fixture from an empty database and preserves edits on repeat', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(testTime));
+  const api = await open(true);
+  const path = '/api/debug/seed-dylan-heyes';
+  await request(app!.getHttpServer()).post(path).expect(401);
+  await Promise.all([api.post(path).expect(204), api.post(path).expect(204)]);
+  const { body: patients }: { body: Patient[] } = await api.get('/api/patients').expect(200);
+  expect(patients).toHaveLength(1);
+  const patient = patients[0]!;
+  const medicationWindow = { start: '06:00', end: '23:00' };
+  expect(patient).toMatchObject({ name: 'Dylan Heyes', username: 'dylan.heyes', archivedAt: null, medicationWindow });
+  const patientPath = '/api/patients/' + patient.id;
+  const dayPath = patientPath + '/days/' + localDate;
+  const { body: day }: { body: DayPlan } = await api.get(dayPath).expect(200);
+  expect(day).toMatchObject({ scheduleStatus: 'draft', medicationWindow, windowSource: 'patient' });
+  const common = {
+    strengthForm: '', doseInstructions: '', maxIntervalMinutes: null, allowedWindows: [], separations: [],
+  };
+  expect(day.medications.map(({ rules, regimenStartAt }) => ({ ...rules, regimenStartAt })).sort((a, b) => a.name.localeCompare(b.name))).toEqual([
+    { ...common, name: 'Hydroxyzine', requiredCount: 4, dailyMaximum: 4, minIntervalMinutes: 240, fixedTimes: [], regimenStartAt: null },
+    { ...common, name: 'Muscle Relaxer', requiredCount: 4, dailyMaximum: 4, minIntervalMinutes: 240, fixedTimes: [], regimenStartAt: null },
+    { ...common, name: 'Naltrexone', requiredCount: 1, dailyMaximum: 1, minIntervalMinutes: null, fixedTimes: ['21:00'], regimenStartAt: null },
+  ]);
+  const recurring = [
+    ['Breakfast', '07:00', 30], ['Morning Group 1', '09:00', 60], ['Morning Group 2', '10:30', 60], ['Lunch', '12:00', 30],
+    ['Afternoon Group 1', '13:00', 60], ['Afternoon Group 2', '14:30', 60], ['Dinner', '16:30', 30], ['Evening Group', '19:00', 60],
+  ];
+  const eventRules = ({ rules }: AssignedMeeting) => [rules.name, rules.startTime, rules.durationMinutes];
+  const byTime = (a: (string | number)[], b: (string | number)[]) => String(a[1]).localeCompare(String(b[1]));
+  expect(day.meetings.map(eventRules).sort(byTime)).toEqual(recurring);
+  expect(day.meetings.every(({ source }) => source === 'patient')).toBe(true);
+  await api.get(patientPath + '/meetings/' + localDate).expect(200).expect(({ body }) => {
+    expect(body.meetings.map(eventRules).sort(byTime)).toEqual(recurring);
+  });
+  await api.put(patientPath).send({ ...key(), expectedVersion: patient.version, name: 'Edited seed', medicationWindow: null }).expect(200);
+  await api.post(path).expect(204);
+  await api.get(patientPath).expect(200).expect(({ body }) => expect(body.name).toBe('Edited seed'));
+  await api.get(dayPath).expect(200).expect(({ body }) => expect(body.version).toBe(day.version));
+  await api.get('/api/patients').expect(200).expect(({ body }) => expect(body).toHaveLength(1));
+});
+
+it('keeps an existing active Dylan Heyes untouched', async () => {
+  const api = await open(true);
+  const { body: existing }: { body: Patient } = await api.post('/api/patients')
+    .send({ ...key(), name: 'Dylan Heyes', medicationWindow: null }).expect(201);
+  await api.post('/api/debug/seed-dylan-heyes').expect(204);
+  await api.get('/api/patients').expect(200).expect(({ body }) => expect(body).toEqual([existing]));
+  await api.get('/api/medications').expect(200).expect(({ body }) => expect(body).toEqual([]));
 });
 
 it('seeds the demo clinic for the clinic date and preserves changes across retries', async () => {

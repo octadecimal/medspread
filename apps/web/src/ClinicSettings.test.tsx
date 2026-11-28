@@ -14,7 +14,7 @@ function mount(showDebug: boolean) {
     if (input === '/api/clinic-settings') {
       return Response.json({ timezone: 'America/Los_Angeles', medicationWindow: { start: '06:00', end: '22:00' } });
     }
-    if (input === '/api/debug/seed-demo-clinic' || input === '/api/debug/seed-overnight-handoff') {
+    if (String(input).startsWith('/api/debug/seed-')) {
       return new Response(null, { status: 204 });
     }
     return Response.json([]);
@@ -39,9 +39,21 @@ it('seeds the clinic and overnight handoff independently from Debug', async () =
   expect(fetch).toHaveBeenCalledWith('/api/debug/seed-overnight-handoff', { method: 'POST' });
 });
 
-it('hides both seeds when Debug is unavailable', async () => {
+it('seeds Dylan Heyes directly from Patient seeds', async () => {
+  const fetch = mount(true);
+  const user = userEvent.setup();
+  const group = within(screen.getByRole('group', { name: 'Patient seeds' }));
+  expect(group.getByRole('button', { name: 'Seed patient' })).toBeTruthy();
+  await user.click(group.getByRole('button', { name: 'Seed Dylan Heyes' }));
+  expect(fetch).toHaveBeenCalledWith('/api/debug/seed-dylan-heyes', { method: 'POST' });
+  await screen.findByText('Dylan Heyes is ready.');
+  expect(fetch.mock.calls.map(([path]) => path)).not.toContain('/api/patients');
+});
+
+it('hides the seeds when Debug is unavailable', async () => {
   mount(false);
   await screen.findByRole('button', { name: 'Save clinic settings' });
   expect(screen.queryByRole('button', { name: 'Seed demo clinic' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Seed overnight handoff' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Seed Dylan Heyes' })).toBeNull();
 });
