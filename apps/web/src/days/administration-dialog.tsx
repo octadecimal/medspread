@@ -54,11 +54,13 @@ function OutcomeForm({ history, mode, initialStatus, path, refresh, refreshing, 
     const legacyCrossDate = actual && latest?.receivingDate && latest.receivingDate !== ownerDay.date;
     return {
       status: initialStatus ?? (correcting ? latest?.status : undefined) ?? 'given',
-      occurredAt: actual ?? new Date().toISOString(),
+      actual,
       date: legacyCrossDate ? undefined : ownerDay.date,
     };
   });
   const [status, setStatus] = useState(initial.status);
+  const [givenAtStart, setGivenAtStart] = useState(() =>
+    initial.actual ?? (initial.status === 'given' ? new Date().toISOString() : null));
   const [preparing, setPreparing] = useState(false);
   const [failure, setFailure] = useState('');
   const [stale, setStale] = useState(false);
@@ -127,13 +129,17 @@ function OutcomeForm({ history, mode, initialStatus, path, refresh, refreshing, 
   return <form onSubmit={(event) => void save(event)} className="dialog-form">
     <fieldset disabled={busy}>
       {correcting && latest && <p>Correct latest entry · {statusLabels[latest.status]} · {clinicTimestamp(latest.recordedAt, ownerDay.timezone, true)}</p>}
-      <label>Outcome<select value={status} onChange={(event) => setStatus(event.target.value as AdministrationStatus)}>
+      <label>Outcome<select value={status} onChange={(event) => {
+        const next = event.target.value as AdministrationStatus;
+        if (next === 'given' && !givenAtStart) setGivenAtStart(new Date().toISOString());
+        setStatus(next);
+      }}>
         {!choices.includes(status) && <option value={status} disabled>{statusLabels[status]}</option>}
         {choices.map((option) => <option key={option} value={option}>{statusLabels[option]}</option>)}
       </select></label>
-      <fieldset hidden={status !== 'given'} disabled={status !== 'given'}>
-        <ClinicTimeField label="Given at" timezone={ownerDay.timezone} date={initial.date} initial={initial.occurredAt} step={0.001} />
-      </fieldset>
+      {givenAtStart && <fieldset hidden={status !== 'given'} disabled={status !== 'given'}>
+        <ClinicTimeField label="Given at" timezone={ownerDay.timezone} date={initial.date} initial={givenAtStart} step={0.001} />
+      </fieldset>}
       <label>Notes (optional)
         <textarea name="reason" maxLength={2000} rows={2} />
       </label>

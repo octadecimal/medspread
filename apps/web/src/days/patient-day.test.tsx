@@ -299,6 +299,33 @@ it('offers Given, Missed, and Refused shortcuts and focuses the administration d
   expect(document.activeElement).toBe(trigger);
 });
 
+it('defaults to the clinic time on first selecting Given and retains the edited time across outcome changes', async () => {
+  const { user, open } = setup(() => Response.json(history()));
+  await open();
+  const checklist = within(await screen.findByRole('region', { name: 'Dose checklist' }));
+  vi.setSystemTime(new Date(date + 'T19:59:00Z'));
+  await user.click(checklist.getByRole('button', { name: 'Missed' }));
+  const dialog = within(await screen.findByRole('dialog', { name: 'Record outcome' }));
+  const outcome = await dialog.findByRole<HTMLSelectElement>('combobox', { name: 'Outcome' });
+  expect(outcome.value).toBe('missed');
+
+  vi.setSystemTime(new Date(date + 'T20:01:00Z'));
+  await user.selectOptions(outcome, 'given');
+  const hour = dialog.getByLabelText<HTMLInputElement>('Given at hour');
+  const minute = dialog.getByLabelText<HTMLInputElement>('Given at minute');
+  const period = dialog.getByLabelText<HTMLSelectElement>('Given at AM/PM');
+  expect(period.value).toBe('PM');
+  expect(hour.value).toBe('12');
+  expect(minute.value).toBe('01');
+
+  fireEvent.change(hour, { target: { value: '10' } });
+  await user.selectOptions(period, 'AM');
+  await user.selectOptions(outcome, 'refused');
+  await user.selectOptions(outcome, 'given');
+  expect(dialog.getByLabelText<HTMLInputElement>('Given at hour').value).toBe('10');
+  expect(dialog.getByLabelText<HTMLSelectElement>('Given at AM/PM').value).toBe('AM');
+});
+
 it('blocks infeasible results and requires another generate after a stale response', async () => {
   let feasible = false;
   let day = initialDay;
