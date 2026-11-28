@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { expect, test } from '@playwright/test';
+import { devices, expect, test } from '@playwright/test';
 
 test('open patient history, staff dashboard and staff list update across sessions', async ({ page, browser, baseURL }) => {
   const patient = await browser.newPage({ baseURL });
@@ -128,9 +128,9 @@ test('open patient history, staff dashboard and staff list update across session
   }
 });
 
-const mobileTest = test.extend({ hasTouch: true });
+const mobileTest = test.extend(devices['Pixel 7']);
 
-mobileTest('patient sends a request on mobile and the named staff member completes it', async ({ page }) => {
+mobileTest('patient sends a request on mobile and the named staff member completes it', async ({ page, browser, baseURL }) => {
   const signIn = async (username: string) => {
     await page.getByRole('combobox', { name: 'Account' }).selectOption(username);
     await page.getByRole('button', { name: 'Sign in' }).click();
@@ -195,10 +195,27 @@ mobileTest('patient sends a request on mobile and the named staff member complet
   await expect(upcoming).not.toBeChecked();
   await expect(doses).toBeChecked();
   await expect(closing).toBeChecked();
-  await page.setViewportSize({ width: 1000, height: 670 });
-  await expect(nav).not.toHaveCSS('position', 'fixed');
-  await expect(settings.locator('span')).toBeVisible();
+  const landscape = devices['Pixel 7 landscape'].viewport;
+  await page.setViewportSize(landscape);
+  await expect(nav).toHaveCSS('position', 'fixed');
+  await expect(settings.locator('span')).toBeHidden();
+  expect(await nav.evaluate((bar) => bar.getBoundingClientRect().bottom)).toBe(landscape.height);
   await page.setViewportSize({ width: 390, height: 670 });
+
+  const desktop = await browser.newPage({ ...devices['Desktop Chrome'], baseURL });
+  try {
+    await expect(await desktop.request.post('/api/auth/login', { data: { username, password: 'test' } })).toBeOK();
+    await desktop.goto('/settings');
+    const desktopNav = desktop.getByRole('navigation', { name: 'Patient navigation' });
+    const settingsLabel = desktopNav.getByRole('link', { name: 'Settings', exact: true }).locator('span');
+    await expect(desktopNav).toHaveCSS('position', 'static');
+    await expect(settingsLabel).toBeVisible();
+    await desktop.setViewportSize({ width: 390, height: 670 });
+    await expect(desktopNav).toHaveCSS('position', 'fixed');
+    await expect(settingsLabel).toBeHidden();
+  } finally {
+    await desktop.close();
+  }
   for (const tab of [myDay, requests]) {
     await expect(tab.locator('svg')).toHaveAttribute('aria-hidden', 'true');
     expect(await tab.evaluate((element) => {

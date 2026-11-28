@@ -93,7 +93,7 @@
   .patient-navigation svg { width: clamp(18px, 1.35em, 24px); height: clamp(18px, 1.35em, 24px); flex: none; }
   .patient-navigation .nav-link span { min-width: 0; }
   .patient-navigation .nav-link[aria-current="page"] { @apply border-blue-200 bg-blue-50 font-bold text-blue-800; }
-  @media (max-width: 40rem) {
+  @media (max-width: 40rem), (pointer: coarse) {
     html:has(.patient-navigation) {
       --patient-nav-clearance: calc(var(--patient-nav-height, calc(6rem + env(safe-area-inset-bottom))) + .75rem);
       scroll-padding-bottom: var(--patient-nav-clearance);
