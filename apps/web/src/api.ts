@@ -1,6 +1,21 @@
 import type { AdministrationDiscrepancy, FieldError } from '@medspread/contracts';
 
 export const sessionExpired = 'medspread:session-expired';
+let sessionCheck: Promise<void> | undefined;
+let sessionRevision = 0;
+let sessionIdentity = 0;
+
+export function holdSessionRequests() {
+  let resume!: () => void;
+  const pending = new Promise<void>((resolve) => { resume = resolve; });
+  sessionCheck = pending;
+  sessionRevision++;
+  return (sameAccount: boolean) => {
+    if (!sameAccount) sessionIdentity++;
+    if (sessionCheck === pending) sessionCheck = undefined;
+    resume();
+  };
+}
 
 export class ApiError extends Error {
   constructor(readonly status: number, message: string, readonly fields: FieldError[] = [], readonly code?: string, readonly discrepancies: AdministrationDiscrepancy[] = []) {
@@ -9,6 +24,34 @@ export class ApiError extends Error {
 }
 
 export async function apiRequest<T>(path: string, options?: RequestInit, timeoutMs?: number): Promise<T> {
+  if (path.startsWith('/auth/')) return requestWithDeadline<T>(path, options, timeoutMs);
+  const identity = sessionIdentity;
+  const read = !options?.method || options.method === 'GET';
+  const verifyIdentity = () => {
+    options?.signal?.throwIfAborted();
+    if (identity !== sessionIdentity) throw new DOMException('The session changed.', 'AbortError');
+  };
+  for (;;) {
+    while (sessionCheck) await sessionCheck;
+    verifyIdentity();
+    const revision = sessionRevision;
+    const result = await requestWithDeadline<T>(path, options, timeoutMs).then(
+      (data) => ({ data } as const),
+      (error: unknown) => ({ error } as const),
+    );
+    while (sessionCheck) await sessionCheck;
+    verifyIdentity();
+    // Reload reads that overlapped verification before showing them in the retained shell.
+    if (read && revision !== sessionRevision) continue;
+    if ('data' in result) return result.data;
+    if (result.error instanceof ApiError && result.error.status === 401 && revision === sessionRevision) {
+      window.dispatchEvent(new Event(sessionExpired));
+    }
+    throw result.error;
+  }
+}
+
+async function requestWithDeadline<T>(path: string, options?: RequestInit, timeoutMs?: number): Promise<T> {
   const hasDeadline = path === '/auth/session' || path === '/auth/accounts' || path === '/auth/login'
     || path === '/me/requests' || path === '/me/request-recipients' || path === '/staff' || path.startsWith('/staff/requests');
   const budget = timeoutMs ?? (hasDeadline ? 10_000 : undefined);
@@ -36,9 +79,6 @@ export async function apiRequest<T>(path: string, options?: RequestInit, timeout
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch('/api' + path, options);
   if (!response.ok) {
-    if (response.status === 401 && !path.startsWith('/auth/') && !options?.signal?.aborted) {
-      window.dispatchEvent(new Event(sessionExpired));
-    }
     const body = await response.json().catch(() => ({}));
     throw new ApiError(response.status, body.message ?? 'Request failed. Try again.', body.errors, body.code, body.discrepancies);
   }

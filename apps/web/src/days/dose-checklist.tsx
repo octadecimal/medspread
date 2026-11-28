@@ -1,6 +1,6 @@
 import type { Immutable } from '@hookstate/core';
 import type { AdministrationStatus, DayPlan, DoseStatus } from '@medspread/contracts';
-import { useEffect } from 'react';
+import { memo, useEffect } from 'react';
 import { useLocation } from 'react-router';
 import { clinicTimestamp, plannedTime } from './clinic-time';
 import type { DialogTrigger } from './day-dialog';
@@ -17,9 +17,7 @@ export type DoseDialogSelection = DialogTrigger & {
 
 export const doseHeadingId = (id: string) => 'dose-' + id;
 
-export function DoseChecklist({ day, archived, busy, open }: {
-  day: Immutable<DayPlan>; archived: boolean; busy: boolean; open: (selection: DoseDialogSelection) => void;
-}) {
+function DoseLinkFocus() {
   const { hash, key } = useLocation();
   useEffect(() => {
     if (!hash.startsWith('#dose-')) return;
@@ -31,11 +29,17 @@ export function DoseChecklist({ day, archived, busy, open }: {
     }
     (document.getElementById(id) ?? document.getElementById('dose-checklist-heading'))?.focus();
   }, [hash, key]);
+  return null;
+}
 
+export const DoseChecklist = memo(function DoseChecklist({ day, archived, busy, open }: {
+  day: Immutable<DayPlan>; archived: boolean; busy: boolean; open: (selection: DoseDialogSelection) => void;
+}) {
   const doses = day.obligations.map((dose) => ({
     dose, time: dose.currentPlannedAt ? Date.parse(dose.currentPlannedAt) : Number.MAX_SAFE_INTEGER,
   })).sort((a, b) => a.time - b.time || a.dose.ordinal - b.dose.ordinal || a.dose.id.localeCompare(b.dose.id));
   return <section className="card dose-checklist" aria-labelledby="dose-checklist-heading">
+    <DoseLinkFocus />
     <h2 id="dose-checklist-heading" tabIndex={-1}>Dose checklist</h2>
     {!day.obligations.length && <p className="muted">No doses planned for this day.</p>}
     <ul className="daily-list">
@@ -85,4 +89,4 @@ export function DoseChecklist({ day, archived, busy, open }: {
       })}
     </ul>
   </section>;
-}
+});

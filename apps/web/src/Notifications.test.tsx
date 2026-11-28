@@ -76,6 +76,96 @@ it('lets a web patient change reminder preferences in Settings', async () => {
   expect(PushNotifications.addListener).not.toHaveBeenCalled();
 });
 
+it.each(['/settings/', '/Settings'])('loads reminder preferences directly at %s', async (path) => {
+  const fetch = vi.fn<typeof globalThis.fetch>(async (url) => {
+    if (url === '/api/auth/session') return Response.json({ name: 'Alex', username: 'alex', role: 'patient' });
+    expect(url).toBe('/api/me/notifications/preferences');
+    return Response.json(disabledReminders);
+  });
+  vi.stubGlobal('fetch', fetch);
+  render(<MemoryRouter initialEntries={[path]}><App /></MemoryRouter>);
+  expect((await screen.findByRole<HTMLInputElement>('checkbox', { name: 'Scheduled doses' })).checked).toBe(false);
+});
+
+it.each([false, true])('queues subsequent reminder edits when the first save fails=%s', async (fails) => {
+  let resolveFirst!: (response: Response) => void;
+  const first = new Promise<Response>((resolve) => { resolveFirst = resolve; });
+  const changes: (typeof disabledReminders)[] = [];
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (path, options) => {
+    if (path === '/api/auth/session') return Response.json({ name: 'Alex', username: 'alex', role: 'patient' });
+    if (options?.method !== 'PUT') return Response.json(disabledReminders);
+    const value = JSON.parse(String(options.body));
+    changes.push(value);
+    return changes.length === 1 ? first : Response.json(value);
+  }));
+  render(<MemoryRouter initialEntries={['/settings']}><App /></MemoryRouter>);
+  const doses = await screen.findByRole<HTMLInputElement>('checkbox', { name: 'Scheduled doses' });
+  const groups = screen.getByRole<HTMLInputElement>('checkbox', { name: 'Upcoming groups' });
+  await userEvent.click(doses);
+  await userEvent.click(groups);
+  expect(doses.checked).toBe(true);
+  expect(groups.checked).toBe(true);
+  expect(changes).toEqual([{ ...disabledReminders, scheduledDoses: true }]);
+  await act(async () => resolveFirst(fails
+    ? Response.json({ message: 'Save rejected.' }, { status: 409 })
+    : Response.json(changes[0])));
+  expect(changes).toEqual([
+    { ...disabledReminders, scheduledDoses: true },
+    { ...disabledReminders, scheduledDoses: !fails, upcomingGroups: true },
+  ]);
+  expect(doses.checked).toBe(!fails);
+  expect(groups.checked).toBe(true);
+  expect(screen.queryByRole('alert')?.textContent).toBe(fails ? 'Save rejected.' : undefined);
+});
+
+it.each([false, true])('isolates a pending reminder queue when leaving Settings (account changes=%s)', async (switchAccount) => {
+  let resolveFirst!: (response: Response) => void;
+  const first = new Promise<Response>((resolve) => { resolveFirst = resolve; });
+  let verifyAccount!: (response: Response) => void;
+  const check = new Promise<Response>((resolve) => { verifyAccount = resolve; });
+  const patient = { name: 'Alex', username: 'alex', role: 'patient' };
+  let reads = 0;
+  let accountReads = 0;
+  let saved = disabledReminders;
+  const writes: (typeof disabledReminders)[] = [];
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (path, options) => {
+    if (path === '/api/auth/session') return ++accountReads === 1 ? Response.json(patient) : check;
+    if (path === '/api/me/requests') return Response.json([]);
+    expect(path).toBe('/api/me/notifications/preferences');
+    if (options?.method === 'PUT') {
+      saved = JSON.parse(String(options.body));
+      writes.push(saved);
+      if (writes.length === 1) return first;
+    } else {
+      reads++;
+    }
+    return Response.json(saved);
+  }));
+  render(<MemoryRouter initialEntries={['/settings']}><App /></MemoryRouter>);
+  await userEvent.click(await screen.findByRole('checkbox', { name: 'Scheduled doses' }));
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Upcoming groups' }));
+  if (switchAccount) {
+    fireEvent(window, new StorageEvent('storage', { key: 'medspread:session-changed', newValue: 'changed' }));
+    await act(async () => resolveFirst(Response.json(saved)));
+    expect(writes).toHaveLength(1);
+    saved = disabledReminders;
+    await act(async () => verifyAccount(Response.json({ ...patient, name: 'Blair', username: 'blair' })));
+    expect(writes).toHaveLength(1);
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Upcoming groups' }).checked).toBe(false);
+  } else {
+    await userEvent.click(screen.getByRole('link', { name: 'Requests' }));
+    await act(async () => resolveFirst(Response.json(saved)));
+    expect(writes).toEqual([
+      { ...disabledReminders, scheduledDoses: true },
+      { ...disabledReminders, scheduledDoses: true, upcomingGroups: true },
+    ]);
+    saved = { ...saved, closing: true };
+    await userEvent.click(screen.getByRole('link', { name: 'Settings' }));
+    await waitFor(() => expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Window closing' }).checked).toBe(true));
+    expect(reads).toBe(2);
+  }
+});
+
 it.each(['sign out', 'session expiry', 'a lost registration response'])('keeps Android notifications scoped to the active account after %s', async (exit) => {
   const callbacks = new Map<string, (event: never) => void>();
   vi.mocked(PushNotifications.addListener).mockImplementation(async (name, callback) => {
@@ -280,4 +370,75 @@ it.each(['Requests', 'Settings'])('opens and reloads My Day when an Android remi
   await screen.findByRole('heading', { name: 'My Day' });
   expect(screen.getByRole('link', { name: 'My Day' }).getAttribute('aria-current')).toBe('page');
   expect(dayReads()).toBe(2);
+});
+
+it.each([false, true])('handles a native tap received during verification (same account=%s)', async (sameAccount) => {
+  let tap: ((event: ActionPerformed) => void) | undefined;
+  vi.mocked(PushNotifications.addListener).mockImplementation(async (name, callback) => {
+    if (name === 'pushNotificationActionPerformed') tap = callback as (event: ActionPerformed) => void;
+    return { remove: async () => undefined };
+  });
+  let resolveSession!: (response: Response) => void;
+  const verify = new Promise<Response>((resolve) => { resolveSession = resolve; });
+  const patient = { name: 'Alex', username: 'alex', role: 'patient' };
+  let sessions = 0;
+  const fetch = vi.fn<typeof globalThis.fetch>(async (path) => {
+    if (path === '/api/auth/session') return ++sessions === 1 ? Response.json(patient) : verify;
+    if (path === '/api/me/day') return Response.json({ date: '2026-11-27', timezone: 'UTC', scheduleStatus: 'unavailable', items: [] });
+    return Response.json([]);
+  });
+  renderPatient(fetch, '/requests');
+  await screen.findByRole('heading', { name: 'Requests', level: 1 });
+  fireEvent(window, new StorageEvent('storage', { key: 'medspread:session-changed', newValue: 'changed' }));
+  await act(async () => tap?.({ actionId: 'tap', notification: { id: '1', data: { route: 'my-day' } } } as ActionPerformed));
+  expect(fetch.mock.calls.some(([path]) => path === '/api/me/day')).toBe(false);
+  await act(async () => resolveSession(Response.json(sameAccount ? patient : { ...patient, name: 'Blair', username: 'blair' })));
+  expect(screen.getByRole('heading', { name: sameAccount ? 'My Day' : 'Requests', level: 1 })).toBeTruthy();
+});
+
+it('completes Android sign-out while clearing delivered notifications', async () => {
+  vi.mocked(PushNotifications.addListener).mockResolvedValue({ remove: async () => undefined });
+  vi.mocked(PushNotifications.removeAllDeliveredNotifications).mockImplementation(() => new Promise(() => {}));
+  const fetch = vi.fn<typeof globalThis.fetch>(async (path) => {
+    if (path === '/api/auth/session') return Response.json({ name: 'Alex', username: 'alex', role: 'patient' });
+    if (path === '/api/auth/logout') return new Response(null, { status: 204 });
+    return Response.json([]);
+  });
+  renderPatient(fetch, '/requests');
+  await userEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
+  await screen.findByRole('heading', { name: 'Sign in' });
+  expect(PushNotifications.removeAllDeliveredNotifications).toHaveBeenCalledOnce();
+});
+
+it('refreshes the open My Day in place when an Android reminder is tapped', async () => {
+  let tap: ((event: ActionPerformed) => void) | undefined;
+  vi.mocked(PushNotifications.addListener).mockImplementation(async (name, callback) => {
+    if (name === 'pushNotificationActionPerformed') tap = callback as (event: ActionPerformed) => void;
+    return { remove: async () => undefined };
+  });
+  const response = (name: string) => Response.json({
+    date: new Date().toISOString().slice(0, 10), timezone: 'UTC', scheduleStatus: 'approved',
+    items: [{ kind: 'meeting', id: 'one', name, scheduledAt: null, durationMinutes: 10 }],
+  });
+  let finishRefresh!: (response: Response) => void;
+  let dayReads = 0;
+  const fetch = vi.fn<typeof globalThis.fetch>(async (path) => {
+    if (path === '/api/auth/session') return Response.json({ name: 'Alex', username: 'alex', role: 'patient' });
+    if (path === '/api/me/day') return ++dayReads === 1 ? response('Original meeting')
+      : new Promise((resolve) => { finishRefresh = resolve; });
+    return new Response(null, { status: 404 });
+  });
+  renderPatient(fetch);
+  const row = await screen.findByRole('listitem', { name: 'Original meeting' });
+  const heading = screen.getByRole('heading', { name: 'My Day' });
+  expect(tap).toBeDefined();
+
+  await act(async () => tap?.({ actionId: 'tap', notification: { id: '1', data: { route: 'my-day' } } } as ActionPerformed));
+
+  expect(screen.getByRole('heading', { name: 'My Day' })).toBe(heading);
+  expect(screen.getByRole('listitem', { name: 'Original meeting' })).toBe(row);
+  expect(dayReads).toBe(2);
+  await act(async () => finishRefresh(response('Updated meeting')));
+  expect(screen.getByRole('listitem', { name: 'Updated meeting' })).toBe(row);
+  expect(screen.getByText(/Schedule updated at/)).toBeTruthy();
 });

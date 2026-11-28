@@ -1,12 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import type { AssignedMeeting, DayPlan, DayRefreshChange, DayWrite, IdempotentWrite, Patient, RegimenMedication, RevisionConflict } from '@medspread/contracts';
+import { ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import type { AssignedMeeting, DayPlan, DayRefreshChange, DaySummaryObligation, DayWrite, IdempotentWrite, Patient, PatientDaySummary, RegimenMedication, RevisionConflict } from '@medspread/contracts';
 import { DataSource, type EntityManager, In, LessThanOrEqual } from 'typeorm';
-import { readReceivedAdministrations } from '../administrations/administration.reads';
+import { readReceivedAdministrationIds, readReceivedAdministrations } from '../administrations/administration.reads';
 import { onConnection } from '../database/connection-queue';
 import { checkVersion, idempotentWrite, versionConflict } from '../database/versioned-write';
-import { PatientWindowRevisionEntity } from '../patients/patient.entities';
+import { PatientEntity, PatientWindowRevisionEntity } from '../patients/patient.entities';
 import { sameTimeZone } from '../scheduling/schedule-time';
 import {
   addMeetingRevision, addRegimenRevision, addWindowRevision, findPatient, patientMeetings, patientRegimen,
@@ -16,6 +16,8 @@ import { ClinicSettingsEntity } from '../settings/clinic-settings.entity';
 import { DayMeetingEntity, DayMedicationEntity, DayPlanEntity, DoseObligationEntity, type StoredScheduleDay } from './day.entities';
 
 type DayKey = { patientId: string; date: string } | { id: string };
+type InheritedPatient = Pick<Patient, 'id' | 'medicationWindow'>;
+type InheritedDay = Pick<DayPlanEntity, 'date' | 'medicationWindow' | 'windowSource'>;
 
 export async function findDay(manager: EntityManager, key: DayKey) {
   const day = await manager.findOneBy(DayPlanEntity, key);
@@ -27,7 +29,7 @@ export function clinicSettings(manager: EntityManager) {
   return manager.findOneByOrFail(ClinicSettingsEntity, { id: 1 });
 }
 
-export async function baselineWindow(manager: EntityManager, patient: Patient, date: string, clinic: ClinicSettingsEntity) {
+export async function baselineWindow(manager: EntityManager, patient: InheritedPatient, date: string, clinic: ClinicSettingsEntity) {
   const revision = await manager.findOne(PatientWindowRevisionEntity, {
     where: { patientId: patient.id, effectiveDate: LessThanOrEqual(date) },
     order: { effectiveDate: 'DESC', version: 'DESC' },
@@ -38,7 +40,7 @@ export async function baselineWindow(manager: EntityManager, patient: Patient, d
     : { medicationWindow: { start: clinic.windowStart, end: clinic.windowEnd }, windowSource: 'clinic' as const };
 }
 
-async function dayState(manager: EntityManager, day: DayPlanEntity) {
+async function dayState(manager: EntityManager, day: Pick<DayPlanEntity, 'id'>) {
   const medications = await manager.find(DayMedicationEntity, { where: { dayId: day.id }, order: { medicationId: 'ASC' } });
   const meetings = await manager.find(DayMeetingEntity, { where: { dayId: day.id }, order: { meetingId: 'ASC' } });
   return { medications, meetings };
@@ -74,8 +76,8 @@ function inheritedChanges<T, Row extends { overridden: boolean }>(
   return changes;
 }
 
-async function refreshChanges(manager: EntityManager, patient: Patient, day: DayPlanEntity, state: DayState) {
-  const proposed = await baselineWindow(manager, patient, day.date, await clinicSettings(manager));
+async function compareInheritance(manager: EntityManager, patient: InheritedPatient, day: InheritedDay, state: DayState, clinic: ClinicSettingsEntity) {
+  const proposed = await baselineWindow(manager, patient, day.date, clinic);
   const window = day.windowSource !== 'day'
     && (day.windowSource !== proposed.windowSource || !isDeepStrictEqual(day.medicationWindow, proposed.medicationWindow))
     ? proposed : null;
@@ -87,6 +89,11 @@ async function refreshChanges(manager: EntityManager, patient: Patient, day: Day
     state.meetings, await patientMeetings(manager, patient.id, day.date),
     (row) => row.meetingId, (item) => item.meetingId, meetingSnapshot,
   );
+  return { window, medications, meetings };
+}
+
+async function refreshChanges(manager: EntityManager, patient: Patient, day: DayPlanEntity, state: DayState) {
+  const { window, medications, meetings } = await compareInheritance(manager, patient, day, state, await clinicSettings(manager));
   const changes: DayRefreshChange[] = [];
   if (window) changes.push({ kind: 'window', before: day.medicationWindow, after: window.medicationWindow, source: window.windowSource });
   for (const { previous, next } of medications) {
@@ -129,6 +136,35 @@ export async function readDay(manager: EntityManager, day: DayPlanEntity, patien
     scheduledCarryovers: [], scheduleCarryForward: [],
     receivedAdministrations: await readReceivedAdministrations(manager, day),
   };
+}
+
+function readSummaryObligations(manager: EntityManager, date: string, patientId?: string) {
+  const validMedication = 'CASE WHEN json_valid(dose.medication) THEN dose.medication END';
+  const query = manager.createQueryBuilder(DoseObligationEntity, 'dose')
+    .innerJoin(DayMedicationEntity, 'med', 'med.id = dose.day_medication_id')
+    .innerJoin(DayPlanEntity, 'day', 'day.id = med.day_id')
+    .innerJoin(PatientEntity, 'patient', 'patient.id = day.patient_id AND patient.archived_at IS NULL')
+    .select('dose.id', 'id').addSelect('dose.ordinal', 'ordinal').addSelect('dose.status', 'status')
+    .addSelect('day.id', 'dayId').addSelect('dose.current_planned_at', 'currentPlannedAt')
+    .addSelect(`json_extract(${validMedication}, '$.rules.name')`, 'name')
+    .addSelect(`json_extract(${validMedication}, '$.rules.strengthForm')`, 'strengthForm')
+    .where('day.date = :date', { date })
+    .orderBy('dose.day_medication_id', 'ASC').addOrderBy('dose.ordinal', 'ASC');
+  if (patientId) query.andWhere('day.patient_id = :patientId', { patientId });
+  return query.getRawMany<Omit<DaySummaryObligation, 'medication'> & { dayId: string; name: unknown; strengthForm: unknown }>();
+}
+
+function readSummaryDays(manager: EntityManager, date: string, patientId?: string) {
+  const query = manager.createQueryBuilder(DayPlanEntity, 'day')
+    .innerJoin(PatientEntity, 'patient', 'patient.id = day.patient_id AND patient.archived_at IS NULL')
+    .select('day.id', 'id').addSelect('day.patient_id', 'patientId').addSelect('day.timezone', 'timezone')
+    .addSelect('day.schedule_status', 'scheduleStatus').addSelect('day.medication_window', 'medicationWindow')
+    .addSelect('day.window_source', 'windowSource')
+    .where('day.date = :date', { date });
+  if (patientId) query.andWhere('day.patient_id = :patientId', { patientId });
+  return query.getRawMany<Pick<DayPlanEntity, 'id' | 'patientId' | 'timezone' | 'scheduleStatus' | 'windowSource'> & {
+    medicationWindow: string;
+  }>();
 }
 
 export async function readApprovedSchedule(manager: EntityManager, day: DayPlanEntity | null, patient: Patient, timezone: string) {
@@ -239,6 +275,8 @@ export async function ensurePatientDay(
 
 @Injectable()
 export class DaysService {
+  private readonly logger = new Logger(DaysService.name);
+
   constructor(
     @Inject(DataSource) private readonly database: DataSource,
     @Inject(PatientsService) private readonly patients: PatientsService,
@@ -249,6 +287,60 @@ export class DaysService {
       const manager = this.database.manager;
       const day = await findDay(manager, key);
       return readDay(manager, day, await findPatient(manager, day.patientId));
+    });
+  }
+
+  summaries(date: string, patientId?: string): Promise<PatientDaySummary[]> {
+    return onConnection(this.database, async () => {
+      const manager = this.database.manager;
+      const roster = manager.createQueryBuilder(PatientEntity, 'patient')
+        .select('patient.id', 'id').addSelect('patient.medication_window', 'medicationWindow')
+        .where('patient.archived_at IS NULL');
+      if (patientId) roster.andWhere('patient.id = :patientId', { patientId });
+      const patients = await roster.getRawMany<{ id: string; medicationWindow: string | null }>();
+      if (!patients.length) return [];
+      const days = await readSummaryDays(manager, date, patientId);
+      if (!days.length) return patients.map((patient) => ({ patientId: patient.id, issue: 'No schedule yet' }));
+      const byPatient = new Map(days.map((day) => [day.patientId, day]));
+      const clinic = await clinicSettings(manager);
+      const dosesByDay = Map.groupBy(await readSummaryObligations(manager, date, patientId), (dose) => dose.dayId);
+      const receivedByPatient = Map.groupBy(await readReceivedAdministrationIds(manager, date, patientId), (event) => event.patientId);
+      const summaries: PatientDaySummary[] = [];
+      for (const patient of patients) {
+        const day = byPatient.get(patient.id);
+        if (!day) {
+          summaries.push({ patientId: patient.id, issue: 'No schedule yet' });
+          continue;
+        }
+        try {
+          const state = await dayState(manager, day);
+          const defaults: InheritedPatient = {
+            id: patient.id,
+            medicationWindow: patient.medicationWindow === null ? null
+              : JSON.parse(patient.medicationWindow) as InheritedPatient['medicationWindow'],
+          };
+          const inherited = { date, windowSource: day.windowSource, medicationWindow: JSON.parse(day.medicationWindow) as DayPlan['medicationWindow'] };
+          const { window, medications, meetings } = await compareInheritance(manager, defaults, inherited, state, clinic);
+          const obligations = (dosesByDay.get(day.id) ?? []).map(({ id, ordinal, status, currentPlannedAt, name, strengthForm }) => {
+            if (typeof name !== 'string' || typeof strengthForm !== 'string') throw new Error('Invalid medication snapshot.');
+            return { id, ordinal, status, currentPlannedAt, medication: { rules: { name, strengthForm } } };
+          });
+          summaries.push({
+            patientId: patient.id,
+            day: {
+              date, timezone: day.timezone, scheduleStatus: day.scheduleStatus,
+              needsRefresh: Boolean(window || medications.length || meetings.length),
+              obligations,
+              scheduledCarryovers: [],
+              receivedAdministrations: (receivedByPatient.get(patient.id) ?? []).map(({ obligationId }) => ({ obligationId })),
+            },
+          });
+        } catch {
+          this.logger.warn('A patient day summary could not be read.');
+          summaries.push({ patientId: patient.id, issue: 'Schedule unavailable' });
+        }
+      }
+      return summaries;
     });
   }
 

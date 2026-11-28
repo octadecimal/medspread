@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { apiRequest, jsonRequest } from './api';
 import { errorMessage, LoadError, useResource } from './catalog/resource';
 import type { useNativeNotifications } from './native-notifications';
@@ -21,40 +21,79 @@ const sections = [
   },
 ] as const;
 
-export function NotificationPreferences({ device }: { device: ReturnType<typeof useNativeNotifications> }) {
-  const preferences = useResource<Preferences | null>(path, null);
+export function useNotificationPreferences(open: boolean) {
+  const [visited, setVisited] = useState(open);
+  if (open && !visited) setVisited(true);
+  const preferences = useResource<Preferences | null>(path, null, visited);
   const settings = preferences.data.get({ noproxy: true });
   const failure = preferences.failure.get();
-  const [saving, setSaving] = useState(false);
+  const [optimistic, setOptimistic] = useState<Preferences>();
   const [saveError, setSaveError] = useState('');
+  const queued = useRef<Partial<Preferences>>();
+  const wasOpen = useRef(open);
+  const { retry } = preferences;
+  useEffect(() => {
+    if (open && !wasOpen.current && visited && !queued.current && (settings || failure)) retry();
+    wasOpen.current = open;
+  }, [failure, open, retry, settings, visited]);
+  const controller = useRef<AbortController>();
+  useLayoutEffect(() => {
+    const active = new AbortController();
+    controller.current = active;
+    return () => active.abort();
+  }, []);
 
-  async function save(updated: Preferences) {
-    setSaving(true);
+  async function save(key: keyof Preferences, checked: boolean) {
+    const signal = controller.current?.signal;
+    if (!settings || !signal || signal.aborted) return;
+    const alreadySaving = queued.current !== undefined;
+    queued.current = { ...queued.current, [key]: checked };
+    setOptimistic((current) => ({ ...current ?? settings, [key]: checked }));
+    if (alreadySaving) return;
     setSaveError('');
-    try {
-      preferences.data.set(await apiRequest<Preferences>(path, jsonRequest('PUT', updated), 10_000));
-    } catch (error) {
-      setSaveError(errorMessage(error));
-    } finally {
-      setSaving(false);
+    let confirmed = settings;
+    while (Object.keys(queued.current).length) {
+      const patch = queued.current;
+      queued.current = {};
+      try {
+        // shortcut: the existing API replaces all preferences, use field updates if concurrent tabs must merge writes.
+        confirmed = await apiRequest<Preferences>(path, { ...jsonRequest('PUT', { ...confirmed, ...patch }), signal }, 10_000);
+        if (signal.aborted) return;
+        preferences.data.set(confirmed);
+      } catch (error) {
+        if (signal.aborted || error instanceof DOMException && error.name === 'AbortError') return;
+        setSaveError(errorMessage(error));
+      }
+      setOptimistic({ ...confirmed, ...queued.current });
     }
+    queued.current = undefined;
+    setOptimistic(undefined);
   }
 
+  return { settings: optimistic ?? settings, failure, loading: preferences.loading.get(),
+    retry: preferences.retry, saving: optimistic !== undefined, save, saveError };
+}
+
+export function NotificationPreferences({ device, preferences }: {
+  device: ReturnType<typeof useNativeNotifications>; preferences: ReturnType<typeof useNotificationPreferences>;
+}) {
+  const { settings, failure, loading, saving, save, saveError, retry } = preferences;
   return <>
-    {failure ? <LoadError message={failure} retry={preferences.retry} />
-      : !settings || preferences.loading.get() ? <p role="status">Loading notification preferences…</p>
+    {failure ? <LoadError message={failure} retry={retry} />
+      : !settings || loading ? <p role="status">Loading notification preferences…</p>
         : sections.map(({ id, title, rows }) => <section key={id} className="card" aria-labelledby={id}>
           <h2 id={id}>{title}</h2>
           {rows.map(([key, label, subtitle]) => <label key={key} className="flex min-h-[48px] cursor-pointer items-center gap-3 py-1">
-            <input type="checkbox" className="size-[18px] min-h-0 shrink-0 p-0" checked={settings[key]} disabled={saving}
+            <input type="checkbox" className="size-[18px] min-h-0 shrink-0 p-0" checked={settings[key]}
               aria-labelledby={`reminder-${key}-label`} aria-describedby={`reminder-${key}-subtitle`}
-              onChange={(event) => void save({ ...settings, [key]: event.currentTarget.checked })} />
+              onChange={(event) => void save(key, event.currentTarget.checked)} />
             <span>
               <span className="block" id={`reminder-${key}-label`}>{label}</span>
               <span className="muted block text-[0.875em] font-normal" id={`reminder-${key}-subtitle`}>{subtitle}</span>
             </span>
           </label>)}
         </section>)}
+    {saving && <p role="status">Saving reminder preferences…</p>}
     {saveError && <p className="error" role="alert">{saveError}</p>}
     {device && <>
       <div aria-live="polite">

@@ -9,13 +9,17 @@ function meetingWindow(start: string, durationMinutes: number) {
   return formatWindow({ start, end });
 }
 
+function compareMeetings(left: Meeting, right: Meeting) {
+  return left.startTime.localeCompare(right.startTime) || left.name.localeCompare(right.name);
+}
+
 export function Meetings() {
   return (
     <Catalog<Meeting, MeetingInput>
       path="/meetings"
       title="Meetings"
       noun="meeting"
-      compare={(left, right) => left.startTime.localeCompare(right.startTime) || left.name.localeCompare(right.name)}
+      compare={compareMeetings}
       summarize={(row) => meetingWindow(row.startTime, row.durationMinutes)}
       readForm={(form) => ({
         name: String(form.get('name')),

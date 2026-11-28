@@ -401,6 +401,9 @@ export function DayWorkspace({ patient, date, canCreate, active, patientSettings
   patientSettings?: ReactNode; onPatientChanged: () => void;
   onDayChanged?: () => void;
 }) {
+  const [visited, setVisited] = useState(() => new Set([active]));
+  if (!visited.has(active)) setVisited(new Set([...visited, active]));
+
   const patientPath = '/patients/' + patient.id;
   const path = patientPath + '/days/' + date;
   const resource = useDay(path, Boolean(date));
@@ -449,7 +452,7 @@ export function DayWorkspace({ patient, date, canCreate, active, patientSettings
   function editSection(section: 'Medications' | 'Meetings') {
     return <PatientPanel tab={section} active={active}>
       {active === section && (dayError || (ongoing.failure && <LoadError message={ongoing.failure} retry={ongoing.reload} />))}
-      {settings && <DaySettings section={section} archived={archived} {...settings} />}
+      {visited.has(section) && settings && <DaySettings section={section} archived={archived} {...settings} />}
       {!date && selectDate}
       {date && !settings && !dayError && !ongoing.failure && <p role="status">Loading {section.toLowerCase()}...</p>}
     </PatientPanel>;
@@ -474,14 +477,16 @@ export function DayWorkspace({ patient, date, canCreate, active, patientSettings
         }}>Create patient day</button>}
         {write.failure && <p className="error" role="alert">{write.failure}</p>}
       </div>}
-      {day && <PatientDay day={day} patientName={patient.name} archived={archived} loading={loading || Boolean(failure)} refresh={refresh} update={update} />}
+      {visited.has('Schedule') && day && <PatientDay day={day} patientName={patient.name} archived={archived} loading={loading || Boolean(failure)} refresh={refresh} update={update} />}
     </PatientPanel>
     {editSection('Medications')}
     {editSection('Meetings')}
     <PatientPanel tab="Settings" active={active}>
       {active === 'Settings' && dayError}
-      {daySettings && <DaySettings section="Settings" archived={archived} {...daySettings} />}
-      {patientSettings}
+      {visited.has('Settings') && <>
+        {daySettings && <DaySettings section="Settings" archived={archived} {...daySettings} />}
+        {patientSettings}
+      </>}
     </PatientPanel>
   </>;
 }

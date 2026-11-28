@@ -1,10 +1,11 @@
 import type { Immutable } from '@hookstate/core';
 import type { DayPlan, DoseObligation } from '@medspread/contracts';
+import { memo } from 'react';
 import { formatTime } from '../time';
 import { clinicOccurrences, plannedTime } from './clinic-time';
 import { statusLabels } from './dose-checklist';
 
-export function Timeline({ day }: { day: Immutable<DayPlan> }) {
+export const Timeline = memo(function Timeline({ day }: { day: Immutable<DayPlan> }) {
   const slots = new Map<string | null, Immutable<DoseObligation>[]>();
   for (const dose of day.obligations) {
     const at = dose.currentPlannedAt;
@@ -54,4 +55,4 @@ export function Timeline({ day }: { day: Immutable<DayPlan> }) {
       </ol>
     </section>
   </>;
-}
+});

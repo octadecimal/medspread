@@ -280,6 +280,10 @@ it('keeps cross-date actuals in history without changing the receiving day plan'
   const receivingAfter = await current(approved);
   expect(receivingAfter).toMatchObject({ version: approved.version, scheduleStatus: 'approved', obligations: approved.obligations });
   expect(receivingAfter.receivedAdministrations).toMatchObject([{ eventId: first.event.id, occurredAt: actual, ownerDayId: owner.id }]);
+  const summaries = '/api/patient-day-summaries?date=' + next;
+  await api.get(summaries).expect(200).expect(({ body }) => {
+    expect(body[0].day.receivedAdministrations).toEqual([{ obligationId: owner.obligations[0]!.id }]);
+  });
   const regenerated: DayPlan = (await api.post(schedule(approved) + '/schedule-apply')
     .send({ ...write(receivingAfter), proposalId: stale.id }).expect(200)).body;
   expect(regenerated.obligations).toEqual(approved.obligations);
@@ -290,6 +294,9 @@ it('keeps cross-date actuals in history without changing the receiving day plan'
   }).expect(201)).body;
   expect(corrected.event.occurredAt).toBeNull();
   expect((await current(regenerated)).receivedAdministrations).toEqual([]);
+  await api.get(summaries).expect(200).expect(({ body }) => {
+    expect(body[0].day.receivedAdministrations).toEqual([]);
+  });
 
 });
 

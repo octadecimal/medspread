@@ -1,12 +1,12 @@
 import type { Immutable } from '@hookstate/core';
 import { Temporal } from '@js-temporal/polyfill';
-import type { ClinicSettings, DayPlan, Patient } from '@medspread/contracts';
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import type { ClinicSettings, DaySummary, Patient, PatientDaySummary } from '@medspread/contracts';
+import { memo, useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
 import { Breadcrumb } from '../Breadcrumb';
 import { LoadError, useResource } from '../catalog/resource';
 import { DayWorkspace, readWindow, WindowFields } from '../days/day-settings';
-import { clinicDate, useDay, useRecordWrite } from '../days/day-store';
+import { clinicDate, useRecordWrite } from '../days/day-store';
 import { summarizeDoses } from '../days/dose-summary';
 import { formatWindow } from '../time';
 import { RouteError } from '../RouteError';
@@ -21,7 +21,7 @@ function validDate(date: string) {
   }
 }
 
-function DoseProgress({ day }: { day: Immutable<DayPlan> }) {
+function DoseProgress({ day }: { day: Immutable<DaySummary> }) {
   const { doses, given, attention } = summarizeDoses(day);
   const total = doses.length;
 
@@ -32,16 +32,28 @@ function DoseProgress({ day }: { day: Immutable<DayPlan> }) {
   </>;
 }
 
-function PatientRow({ patient, today, clinicStatus, revision }: {
+const PatientRow = memo(function PatientRow({ patient, today, clinicStatus, revision, summary, batchLoading }: {
   patient: Patient; today: string; clinicStatus: string; revision: number;
+  summary?: Immutable<PatientDaySummary>; batchLoading: boolean;
 }) {
   const archived = Boolean(patient.archivedAt);
-  const path = `/patients/${patient.id}/days/${today}`;
-  const resource = useDay(path, Boolean(today) && !archived, revision);
-  const day = resource.data.get({ noproxy: true });
-  const loading = resource.requestPath.get() !== path || resource.loading.get();
-  const missing = resource.status.get() === 404;
-  const unavailable = Boolean(today && !archived && !loading && !missing && (resource.failure.get() || !day));
+  const [targetedDate, setTargetedDate] = useState('');
+  const previousRevision = useRef(revision);
+  useEffect(() => {
+    if (previousRevision.current !== revision) {
+      previousRevision.current = revision;
+      setTargetedDate(today);
+    }
+  }, [revision, today]);
+  const targeted = Boolean(today) && !archived && targetedDate === today;
+  const path = '/patient-day-summaries?date=' + today + '&patientId=' + encodeURIComponent(patient.id);
+  const resource = useResource<PatientDaySummary[]>(path, [], targeted, revision);
+  const loading = targeted ? resource.requestPath.get() !== path || resource.loading.get() : batchLoading;
+  const current = targeted ? (resource.failure.get() ? undefined
+    : resource.data.get({ noproxy: true }).find(({ patientId }) => patientId === patient.id)) : summary;
+  const day = current && 'day' in current && current.day.date === today ? current.day : undefined;
+  const missing = current && 'issue' in current && current.issue === 'No schedule yet';
+  const unavailable = Boolean(today && !archived && !loading && !missing && !day);
   const descriptionId = useId();
 
   return <li>
@@ -57,9 +69,28 @@ function PatientRow({ patient, today, clinicStatus, revision }: {
       </span>
     </Link>
     {unavailable && <div className="patient-retry">
-      <button type="button" aria-label={'Retry dose summary for ' + patient.name} onClick={resource.retry}>Retry</button>
+      <button type="button" aria-label={'Retry dose summary for ' + patient.name} onClick={() => {
+        setTargetedDate(today);
+        resource.retry();
+      }}>Retry</button>
     </div>}
   </li>;
+});
+
+function PatientRows({ rows, today, clinicStatus, dayRevisions }: {
+  rows: readonly Patient[]; today: string; clinicStatus: string; dayRevisions: Record<string, number>;
+}) {
+  const path = '/patient-day-summaries?date=' + today;
+  const resource = useResource<PatientDaySummary[]>(path, [], Boolean(today) && rows.some((row) => !row.archivedAt));
+  const loading = resource.requestPath.get() !== path || resource.loading.get();
+  const results = resource.data.get({ noproxy: true });
+  const failure = resource.failure.get();
+  const summaries = useMemo(() => new Map(results.map((summary) => [summary.patientId, summary])), [results]);
+  return <ul aria-label="Patients">
+    {rows.map((row) => <PatientRow key={row.id} patient={row} today={today}
+      clinicStatus={clinicStatus} revision={dayRevisions[row.id] ?? 0}
+      batchLoading={!row.archivedAt && loading} summary={loading || failure ? undefined : summaries.get(row.id)} />)}
+  </ul>;
 }
 
 function PatientForm({ patient, reload, onSaved, onCancel }: {
@@ -228,7 +259,10 @@ export function Patients() {
 
   useEffect(() => {
     if (!timezone) return;
-    const updateClock = () => setNow(new Date());
+    const updateClock = () => {
+      const next = new Date();
+      if (clinicDate(timezone, next) !== today) setNow(next);
+    };
     const midnight = Temporal.Instant.fromEpochMilliseconds(now.getTime()).toZonedDateTimeISO(timezone)
       .add({ days: 1 }).startOfDay();
     const timer = window.setTimeout(updateClock, midnight.epochMilliseconds - Date.now());
@@ -237,7 +271,7 @@ export function Patients() {
       window.clearTimeout(timer);
       window.removeEventListener('focus', updateClock);
     };
-  }, [now, timezone]);
+  }, [now, timezone, today]);
 
   function refreshSummary(id: string) {
     setDayRevisions((current) => ({ ...current, [id]: (current[id] ?? 0) + 1 }));
@@ -290,10 +324,7 @@ export function Patients() {
           <div className="patient-list-labels muted" aria-hidden="true">
             <span>Patient</span><span>Default window</span><span>Today's doses</span>
           </div>
-          <ul aria-label="Patients">
-            {rows.map((row) => <PatientRow key={row.id} patient={row} today={today}
-              clinicStatus={clinicStatus} revision={dayRevisions[row.id] ?? 0} />)}
-          </ul>
+          <PatientRows rows={rows} today={today} clinicStatus={clinicStatus} dayRevisions={dayRevisions} />
         </section>
       </>}
     </>

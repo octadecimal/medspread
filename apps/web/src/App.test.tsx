@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { App } from './App';
+import { apiRequest } from './api';
 import { stubSignedInFetch } from './staff-test-fetch';
 
 const indicatorLabel = 'Development mode';
@@ -149,6 +150,58 @@ it.each(['session', 'accounts', 'login'])('allows retry after an unresponsive %s
   else expect(screen.getByRole('combobox', { name: 'Account' })).toBeTruthy();
 });
 
+it.each(['rejected', 'stalled'])('verifies the account before resuming requests after a %s logout', async (failure) => {
+  vi.useFakeTimers();
+  let confirmAccount!: (response: Response) => void;
+  const verify = new Promise<Response>((resolve) => { confirmAccount = resolve; });
+  let checks = 0;
+  const fetch = vi.fn<typeof globalThis.fetch>(async (path, options) => {
+    switch (path) {
+      case '/api/auth/session': return ++checks === 1 ? Response.json(patient) : verify;
+      case '/api/auth/logout':
+        if (failure === 'rejected') throw new TypeError('Lost logout response');
+        return new Promise<Response>((_, reject) => {
+          options?.signal?.addEventListener('abort', () => reject(options.signal?.reason), { once: true });
+        });
+      case '/api/me/requests': return Response.json([]);
+      default: return new Response(null, { status: 404 });
+    }
+  });
+  vi.stubGlobal('fetch', fetch);
+  await act(async () => { render(<MemoryRouter initialEntries={['/requests']}><App /></MemoryRouter>); });
+  fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+  const protectedRead = apiRequest('/me/requests').catch((error: unknown) => error);
+  await act(() => vi.advanceTimersByTimeAsync(10_000));
+  expect(screen.getByText('Checking sign-in…')).toBeTruthy();
+  expect(fetch.mock.calls.filter(([path]) => path === '/api/me/requests')).toHaveLength(1);
+  await act(async () => confirmAccount(Response.json(patient)));
+  expect(await protectedRead).toEqual([]);
+  expect(screen.getByRole('alert')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy();
+});
+
+it('ignores a session response started before confirmed logout', async () => {
+  let confirmLogout!: (response: Response) => void;
+  const logout = new Promise<Response>((resolve) => { confirmLogout = resolve; });
+  let resolveStaleAccount!: (response: Response) => void;
+  const staleAccount = new Promise<Response>((resolve) => { resolveStaleAccount = resolve; });
+  let sessions = 0;
+  const fetch = vi.fn<typeof globalThis.fetch>(async (path) => {
+    if (path === '/api/auth/session') return ++sessions === 1 ? Response.json(patient) : staleAccount;
+    if (path === '/api/auth/logout') return logout;
+    return Response.json([]);
+  });
+  vi.stubGlobal('fetch', fetch);
+  render(<MemoryRouter initialEntries={['/requests']}><App /></MemoryRouter>);
+  fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
+  fireEvent(window, new StorageEvent('storage', { key: 'medspread:session-changed', newValue: 'changed' }));
+  expect(sessions).toBe(2);
+  await act(async () => confirmLogout(new Response(null, { status: 204 })));
+  await act(async () => resolveStaleAccount(Response.json(patient)));
+  expect(screen.getByRole('heading', { name: 'Sign in' })).toBeTruthy();
+  expect(sessions).toBe(2);
+});
+
 it.each(['signed out in another tab', 'expired while refreshing'])('returns to sign-in when a session %s', async (cause) => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-11-24T18:00:00Z'));
@@ -173,6 +226,47 @@ it.each(['signed out in another tab', 'expired while refreshing'])('returns to s
   }
   await screen.findByRole('heading', { name: 'Sign in' });
   expect(screen.queryByRole('heading', { name: 'My Day' })).toBeNull();
+});
+
+it.each([false, true])('quarantines patient drafts during a cross-tab account check (same account=%s)', async (sameAccount) => {
+  let resolveCheck!: (response: Response) => void;
+  const check = new Promise<Response>((resolve) => { resolveCheck = resolve; });
+  let resolveHistory!: (response: Response) => void;
+  const history = new Promise<Response>((resolve) => { resolveHistory = resolve; });
+  const recipient = { id: 'staff', name: 'Avery Brooks', jobTitle: 'Nurse' };
+  let checks = 0;
+  let historyReads = 0;
+  const fetch = vi.fn<typeof globalThis.fetch>(async (path) => {
+    switch (path) {
+      case '/api/auth/session': return ++checks === 1 ? Response.json(patient) : check;
+      case '/api/me/request-recipients': return Response.json([recipient]);
+      case '/api/me/requests': return ++historyReads === 1 ? history : Response.json([]);
+      default: return new Response(null, { status: 404 });
+    }
+  });
+  vi.stubGlobal('fetch', fetch);
+  render(<MemoryRouter initialEntries={['/requests']}><App /></MemoryRouter>);
+  await userEvent.click(await screen.findByRole('button', { name: 'Make a request' }));
+  await userEvent.click(await screen.findByRole('button', { name: /Avery Brooks/ }));
+  const draft = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message' });
+  await userEvent.type(draft, 'Keep my unsent request');
+  fireEvent(window, new StorageEvent('storage', { key: 'medspread:session-changed', newValue: 'changed' }));
+  expect(screen.getByText('Checking sign-in…')).toBeTruthy();
+  expect(screen.queryByRole('textbox', { name: 'Message' })).toBeNull();
+  expect(draft.isConnected).toBe(true);
+  const message = 'History from an unverified account';
+  await act(async () => resolveHistory(Response.json([{ id: 'old', recipient, status: 'sent', message, createdAt: '2026-11-27T12:00:00Z' }])));
+  expect(screen.queryByText(message)).toBeNull();
+  await act(async () => resolveCheck(Response.json(sameAccount ? patient : { ...patient, username: 'other-patient' })));
+  expect(historyReads).toBe(2);
+  expect(screen.queryByText(message)).toBeNull();
+  if (sameAccount) {
+    expect(screen.getByRole('textbox', { name: 'Message' })).toBe(draft);
+    expect(draft.value).toBe('Keep my unsent request');
+  } else {
+    expect(draft.isConnected).toBe(false);
+    expect(screen.queryByRole('textbox', { name: 'Message' })).toBeNull();
+  }
 });
 
 it('keeps a stale clinic settings draft visible until staff reload saved settings', async () => {

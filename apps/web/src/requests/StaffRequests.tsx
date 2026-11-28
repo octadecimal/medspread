@@ -10,16 +10,15 @@ export function StaffRequests({ dashboard = false }: { dashboard?: boolean }) {
   const inbox = useRequests('/staff/requests');
   const update = useHookstate({ busy: '', failure: '', confirmation: '' });
   const requests = inbox.data.get({ noproxy: true });
-  const waiting = dashboard ? requests.filter(({ status }) => status === 'sent').length : 0;
-  const visible = dashboard ? requests.filter(({ status }) => status !== 'completed').slice(0, 3) : requests;
+  const waiting = dashboard ? requests?.filter(({ status }) => status === 'sent').length : 0;
+  const visible = dashboard ? requests?.filter(({ status }) => status !== 'completed').slice(0, 3) : requests;
 
   async function advance(request: CareRequest) {
     if (update.busy.get() || request.status === 'completed') return;
     const status = request.status === 'sent' ? 'in-progress' : 'completed';
     update.set({ busy: request.id, failure: '', confirmation: '' });
     try {
-      await apiRequest<CareRequest>('/staff/requests/' + encodeURIComponent(request.id), jsonRequest('PUT', { status }));
-      inbox.retry();
+      await inbox.write(() => apiRequest<CareRequest>('/staff/requests/' + encodeURIComponent(request.id), jsonRequest('PUT', { status })));
       update.confirmation.set(status === 'completed' ? 'Request marked completed.' : 'Request marked in progress.');
     } catch (error) {
       update.failure.set(errorMessage(error));
@@ -38,9 +37,9 @@ export function StaffRequests({ dashboard = false }: { dashboard?: boolean }) {
     </div>
     {update.failure.get() && <p className="error" role="alert">{update.failure.get()}</p>}
     {update.confirmation.get() && <p role="status">{update.confirmation.get()}</p>}
-    {inbox.loading.get() ? <p role="status">Loading requests…</p>
-      : inbox.failure.get() ? <p className="error" role="alert">{inbox.failure.get()} Use Refresh requests to retry.</p>
-        : <>
+    {inbox.loading.get() && <p role="status">{requests ? 'Refreshing requests…' : 'Loading requests…'}</p>}
+    {inbox.failure.get() && <p className="error" role="alert">{inbox.failure.get()} Use Refresh requests to retry.</p>}
+    {visible && <>
           {dashboard && <p className="mb-2">{waiting} {waiting === 1 ? 'request' : 'requests'} waiting for review.</p>}
           {visible.length ? <RequestList requests={visible} action={(request) =>
             request.status !== 'completed' && <button type="button" disabled={!!update.busy.get()} onClick={() => void advance(request)}>

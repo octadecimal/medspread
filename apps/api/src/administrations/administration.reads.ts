@@ -1,18 +1,20 @@
 import type { AdministrationStatus, ReceivedAdministration, RegimenMedication, ScheduleActualAdministration } from '@medspread/contracts';
 import { In, type EntityManager } from 'typeorm';
 import { DayMedicationEntity, DayPlanEntity, DoseObligationEntity } from '../days/day.entities';
+import { PatientEntity } from '../patients/patient.entities';
 import { AdministrationEventEntity } from './administration.entities';
 
-function effectiveAdministrations(manager: EntityManager, patientId: string) {
-  return manager.createQueryBuilder(AdministrationEventEntity, 'event')
+function effectiveAdministrations(manager: EntityManager, patientId?: string) {
+  const query = manager.createQueryBuilder(AdministrationEventEntity, 'event')
     .innerJoin(DoseObligationEntity, 'dose', 'dose.id = event.obligation_id')
     .innerJoin(DayMedicationEntity, 'med', 'med.id = dose.day_medication_id')
     .innerJoin(DayPlanEntity, 'owner', 'owner.id = med.day_id')
-    .where('owner.patient_id = :patientId AND dose.status = event.status', { patientId })
+    .where('dose.status = event.status')
     .andWhere('NOT EXISTS (SELECT 1 FROM administration_event successor WHERE successor.supersedes_event_id = event.id)');
+  return patientId ? query.andWhere('owner.patient_id = :patientId', { patientId }) : query;
 }
 
-function effectiveGiven(manager: EntityManager, patientId: string) {
+function effectiveGiven(manager: EntityManager, patientId?: string) {
   return effectiveAdministrations(manager, patientId)
     .select('event.id', 'eventId').addSelect('event.obligation_id', 'obligationId')
     .addSelect('event.occurred_at', 'occurredAt').addSelect('event.receiving_date', 'receivingDate')
@@ -30,6 +32,14 @@ export async function readGivenDosesOnDate(manager: EntityManager, patientId: st
   const occurrences = new Map(events.map(({ obligationId, occurredAt, ownerDayId }) => [obligationId, { occurredAt, ownerDayId }]));
   const doses = await manager.findBy(DoseObligationEntity, { id: In([...occurrences.keys()]) });
   return doses.map((dose) => ({ dose, ...occurrences.get(dose.id)! }));
+}
+
+export function readReceivedAdministrationIds(manager: EntityManager, date: string, patientId?: string) {
+  return effectiveGiven(manager, patientId)
+    .innerJoin(PatientEntity, 'patient', 'patient.id = owner.patient_id AND patient.archived_at IS NULL')
+    .andWhere('event.receiving_date = :date AND owner.date != :date', { date })
+    .select('owner.patient_id', 'patientId').addSelect('event.obligation_id', 'obligationId')
+    .getRawMany<{ patientId: string; obligationId: string }>();
 }
 
 export async function readReceivedAdministrations(manager: EntityManager, day: DayPlanEntity): Promise<ReceivedAdministration[]> {

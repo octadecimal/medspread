@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Inject, Param, Post, Put } from '@nestjs/common';
+import { Body, Controller, Get, Inject, Param, Post, Put, Query } from '@nestjs/common';
 import { createInput, dayInput, localDate } from '../patients/patient.validation';
 import { idSchema, parseBody } from '../validation';
 import { DaysService } from './days.service';
@@ -6,6 +6,11 @@ import { DaysService } from './days.service';
 @Controller()
 export class DaysController {
   constructor(@Inject(DaysService) private readonly days: DaysService) {}
+
+  @Get('patient-day-summaries')
+  summaries(@Query('date') date: unknown, @Query('patientId') patientId: unknown) {
+    return this.days.summaries(parseBody(localDate, date, 'date'), parseBody(idSchema.optional(), patientId, 'patientId'));
+  }
 
   @Get('patients/:id/days/:date')
   get(@Param('id') id: string, @Param('date') date: string) {

@@ -47,6 +47,7 @@ function setup(handler: (path: string, options?: RequestInit) => Response | Prom
     const path = String(input);
     if (path === '/api/patients') return Response.json([{ id: 'patient', name: 'Example patient', version: 1 }]);
     if (path === '/api/clinic-settings') return Response.json(initialDay);
+    if (path.startsWith('/api/patient-day-summaries?date=')) return Response.json([{ patientId: 'patient', day: getDay() }]);
     if (path === '/api/patients/patient/days/' + getDay().date) return Response.json(getDay());
     return handler(path, options);
   });
@@ -231,6 +232,26 @@ it('explains why an archived patient cannot create a missing day', async () => {
   expect(await screen.findByText('Archived patients cannot have new days created.')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Create patient day' })).toBeNull();
   expect(request.mock.calls.some(([path, options]) => String(path).endsWith('/days/' + date) && options?.method === 'POST')).toBe(false);
+});
+
+it('mounts the timeline on first visiting Schedule and keeps its rows across tab changes', async () => {
+  const user = userEvent.setup();
+  stubSignedInFetch(async (input) => {
+    const path = String(input);
+    if (path === '/api/patients') return Response.json([{ id: 'patient', name: 'Example patient', version: 1 }]);
+    if (path === '/api/clinic-settings' || path.endsWith('/days/' + date)) return Response.json(initialDay);
+    return new Response(null, { status: 404 });
+  });
+  render(<MemoryRouter initialEntries={['/patients/patient/medications?date=' + date]}><App /></MemoryRouter>);
+  await screen.findByRole('heading', { name: 'Day regimen' });
+  expect(screen.queryByText('Daily timeline')).toBeNull();
+
+  await user.click(screen.getByRole('tab', { name: 'Schedule' }));
+  const timeline = await screen.findByRole('region', { name: 'Daily timeline' });
+  const row = within(timeline).getByText('Example tablet');
+  await user.click(screen.getByRole('tab', { name: 'Medications' }));
+  await user.click(screen.getByRole('tab', { name: 'Schedule' }));
+  expect(within(timeline).getByText('Example tablet')).toBe(row);
 });
 
 it('orders planned doses by instant and keeps repeated local times distinguishable', async () => {

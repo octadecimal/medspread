@@ -1,6 +1,6 @@
 import type { CatalogRecord, FieldError } from '@medspread/contracts';
 import { type Immutable, useHookstate } from '@hookstate/core';
-import { useId, useLayoutEffect, useRef, type FormEvent, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, type FormEvent, type ReactNode } from 'react';
 import { ApiError, apiRequest, jsonRequest } from '../api';
 import { errorMessage, LoadError, useResource } from './resource';
 
@@ -39,9 +39,13 @@ export function Catalog<T extends NamedRecord, Input extends object>({
   const loading = resource.loading.get();
   const loadError = resource.failure.get();
   const rows = resource.data.get({ noproxy: true });
-  const ordered = compare ? [...rows].sort(compare) : rows;
-  const active = ordered.filter((row) => !row.archivedAt);
-  const archived = ordered.filter((row) => row.archivedAt);
+  const { active, archived } = useMemo(() => {
+    const ordered = compare ? [...rows].sort(compare) : rows;
+    return {
+      active: ordered.filter((row) => !row.archivedAt),
+      archived: ordered.filter((row) => row.archivedAt),
+    };
+  }, [compare, rows]);
   const editing = ui.editing.get();
   const archiving = ui.archiving.get();
   const busy = ui.busy.get();
@@ -49,7 +53,8 @@ export function Catalog<T extends NamedRecord, Input extends object>({
   const actionsDisabled = busy || editing !== null || archiving !== null;
   const error = ui.failure.get();
   const current = active.find((row) => row.id === editing);
-  const detail = active.find((row) => row.id === selected.get());
+  const selectedId = selected.get();
+  const detail = active.find((row) => row.id === selectedId);
   const detailScreen = !!detail && editing === null;
   const editorScreen = standaloneEditor && editing !== null;
   const editTitle = (current ? 'Edit ' : 'Add ') + noun;

@@ -8,6 +8,7 @@ import { stubSignedInFetch } from './staff-test-fetch';
 
 const clinic: ClinicSettings = { timezone: 'America/Los_Angeles', medicationWindow: { start: '08:00', end: '19:00' } };
 const today = '2026-11-24';
+const summaryPath = '/api/patient-day-summaries?date=';
 const medication = { medicationId: 'medication', regimenStartAt: null, rules: {
   name: 'Example medication', strengthForm: '10 mg tablet', doseInstructions: '', requiredCount: 1, dailyMaximum: 1,
   minIntervalMinutes: 0, maxIntervalMinutes: null, allowedWindows: [], fixedTimes: [], separations: [],
@@ -38,6 +39,14 @@ function setup(patients: Patient[], readDay: (id: string, date: string) => Respo
     if (path === '/api/staff/requests') return Response.json([]);
     if (path === '/api/clinic-settings') return settings ? Response.json(settings) : new Response(null, { status: 503 });
     if (path === '/api/patients') return Response.json(patients);
+    if (path.startsWith(summaryPath)) {
+      const summaries = await Promise.all(patients.filter(({ archivedAt }) => !archivedAt).map(async ({ id: patientId }) => {
+        const response = await readDay(patientId, path.slice(summaryPath.length));
+        return response.ok ? { patientId, day: await response.json() }
+          : { patientId, issue: response.status === 404 ? 'No schedule yet' : 'Schedule unavailable' };
+      }));
+      return Response.json(summaries);
+    }
     const [, id, date] = /^\/api\/patients\/([^/]+)\/days\/(.+)$/.exec(path) ?? [];
     return id && date ? readDay(id, date) : new Response(null, { status: 404 });
   });
@@ -110,7 +119,8 @@ it('shows effective outcomes and the earliest ten clinic-day slots across active
   expect(within(rows[1]!).getByRole('link', { name: 'Alpha' }).getAttribute('href')).toBe('/patients/alpha/schedule?date=' + today);
   expect(within(rows[1]!).getByText('Example medication · 10 mg tablet')).toBeTruthy();
   expect(upcoming().getByText('Showing 10 of 12 upcoming doses.')).toBeTruthy();
-  expect(requests.mock.calls.some(([url]) => String(url).includes('/archived/days/'))).toBe(false);
+  expect(requests.mock.calls.filter(([url]) => url === summaryPath + today)).toHaveLength(1);
+  expect(requests.mock.calls.some(([url]) => String(url).includes('/days/'))).toBe(false);
 });
 
 it('focuses the selected upcoming dose on the requested patient day once it loads', async () => {
@@ -187,6 +197,23 @@ it('includes upcoming doses when a saved day uses an alias for the current clini
   expect(attention().queryByText(/timezone differs/)).toBeNull();
 });
 
+it.each([
+  ['2026-03-08', '2026-03-08T08:00:00Z', '2026-03-09T07:00:00Z'],
+  ['2026-11-01', '2026-11-01T07:00:00Z', '2026-11-02T08:00:00Z'],
+])('checks the clinic-day limits on the clock change at %s', async (date, start, end) => {
+  vi.setSystemTime(new Date(start));
+  const finalSlot = new Date(Date.parse(end) - 60_000).toISOString();
+  setup([patient('Alpha')], () => Response.json(day('alpha', { date, obligations: [
+    dose('prior-day', 'pending', new Date(Date.parse(start) - 1).toISOString()),
+    dose('first', 'pending', start),
+    dose('last', 'pending', finalSlot),
+    dose('next-day', 'pending', end),
+  ] })));
+  await screen.findByText('11:59 PM');
+  expect(upcoming().getAllByRole('listitem').map((row) => row.querySelector('time')?.dateTime)).toEqual([start, finalSlot]);
+  expect(attention().queryByText(/Past planned time/)).toBeNull();
+});
+
 it('flags a saved day in a different timezone instead of implying all-clear', async () => {
   setup([patient('Alpha')], () => Response.json(day('alpha', {
     timezone: 'Pacific/Honolulu',
@@ -204,17 +231,17 @@ it('reports when clinic settings cannot be loaded and omits the all-clear', asyn
   const content = within(screen.getByRole('main'));
   expect((await content.findByRole('alert')).textContent).toContain('Today’s schedules could not be loaded.');
   expect(attention().queryByText('Nothing needs attention.')).toBeNull();
-  expect(requests.mock.calls.some(([url]) => String(url).includes('/days/'))).toBe(false);
+  expect(requests.mock.calls.some(([url]) => String(url).startsWith(summaryPath))).toBe(false);
 });
 
-it.each(['/api/patients', '/api/clinic-settings', '/api/patients/alpha/days/' + today])(
+it.each(['/api/patients', '/api/clinic-settings', summaryPath + today])(
   'allows retry when %s stalls', async (stalledPath) => {
     vi.useRealTimers();
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-11-25T02:00:00Z'));
     let connected = false;
     let stalledSignal: AbortSignal | null | undefined;
-    const patientDayPath = '/api/patients/alpha/days/' + today;
+    const patientDayPath = summaryPath + today;
     stubSignedInFetch(async (input, options) => {
       const path = String(input);
       if (path === stalledPath && !connected) {
@@ -226,7 +253,7 @@ it.each(['/api/patients', '/api/clinic-settings', '/api/patients/alpha/days/' + 
       if (path === '/api/patients') return Response.json([patient('Alpha')]);
       if (path === '/api/staff/requests') return Response.json([]);
       if (path === '/api/clinic-settings') return Response.json(clinic);
-      if (path === patientDayPath) return Response.json(day('alpha'));
+      if (path === patientDayPath) return Response.json([{ patientId: 'alpha', day: day('alpha') }]);
       return new Response(null, { status: 404 });
     });
     await act(async () => { render(<MemoryRouter><App /></MemoryRouter>); });
@@ -270,7 +297,7 @@ it('clears previous dates at clinic midnight and ignores older in-flight refresh
   vi.setSystemTime(new Date('2026-11-25T08:00:00Z'));
   fireEvent(window, new Event('focus'));
   expect(upcoming().queryByText('11:30 PM')).toBeNull();
-  await vi.waitFor(() => expect(requests.mock.calls.some(([url]) => String(url).endsWith('/days/2026-11-25'))).toBe(true));
+  await vi.waitFor(() => expect(requests.mock.calls.some(([url]) => url === summaryPath + '2026-11-25')).toBe(true));
   await screen.findByText('November 25, 2026');
   expect(screen.queryByText('November 24, 2026')).toBeNull();
   expect(attention().queryByText('Nothing needs attention.')).toBeNull();

@@ -285,6 +285,21 @@ export interface DayPlan {
   refreshReview: { token: string; changes: DayRefreshChange[] } | null;
 }
 
+export type DaySummaryObligation = Pick<DoseObligation, 'id' | 'ordinal' | 'status' | 'currentPlannedAt'> & {
+  medication: { rules: Pick<RegimenMedication['rules'], 'name' | 'strengthForm'> };
+};
+
+export type DaySummary = Pick<DayPlan, 'date' | 'timezone' | 'scheduleStatus' | 'needsRefresh'> & {
+  obligations: DaySummaryObligation[];
+  scheduledCarryovers: { obligation: DaySummaryObligation }[];
+  receivedAdministrations: Pick<ReceivedAdministration, 'obligationId'>[];
+};
+
+export type PatientDaySummary = { patientId: string } & (
+  | { day: DaySummary }
+  | { issue: 'No schedule yet' | 'Schedule unavailable' }
+);
+
 export type DayEdit =
   | ({ kind: 'medication'; scope?: EditScope; confirmPinnedCancellation?: boolean } & RegimenEdit)
   | ({ kind: 'meeting'; scope?: EditScope } & AssignmentEdit)

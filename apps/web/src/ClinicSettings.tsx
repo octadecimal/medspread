@@ -1,11 +1,20 @@
 import { useHookstate } from '@hookstate/core';
 import type { ClinicSettings as Settings } from '@medspread/contracts';
-import type { FormEvent } from 'react';
+import { memo, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { ApiError, apiRequest, jsonRequest } from './api';
 import { errorMessage, LoadError, useResource } from './catalog/resource';
 import { DebugNotifications } from './DebugNotifications';
 import { TimeField } from './time';
+
+const TimezoneOptions = memo(function TimezoneOptions({ timezone }: { timezone: string }) {
+  const timezones = new Set(Intl.supportedValuesOf?.('timeZone') ?? ['America/Los_Angeles']);
+  timezones.add('UTC');
+  if (timezone) timezones.add(timezone);
+  return <datalist id="timezones">
+    {[...timezones].map((value) => <option key={value} value={value} />)}
+  </datalist>;
+});
 
 export function ClinicSettings({ showDebug, onDatabaseReset }: { showDebug: boolean; onDatabaseReset: () => void }) {
   const resource = useResource<Settings | null>('/clinic-settings', null);
@@ -14,9 +23,6 @@ export function ClinicSettings({ showDebug, onDatabaseReset }: { showDebug: bool
   const loadError = resource.failure.get();
   const settings = resource.data.get({ noproxy: true });
   const saveError = status.failure.get();
-  const timezones = new Set(Intl.supportedValuesOf?.('timeZone') ?? ['America/Los_Angeles']);
-  timezones.add('UTC');
-  if (settings?.timezone) timezones.add(settings.timezone);
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -70,9 +76,7 @@ export function ClinicSettings({ showDebug, onDatabaseReset }: { showDebug: bool
                 <label className="max-w-[28rem]">
                   IANA timezone
                   <input name="timezone" list="timezones" defaultValue={settings.timezone} required aria-describedby="timezone-help" />
-                  <datalist id="timezones">
-                    {[...timezones].map(timezone => <option key={timezone} value={timezone} />)}
-                  </datalist>
+                  <TimezoneOptions timezone={settings.timezone} />
                 </label>
                 <p className="muted" id="timezone-help">Type a timezone or choose a suggestion, such as America/Los_Angeles or UTC.</p>
               </div>

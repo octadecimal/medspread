@@ -1,8 +1,13 @@
 import type { Immutable } from '@hookstate/core';
-import type { DayPlan, DoseObligation, DoseStatus } from '@medspread/contracts';
+import type { DaySummary, DoseStatus } from '@medspread/contracts';
 
-export function summarizeDoses(day: Immutable<DayPlan>) {
-  const doses = new Map<string, { status: DoseStatus; obligation?: Immutable<DoseObligation> }>();
+export function summarizeDoses<Obligation extends { id: string; status: DoseStatus }>(
+  day: Immutable<Pick<DaySummary, 'receivedAdministrations' | 'scheduleStatus' | 'needsRefresh'>> & {
+    obligations: readonly Obligation[];
+    scheduledCarryovers: readonly { obligation: Obligation }[];
+  },
+) {
+  const doses = new Map<string, { status: DoseStatus; obligation?: Obligation }>();
   for (const { obligation } of day.scheduledCarryovers) {
     doses.set(obligation.id, { status: obligation.status, obligation });
   }

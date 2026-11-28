@@ -1,4 +1,5 @@
 import type { MyDay as PatientDay, MyDayItem } from '@medspread/contracts';
+import { Temporal } from '@js-temporal/polyfill';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { MyDay } from './MyDay';
@@ -6,6 +7,7 @@ import { MyDay } from './MyDay';
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -169,6 +171,39 @@ it('keeps the same-day schedule visible while refreshing on focus', async () => 
   expect(within(schedule).getByText('Refused')).toBeTruthy();
 });
 
+it('keeps the existing time labels and subscriptions across an unchanged refresh', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-11-24T15:00:00Z'));
+  let day: PatientDay = {
+    date: '2026-11-24', timezone: 'UTC', scheduleStatus: 'approved',
+    items: [{ kind: 'meeting', id: 'one', name: 'Care team meeting', scheduledAt: '2026-11-24T18:00:00Z', durationMinutes: 10 }],
+  };
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json(day)));
+  const from = vi.spyOn(Temporal.Instant, 'from');
+  const subscribe = vi.spyOn(window, 'addEventListener');
+  await act(async () => { render(<MyDay />); });
+  const row = screen.getByRole('listitem', { name: 'Care team meeting' });
+  expect(within(row).getByText('6:00 PM')).toBeTruthy();
+  expect(from).toHaveBeenCalled();
+  expect(subscribe.mock.calls.some(([type]) => type === 'focus')).toBe(true);
+  from.mockClear();
+  subscribe.mockClear();
+
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Refresh' })); });
+  expect(screen.getByRole('listitem', { name: 'Care team meeting' })).toBe(row);
+  expect(from).not.toHaveBeenCalled();
+  expect(subscribe.mock.calls.filter(([type]) => type === 'focus')).toHaveLength(0);
+  expect(screen.queryByText(/Schedule updated at/)).toBeNull();
+
+  day = { ...day, items: [{ ...day.items[0]!, name: 'Updated meeting' }] };
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Refresh' })); });
+  expect(screen.getByText(/Schedule updated at/)).toBeTruthy();
+  from.mockClear();
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Refresh' })); });
+  expect(from).not.toHaveBeenCalled();
+  expect(screen.getByText(/Schedule updated at/)).toBeTruthy();
+});
+
 it('allows retry when the day read stalls', async () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-11-24T15:00:00Z'));
@@ -223,8 +258,9 @@ it('refreshes on changes and reconnect, keeping a clinic-local notice only for a
   const { unmount } = await act(async () => render(<MyDay />));
   expect(connect).toHaveBeenCalledWith('/api/me/day/events');
   expect(screen.queryByText(/Schedule updated at/)).toBeNull();
+  expect(fetchDay).not.toHaveBeenCalled();
   await act(async () => { stream.dispatchEvent(new Event('open')); });
-  expect(fetchDay).toHaveBeenCalledTimes(2);
+  expect(fetchDay).toHaveBeenCalledTimes(1);
 
   response = { ...day, items: [{ ...day.items[0]!, id: 'replacement', scheduledAt: '2026-11-24T18:00:10Z' }] };
   await act(async () => { stream.dispatchEvent(new Event('changed')); });
@@ -265,6 +301,7 @@ it('ignores a late response after a newer live refresh and clears the notice on 
     .mockResolvedValueOnce(Response.json(day('Next day', '2026-11-25')));
   vi.stubGlobal('fetch', fetchDay);
   await act(async () => { render(<MyDay />); });
+  await act(async () => { stream.dispatchEvent(new Event('open')); });
   act(() => { stream.dispatchEvent(new Event('changed')); });
   const staleSignal = fetchDay.mock.calls[1]?.[1]?.signal;
   await act(async () => { stream.dispatchEvent(new Event('changed')); });

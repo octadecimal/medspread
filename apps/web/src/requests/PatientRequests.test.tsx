@@ -2,6 +2,7 @@ import type { CareRequest } from '@medspread/contracts';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { PatientRequests } from './PatientRequests';
+import { StaffRequests } from './StaffRequests';
 
 afterEach(() => {
   cleanup();
@@ -45,12 +46,13 @@ it('refreshes history on open, change and reconnect while preserving a draft and
   });
   vi.stubGlobal('fetch', fetchRequests);
   const { unmount } = await act(async () => render(<PatientRequests />));
-  expect(screen.getByText('Sent', { exact: true })).toBeTruthy();
+  expect(fetchRequests).not.toHaveBeenCalled();
   expect(streams.map(({ url }) => url)).toEqual(['/api/me/requests/events']);
   const stream = streams[0]!;
 
   history = [{ ...item, status: 'in-progress' }];
   await act(async () => { stream.dispatchEvent(new Event('open')); });
+  expect(fetchRequests).toHaveBeenCalledOnce();
   expect(screen.getByText('In progress', { exact: true })).toBeTruthy();
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Make a request' })); });
   fireEvent.click(screen.getByRole('button', { name: /Avery Brooks\s*Nurse/ }));
@@ -61,6 +63,7 @@ it('refreshes history on open, change and reconnect while preserving a draft and
   holdNextRead = true;
   act(() => { stream.dispatchEvent(new Event('changed')); });
   expect(finishStale).toBeTypeOf('function');
+  expect(screen.getByText('In progress', { exact: true })).toBeTruthy();
   stream.dispatchEvent(new Event('error'));
   await act(() => vi.advanceTimersByTimeAsync(5000));
   expect(streams).toHaveLength(1);
@@ -88,4 +91,37 @@ it('refreshes history on open, change and reconnect while preserving a draft and
   expect(replacement.close).toHaveBeenCalledOnce();
   expect(streams).toHaveLength(2);
   expect(fetchRequests).toHaveBeenCalledTimes(reads);
+});
+
+it.each([false, true])('coalesces a staff write with its live event (stream first=%s)', async (streamFirst) => {
+  vi.useFakeTimers();
+  const stream = Object.assign(new EventTarget(), { close: vi.fn() });
+  vi.stubGlobal('EventSource', function () { return stream; });
+  const recipient = { id: 'staff', name: 'Avery Brooks', jobTitle: 'Nurse' };
+  let item: CareRequest = {
+    id: 'request', patientName: 'Test Patient', recipient, message: 'Existing request',
+    status: 'sent', createdAt: '2026-11-27T12:00:00Z',
+  };
+  let complete!: (response: Response) => void;
+  const pending = new Promise<Response>((resolve) => { complete = resolve; });
+  let reads = 0;
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (_path, options) => {
+    if (options?.method === 'PUT') return pending;
+    reads++;
+    return Response.json([item]);
+  }));
+  await act(async () => { render(<StaffRequests />); });
+  await act(async () => { stream.dispatchEvent(new Event('open')); });
+  expect(reads).toBe(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Mark in progress' }));
+  item = { ...item, status: 'in-progress' };
+  if (streamFirst) {
+    act(() => { stream.dispatchEvent(new Event('changed')); });
+    expect(reads).toBe(1);
+  }
+  await act(async () => complete(Response.json(item)));
+  if (!streamFirst) act(() => { stream.dispatchEvent(new Event('changed')); });
+  await act(async () => vi.advanceTimersByTimeAsync(100));
+  expect(reads).toBe(2);
+  expect(screen.getByRole('button', { name: 'Mark completed' })).toBeTruthy();
 });

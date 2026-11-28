@@ -1,14 +1,14 @@
 import type { AuthAccount, RuntimeConfig } from '@medspread/contracts';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router';
-import { apiRequest, sessionExpired } from './api';
+import { Link, Navigate, NavLink, Route, Routes, useLocation, useMatch, useNavigate } from 'react-router';
+import { apiRequest, holdSessionRequests, sessionExpired } from './api';
 import { ClinicSettings } from './ClinicSettings';
 import { Medications } from './catalog/Medications';
 import { Meetings } from './catalog/Meetings';
 import { errorMessage, LoadError, useResource } from './catalog/resource';
 import { MyDay } from './MyDay';
 import { clearDeliveredNotifications, useNativeNotifications } from './native-notifications';
-import { NotificationPreferences } from './NotificationPreferences';
+import { NotificationPreferences, useNotificationPreferences } from './NotificationPreferences';
 import { Patients } from './patients/Patients';
 import { PatientRequests } from './requests/PatientRequests';
 import { StaffDirectory } from './requests/StaffDirectory';
@@ -28,55 +28,93 @@ function notifySessionChange() {
 export function App() {
   const navigate = useNavigate();
   const session = useResource<AuthAccount | null>('/auth/session', null);
-  const { retry: retrySession, loading } = session;
+  const { retry: retrySession } = session;
+  const account = session.data.get({ noproxy: true });
+  const loading = session.loading.get();
+  const failure = session.failure.get();
+  const [keepShell, setKeepShell] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState('');
+  const active = useRef<AuthAccount | null>(null);
+  const pending = useRef<ReturnType<typeof holdSessionRequests>>();
+  const logoutRequest = useRef<AbortController>();
+  const verifyLogout = useRef(false);
+
+  useLayoutEffect(() => {
+    if (loading || failure || signingOut) return;
+    const previous = active.current;
+    const sameAccount = previous?.username === account?.username && previous?.role === account?.role;
+    active.current = account;
+    pending.current?.(sameAccount);
+    pending.current = undefined;
+    if (verifyLogout.current && !sameAccount) {
+      notifySessionChange();
+      void clearDeliveredNotifications().catch(() => {});
+    }
+    verifyLogout.current = false;
+  }, [account, failure, loading, signingOut]);
+
   useEffect(() => {
-    const recheck = () => {
+    const recheck = (preserve: boolean) => {
+      pending.current ??= holdSessionRequests();
+      setKeepShell(preserve);
       setSignOutError('');
-      loading.set(true);
       retrySession();
     };
+    const expired = () => recheck(false);
     const syncTabs = (event: StorageEvent) => {
-      if (event.key === sessionChanged && event.newValue) recheck();
+      if (event.key === sessionChanged && event.newValue) recheck(true);
     };
-    window.addEventListener(sessionExpired, recheck);
+    window.addEventListener(sessionExpired, expired);
     window.addEventListener('storage', syncTabs);
     return () => {
-      window.removeEventListener(sessionExpired, recheck);
+      window.removeEventListener(sessionExpired, expired);
       window.removeEventListener('storage', syncTabs);
+      logoutRequest.current?.abort();
+      pending.current?.(false);
+      pending.current = undefined;
     };
-  }, [loading, retrySession]);
+  }, [retrySession]);
 
-  const account = session.data.get({ noproxy: true });
-  if (session.loading.get() || session.failure.get()) return <>
+  const checking = loading || !!failure;
+  const sessionStatus = checking && <>
     <header className="masthead"><div className="shell"><Link className="brand" to="/">medspread</Link></div></header>
     <main className="shell content">
-      {session.loading.get() ? <p role="status">Checking sign-in…</p>
-        : <LoadError message={session.failure.get()} retry={retrySession} />}
+      {loading ? <p role="status">Checking sign-in…</p>
+        : <LoadError message={failure} retry={retrySession} />}
     </main>
   </>;
 
-  if (!account) return <SignIn onSignedIn={(signedIn) => {
+  if (!account) return checking ? sessionStatus : <SignIn onSignedIn={(signedIn) => {
     if (signedIn.role === 'patient') navigate('/', { replace: true });
-    session.data.set(signedIn);
+    session.replace(signedIn);
     notifySessionChange();
   }} />;
   const clearSession = () => {
-    session.data.set(null);
+    pending.current ??= holdSessionRequests();
+    session.replace(null);
     notifySessionChange();
   };
   const signOut = async () => {
+    const controller = new AbortController();
+    logoutRequest.current = controller;
     setSigningOut(true);
     setSignOutError('');
+    pending.current ??= holdSessionRequests();
     try {
-      await apiRequest('/auth/logout', { method: 'POST' });
-      await clearDeliveredNotifications().catch(() => {});
+      await apiRequest('/auth/logout', { method: 'POST', signal: controller.signal }, 10_000);
+      if (controller.signal.aborted) return;
       clearSession();
+      void clearDeliveredNotifications().catch(() => {});
     } catch (error) {
+      if (controller.signal.aborted) return;
+      verifyLogout.current = true;
+      setKeepShell(true);
       setSignOutError(errorMessage(error));
+      retrySession();
     } finally {
-      setSigningOut(false);
+      logoutRequest.current = undefined;
+      if (!controller.signal.aborted) setSigningOut(false);
     }
   };
   const accountControls = <div className="ml-auto flex items-center gap-2">
@@ -84,28 +122,43 @@ export function App() {
     <button className="shrink-0" type="button" disabled={signingOut} onClick={() => void signOut()}>Sign out</button>
   </div>;
   const error = signOutError && <p className="error" role="alert">{signOutError}</p>;
-  if (account.role === 'patient') return <PatientApp key={account.username} username={account.username} accountControls={accountControls} error={error} />;
-  return <StaffApp key={account.username} accountControls={accountControls} error={error} onDatabaseReset={clearSession} />;
+  return <>
+    {sessionStatus}
+    {(!checking || keepShell) && <div hidden={checking} style={{ display: checking ? 'none' : 'contents' }}>
+      {account.role === 'patient'
+        ? <PatientApp key={account.username} username={account.username}
+            accountControls={accountControls} error={error} checkingSession={checking} />
+        : <StaffApp key={account.username} accountControls={accountControls} error={error} onDatabaseReset={clearSession} />}
+    </div>}
+  </>;
 }
 
 type AppShellProps = { accountControls: ReactNode; error: ReactNode };
 
-function PatientApp({ accountControls, error, username }: AppShellProps & { username: string }) {
+function PatientApp({ accountControls, error, username, checkingSession }: AppShellProps & { username: string; checkingSession: boolean }) {
   const main = useRef<HTMLElement>(null);
   const navigation = useRef<HTMLElement>(null);
   const { pathname } = useLocation();
+  const settingsRoute = useMatch('/settings');
+  const preferences = useNotificationPreferences(settingsRoute !== null);
   const navigate = useNavigate();
   const [dayRevision, setDayRevision] = useState(0);
   const showDay = useRef<() => void>();
+  const pendingDayTap = useRef(false);
   // Keep the native listener subscribed across route changes.
   const openDay = useCallback(() => showDay.current?.(), []);
   const notificationDevice = useNativeNotifications(username, openDay);
   useLayoutEffect(() => {
     showDay.current = () => {
-      if (pathname === '/') setDayRevision((revision) => revision + 1);
+      if (checkingSession) pendingDayTap.current = true;
+      else if (pathname === '/') setDayRevision((revision) => revision + 1);
       else navigate('/');
     };
-  }, [navigate, pathname]);
+    if (!checkingSession && pendingDayTap.current) {
+      pendingDayTap.current = false;
+      showDay.current();
+    }
+  }, [checkingSession, navigate, pathname]);
   useEffect(() => { main.current?.focus(); }, [pathname]);
   useLayoutEffect(() => {
     const bar = navigation.current!;
@@ -148,11 +201,11 @@ function PatientApp({ accountControls, error, username }: AppShellProps & { user
     <main className="shell content patient-content max-w-2xl" ref={main} tabIndex={-1}>
       {error}
       <Routes>
-        <Route path="/" element={<MyDay key={dayRevision} />} />
+        <Route path="/" element={<MyDay refreshRevision={dayRevision} />} />
         <Route path="/requests" element={<PatientRequests />} />
         <Route path="/settings" element={<>
           <h1>Settings</h1>
-          <NotificationPreferences device={notificationDevice} />
+          <NotificationPreferences device={notificationDevice} preferences={preferences} />
         </>} />
         <Route path="*" element={<Navigate replace to="/" />} />
       </Routes>

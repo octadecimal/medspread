@@ -199,13 +199,13 @@ it('summarizes the clinic date, effective outcomes and overlapping carryovers', 
     if (path === '/api/patients') return Response.json([{ ...examplePatient, medicationWindow: clinic.medicationWindow },
       { ...examplePatient, id: 'archived', name: 'Archived example', archivedAt: '2026-11-20T00:00:00Z' }]);
     if (path === '/api/clinic-settings') return Response.json(clinic);
-    if (path === '/api/patients/patient/days/2026-11-24') return Response.json({ ...todayPlan, scheduleStatus: 'needs-review',
+    if (path === '/api/patient-day-summaries?date=2026-11-24') return Response.json([{ patientId: 'patient', day: { ...todayPlan, scheduleStatus: 'needs-review',
       obligations: [obligation('given', 'given'), obligation('delayed', 'delayed'), obligation('missed', 'missed'),
         obligation('refused', 'refused'), obligation('cancelled', 'cancelled')],
       scheduledCarryovers: [{ ownerDayId: 'prior', obligation: obligation('carried', 'delayed') }],
       receivedAdministrations: [{ ownerDayId: 'prior', obligationId: 'carried', eventId: 'event', medication,
         occurredAt: '2026-11-24T15:00:00Z' }],
-    } satisfies DayPlan);
+    } satisfies DayPlan }]);
     return new Response(null, { status: 404 });
   });
   stubSignedInFetch(requests);
@@ -216,23 +216,29 @@ it('summarizes the clinic date, effective outcomes and overlapping carryovers', 
   expect(row.getByText('8:00 AM – 7:00 PM')).toBeTruthy();
   expect(row.getByText('1 delayed · 1 missed · 1 refused · Schedule needs updating')).toBeTruthy();
   expect(within(screen.getByRole('link', { name: 'Archived example' })).getByText('Archived')).toBeTruthy();
-  expect(requests.mock.calls.some(([url]) => String(url).includes('/archived/days/'))).toBe(false);
+  expect(requests.mock.calls.filter(([url]) => String(url).includes('/patient-day-summaries'))).toHaveLength(1);
+  expect(requests.mock.calls.some(([url]) => String(url).includes('/days/'))).toBe(false);
 });
 
 it('distinguishes missing schedules, no doses and failed reads, and retries the failed summary', async () => {
   vi.setSystemTime(new Date('2026-11-25T02:00:00Z'));
   const user = userEvent.setup();
   let unavailable = true;
-  stubSignedInFetch(vi.fn<typeof fetch>(async (input) => {
+  const requests = vi.fn<typeof fetch>(async (input) => {
     const path = String(input);
     if (path === '/api/patients') return Response.json([examplePatient,
       { ...examplePatient, id: 'empty', name: 'Empty patient' }, { ...examplePatient, id: 'failed', name: 'Failed patient' }]);
     if (path === '/api/clinic-settings') return Response.json(clinic);
-    if (path.includes('/empty/days/')) return Response.json({ ...todayPlan, patientId: 'empty' });
-    if (path.includes('/failed/days/')) return unavailable ? new Response(null, { status: 503 })
-      : Response.json({ ...todayPlan, patientId: 'failed', obligations: [obligation('given', 'given')] });
+    if (path === '/api/patient-day-summaries?date=2026-11-24') return Response.json([
+      { patientId: 'patient', issue: 'No schedule yet' },
+      { patientId: 'empty', day: todayPlan },
+      { patientId: 'failed', issue: 'Schedule unavailable' },
+    ]);
+    if (path === '/api/patient-day-summaries?date=2026-11-24&patientId=failed') return unavailable ? new Response(null, { status: 503 })
+      : Response.json([{ patientId: 'failed', day: { ...todayPlan, obligations: [obligation('given', 'given')] } }]);
     return new Response(null, { status: 404 });
-  }));
+  });
+  stubSignedInFetch(requests);
   render(<MemoryRouter initialEntries={['/patients']}><App /></MemoryRouter>);
   await screen.findByText('No schedule yet');
   await screen.findByText('No doses');
@@ -241,6 +247,10 @@ it('distinguishes missing schedules, no doses and failed reads, and retries the 
   unavailable = false;
   await user.click(screen.getByRole('button', { name: 'Retry dose summary for Failed patient' }));
   await failed.findByText('1 of 1 given');
+  expect(requests.mock.calls.map(([url]) => String(url)).filter((url) => url.includes('/patient-day-summaries'))).toEqual([
+    '/api/patient-day-summaries?date=2026-11-24',
+    '/api/patient-day-summaries?date=2026-11-24&patientId=failed',
+  ]);
 });
 
 it('refreshes after creating a day across Back navigation and clears the summary at clinic midnight', async () => {
@@ -254,6 +264,11 @@ it('refreshes after creating a day across Back navigation and clears the summary
     const path = String(input);
     if (path === '/api/patients') return Response.json([examplePatient]);
     if (path === '/api/clinic-settings') return Response.json(clinic);
+    if (path.startsWith('/api/patient-day-summaries?')) return Response.json([
+      created && path.includes('date=2026-11-24')
+        ? { patientId: 'patient', day: { ...todayPlan, obligations: [obligation('pending', 'pending')] } }
+        : { patientId: 'patient', issue: 'No schedule yet' },
+    ]);
     if (path === '/api/patients/patient/days/2026-11-24') {
       if (options?.method === 'POST') {
         await creation;

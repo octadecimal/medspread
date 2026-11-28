@@ -42,6 +42,7 @@ it('requires a live staff session and revokes it on logout', async () => {
   const api = await open();
   await api.get('/api/health').expect(200, { status: 'ok' });
   await api.get('/api/patients').expect(401);
+  await api.get('/api/patient-day-summaries?date=2026-11-24').expect(401);
   await api.put('/api/clinic-settings').send({}).expect(401);
   expect((await api.get('/api/auth/session').expect(200)).body).toBeNull();
   await login(api, doctor.username).set('Origin', 'https://example.invalid').expect(403);
@@ -79,6 +80,8 @@ it('lists active accounts and keeps unique patient usernames stable through edit
   const patient = request.agent(app.getHttpServer());
   await login(patient, jane.username).expect(200, { username: 'jane.smith', name: 'Jane Smith', role: 'patient' });
   await patient.get('/api/patients').expect(403);
+  await patient.get('/api/patient-day-summaries?date=2026-11-24').expect(403);
+  await patient.get('/api/patient-day-summaries?date=2026-11-24&patientId=' + jane.id).expect(403);
   await patient.get('/api/patients/' + jane.id).expect(403);
   await patient.put('/api/patients/' + jane.id).send({}).expect(403);
   const path = '/api/patients/' + jane.id;

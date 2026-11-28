@@ -1,16 +1,24 @@
 import { hookstate, useHookstate } from '@hookstate/core';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, apiRequest } from '../api';
 
 export function useResource<T>(path: string, initial: T, enabled = true, revision = 0) {
   const [store] = useState(() => hookstate({ data: initial, loading: true, failure: '', status: 0, attempt: 0, requestPath: '' }));
   const resource = useHookstate(store);
   const attempt = resource.nested('attempt').get();
-  const retry = useCallback(() => store.nested('attempt').set((value) => value + 1), [store]);
+  const retry = useCallback(() => store.merge(({ attempt }) => ({ attempt: attempt + 1, loading: true })), [store]);
+  const inFlight = useRef<AbortController>();
+  const replaced = useRef<{ attempt: number; path: string; revision: number }>();
+  const replace = useCallback((data: T) => {
+    replaced.current = { attempt: store.nested('attempt').get(), path, revision };
+    inFlight.current?.abort();
+    store.merge({ data, loading: false, failure: '', status: 0, requestPath: path });
+  }, [path, revision, store]);
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || (replaced.current?.attempt === attempt && replaced.current.path === path && replaced.current.revision === revision)) return;
     const controller = new AbortController();
+    inFlight.current = controller;
     store.merge({ loading: true, failure: '', status: 0, requestPath: path });
     void apiRequest<T>(path, { signal: controller.signal }).then(
       (data) => {
@@ -34,6 +42,7 @@ export function useResource<T>(path: string, initial: T, enabled = true, revisio
     status: resource.nested('status'),
     requestPath: resource.nested('requestPath'),
     retry,
+    replace,
   };
 }
 

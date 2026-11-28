@@ -1,6 +1,6 @@
 import { useHookstate, type Immutable } from '@hookstate/core';
 import type { FieldError, LocalWindow, Medication, MedicationInput, MedicationSeparation, WindowTimingPreference } from '@medspread/contracts';
-import { useEffect, useId, useState, type ReactNode } from 'react';
+import { memo, useEffect, useId, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { Breadcrumb } from '../Breadcrumb';
 import { formatTime, formatWindow, TimeField } from '../time';
@@ -94,6 +94,37 @@ export function MedicationRuleFields(props: MedicationRuleFieldsProps) {
   return <MedicationFields {...props} active={active} setActive={setActive} />;
 }
 
+const SeparationFields = memo(function SeparationFields({ row, rows }: Pick<MedicationRuleFieldsProps, 'row' | 'rows'>) {
+  const targets = rows.filter((target) => target.id !== row?.id && !target.archivedAt);
+  const archivedTargets = new Map(rows.filter((target) => target.archivedAt).map((target) => [target.id, target]));
+  const options = targets.map((target) => <option key={target.id} value={target.id}>{[target.name, target.strengthForm].filter(Boolean).join(' · ')}</option>);
+  return <>
+    <RuleRows<MedicationSeparation>
+      title="Pairwise separation"
+      noun="separation"
+      initial={row?.separations ?? []}
+      blank={{ medicationId: '', minimumMinutes: 0 }}
+      canAdd={targets.length > 0}
+    >
+      {(pair) => {
+        const archivedTarget = archivedTargets.get(pair.medicationId);
+        return <>
+          <label>
+            Separate from
+            <select name="separationTarget" defaultValue={pair.medicationId} required>
+              <option value="">Choose a medication</option>
+              {archivedTarget && <option value={archivedTarget.id}>{archivedTarget.name} (archived)</option>}
+              {options}
+            </select>
+          </label>
+          <label>Minimum separation (minutes)<input name="minimumMinutes" type="number" min="0" defaultValue={pair.medicationId ? pair.minimumMinutes : ''} required /></label>
+        </>;
+      }}
+    </RuleRows>
+    {targets.length === 0 && <p className="muted">Add another active medication to create a separation rule.</p>}
+  </>;
+});
+
 function MedicationFields({ row, rows, errors, windowTimingOverride, active, setActive, catalog }: MedicationRuleFieldsProps & {
   active: MedicationTab;
   setActive: (tab: MedicationTab) => void;
@@ -104,7 +135,6 @@ function MedicationFields({ row, rows, errors, windowTimingOverride, active, set
   const panelId = (tab: MedicationTab) => id + '-panel-' + tab;
   const dailyCountHelp = id + '-daily-count-help';
   const timingHelp = id + '-timing-help';
-  const targets = rows.filter((target) => target.id !== row?.id && !target.archivedAt);
   const clinicMedication = rows.find((medication) => medication.id === row?.id);
 
   useEffect(() => {
@@ -169,35 +199,7 @@ function MedicationFields({ row, rows, errors, windowTimingOverride, active, set
         </RuleRows>
       </>
     ),
-    Separation: (
-      <>
-        <RuleRows<MedicationSeparation>
-          title="Pairwise separation"
-          noun="separation"
-          initial={row?.separations ?? []}
-          blank={{ medicationId: '', minimumMinutes: 0 }}
-          canAdd={targets.length > 0}
-        >
-          {(pair) => {
-            const archivedTarget = rows.find((target) => target.id === pair.medicationId && target.archivedAt);
-            return (
-              <>
-                <label>
-                  Separate from
-                  <select name="separationTarget" defaultValue={pair.medicationId} required>
-                    <option value="">Choose a medication</option>
-                    {archivedTarget && <option value={archivedTarget.id}>{archivedTarget.name} (archived)</option>}
-                    {targets.map((target) => <option key={target.id} value={target.id}>{[target.name, target.strengthForm].filter(Boolean).join(' · ')}</option>)}
-                  </select>
-                </label>
-                <label>Minimum separation (minutes)<input name="minimumMinutes" type="number" min="0" defaultValue={pair.medicationId ? pair.minimumMinutes : ''} required /></label>
-              </>
-            );
-          }}
-        </RuleRows>
-        {targets.length === 0 && <p className="muted">Add another active medication to create a separation rule.</p>}
-      </>
-    ),
+    Separation: <SeparationFields row={row} rows={rows} />,
   };
 
   return (

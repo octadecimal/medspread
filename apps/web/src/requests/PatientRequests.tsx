@@ -18,7 +18,6 @@ export function PatientRequests() {
   }
 
   function sent(request: CareRequest) {
-    history.retry();
     setConfirmation('Request sent to ' + request.recipient.name + '.');
     closeComposer();
   }
@@ -34,27 +33,32 @@ export function PatientRequests() {
         }}>Make a request</button>
     </div>
     {confirmation && <p className="card" role="status">{confirmation}</p>}
-    {composing && <RequestComposer onClose={closeComposer} onSent={sent} />}
+    {composing && <RequestComposer onClose={closeComposer} onSent={sent}
+      submit={(input) => history.write(() => apiRequest<CareRequest>('/me/requests', jsonRequest('POST', input)))} />}
     <section className="card" aria-labelledby="request-history-heading">
       <div className="page-heading">
         <h2 id="request-history-heading">Request history</h2>
         {!history.failure.get() && <button type="button" disabled={history.loading.get() || composing} onClick={history.retry}>Refresh</button>}
       </div>
-      {history.loading.get() ? <p role="status">Loading requests…</p>
-        : history.failure.get() ? <LoadError message={history.failure.get()} retry={history.retry} />
-          : requests.length ? <RequestList requests={requests} /> : <p className="muted">No requests yet.</p>}
+      {history.loading.get() && <p role="status">{requests ? 'Refreshing requests…' : 'Loading requests…'}</p>}
+      {history.failure.get() && <LoadError message={history.failure.get()} retry={history.retry} />}
+      {requests && (requests.length ? <RequestList requests={requests} /> : <p className="muted">No requests yet.</p>)}
     </section>
   </div>;
 }
 
-function RequestComposer({ onClose, onSent }: { onClose: () => void; onSent: (request: CareRequest) => void }) {
+type RequestInput = { recipientId: string; message: string; idempotencyKey: string };
+
+function RequestComposer({ onClose, onSent, submit }: {
+  onClose: () => void; onSent: (request: CareRequest) => void; submit: (input: RequestInput) => Promise<CareRequest>;
+}) {
   const recipients = useResource<RequestRecipient[]>('/me/request-recipients', []);
   const [selected, setSelected] = useState<RequestRecipient>();
   const [message, setMessage] = useState('');
   const [sending, setSending] = useState(false);
   const [failure, setFailure] = useState('');
   const inFlight = useRef(false);
-  const attempt = useRef<{ recipientId: string; message: string; idempotencyKey: string }>();
+  const attempt = useRef<RequestInput>();
   const heading = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => { heading.current?.focus(); }, [selected]);
   const people = recipients.data.get({ noproxy: true });
@@ -70,7 +74,7 @@ function RequestComposer({ onClose, onSent }: { onClose: () => void; onSent: (re
     setSending(true);
     setFailure('');
     try {
-      onSent(await apiRequest<CareRequest>('/me/requests', jsonRequest('POST', attempt.current)));
+      onSent(await submit(attempt.current));
     } catch (error) {
       setFailure(errorMessage(error));
     } finally {

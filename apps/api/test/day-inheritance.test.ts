@@ -64,6 +64,84 @@ async function change(path: string, version: number, edit: { scope?: 'future' | 
   return (await api.put(path).send({ ...write(version), ...edit, expectedPatientVersion }).expect(200)).body;
 }
 
+it('returns compact summaries for the active patients on a valid date', async () => {
+  const { days, path, catalogMeeting } = await setup();
+  const day = await createDay(days + first);
+  const { body: missing } = await api.post('/api/patients').send({
+    ...key(), name: 'Missing day', medicationWindow: null,
+  }).expect(201);
+  const { body: archived } = await api.post('/api/patients').send({
+    ...key(), name: 'Archived patient', medicationWindow: null,
+  }).expect(201);
+  await api.post('/api/patients/' + archived.id + '/archive').send(write(archived.version)).expect(200);
+  await api.put(path + '/meetings/' + first).send({
+    ...write(day.patientVersion), meetingId: catalogMeeting.id, value: { ...meeting, startTime: '10:30' },
+  }).expect(200);
+
+  const url = '/api/patient-day-summaries?date=' + first;
+  const { body } = await api.get(url).expect(200);
+  const expected = {
+    patientId: day.patientId,
+    day: {
+      date: first, timezone: settings.timezone, scheduleStatus: 'draft', needsRefresh: true,
+      obligations: day.obligations.map(({ id, ordinal }: { id: string; ordinal: number }) => ({
+        id, ordinal, status: 'pending', currentPlannedAt: null,
+        medication: { rules: { name: 'Example A', strengthForm: 'Test form' } },
+      })),
+      scheduledCarryovers: [], receivedAdministrations: [],
+    },
+  };
+  expect(body).toHaveLength(2);
+  expect(body).toContainEqual(expected);
+  expect(body).toContainEqual({ patientId: missing.id, issue: 'No schedule yet' });
+  await api.get(url + '&patientId=' + day.patientId).expect(200, [expected]);
+  await api.get(url + '&patientId=' + archived.id).expect(200, []);
+  await api.get('/api/patient-day-summaries?date=2026-02-29').expect(400);
+});
+
+it.each([
+  { column: 'dose medication', sql: 'UPDATE dose_obligation SET medication = ? WHERE id = ?' },
+  { column: 'day window', sql: 'UPDATE day_plan SET medication_window = ? WHERE id = ?' },
+])('reports an unreadable $column without losing the other patient summaries', async ({ column, sql }) => {
+  const { days } = await setup();
+  const day = await createDay(days + first);
+  const { body: other } = await api.post('/api/patients').send({
+    ...key(), name: 'Other patient', medicationWindow: null,
+  }).expect(201);
+  await createDay('/api/patients/' + other.id + '/days/' + first);
+  await app.get(DataSource).query(sql, ['{', column === 'dose medication' ? day.obligations[0].id : day.id]);
+  const { body } = await api.get('/api/patient-day-summaries?date=' + first).expect(200);
+  expect(body).toHaveLength(2);
+  expect(body).toContainEqual({ patientId: day.patientId, issue: 'Schedule unavailable' });
+  expect(body).toContainEqual({
+    patientId: other.id,
+    day: { date: first, timezone: settings.timezone, scheduleStatus: 'draft', needsRefresh: false,
+      obligations: [], scheduledCarryovers: [], receivedAdministrations: [] },
+  });
+});
+
+it('isolates malformed patient defaults and still distinguishes a missing day', async () => {
+  const { days } = await setup();
+  const day = await createDay(days + first);
+  const addPatient = async (name: string) => (await api.post('/api/patients').send({
+    ...key(), name, medicationWindow: null,
+  }).expect(201)).body;
+  const healthy = await addPatient('Healthy plan');
+  const missing = await addPatient('Missing plan');
+  await createDay('/api/patients/' + healthy.id + '/days/' + first);
+  await app.get(DataSource).query('UPDATE patient SET medication_window = ? WHERE id IN (?, ?)', ['{', day.patientId, missing.id]);
+
+  const { body } = await api.get('/api/patient-day-summaries?date=' + first).expect(200);
+  expect(body).toHaveLength(3);
+  expect(body).toContainEqual({ patientId: day.patientId, issue: 'Schedule unavailable' });
+  expect(body).toContainEqual({ patientId: missing.id, issue: 'No schedule yet' });
+  expect(body).toContainEqual({
+    patientId: healthy.id,
+    day: { date: first, timezone: settings.timezone, scheduleStatus: 'draft', needsRefresh: false,
+      obligations: [], scheduledCarryovers: [], receivedAdministrations: [] },
+  });
+});
+
 it('keeps missing reads inert and creates first and skipped days from independent patient snapshots', async () => {
   const { days, medication, catalogMeeting } = await setup();
   await api.get(days + first).expect(404);
