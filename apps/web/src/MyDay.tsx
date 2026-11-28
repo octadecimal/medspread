@@ -1,6 +1,6 @@
-import type { MyDay as PatientDay, MyDayItem } from '@medspread/contracts';
+import type { MyDay as PatientDay, MyDayItem, MyDayReminderTarget } from '@medspread/contracts';
 import { Temporal } from '@js-temporal/polyfill';
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { apiRequest } from './api';
 import { errorMessage } from './catalog/resource';
 import { plannedTime } from './days/clinic-time';
@@ -8,6 +8,7 @@ import { dayReadDeadlineMs, useDayRefresh } from './days/day-refresh';
 import { clinicDate } from './days/day-store';
 import { statusLabels } from './days/dose-checklist';
 import { useEventRefresh } from './event-refresh';
+import type { DayNotificationTap } from './native-notifications';
 
 function itemContent(item: MyDayItem, day: PatientDay) {
   const time = (instant: string) => plannedTime(instant, day.date, day.timezone);
@@ -86,8 +87,11 @@ function visibleSchedule(day: DisplayDay, now: number) {
   ]);
 }
 
-type Snapshot = { request: Date; day: DisplayDay; serializedDay: string; updatedAt?: string };
-type View = { request: Date; pending: boolean; snapshot?: Snapshot; failure?: string };
+type Snapshot = {
+  request: Date; day: DisplayDay; serializedDay: string; updatedAt?: string;
+  dayTap?: DayNotificationTap; selectedTarget?: MyDayReminderTarget;
+};
+type View = { request: Date; pending: boolean; snapshot?: Snapshot; failure?: string; dayTap?: DayNotificationTap };
 
 function dayForRequest(snapshot: Snapshot | undefined, request: Date) {
   if (!snapshot) return undefined;
@@ -96,8 +100,18 @@ function dayForRequest(snapshot: Snapshot | undefined, request: Date) {
     ? day : undefined;
 }
 
-export function MyDay({ refreshRevision = 0 }: { refreshRevision?: number }) {
-  const [{ request, pending, snapshot, failure }, setView] = useState<View>(() => ({ request: new Date(), pending: true }));
+function locateReminder(day: DisplayDay, target: MyDayReminderTarget | undefined) {
+  if (!target || target.dayId !== day.dayId || target.date !== day.date) return undefined;
+  if (day.items.some(({ id }) => id === target.itemId)) return target;
+  // Only a single occurrence has the assignment ID as its item ID.
+  const meeting = day.items.find(({ kind, id }) => kind === 'meeting' && id === target.meetingAssignmentId);
+  return meeting ? { ...target, itemId: meeting.id } : undefined;
+}
+
+export function MyDay({ dayTap, onDayTapHandled }: { dayTap?: DayNotificationTap; onDayTapHandled?: () => void }) {
+  const [{ request, pending, snapshot, failure, dayTap: activeTap }, setView] = useState<View>(
+    () => ({ request: new Date(), pending: true, dayTap }),
+  );
   const setRequest = useCallback<Dispatch<SetStateAction<Date>>>((update) => setView((current) => {
     const request = typeof update === 'function' ? update(current.request) : update;
     return request === current.request ? current : { ...current, request, pending: true };
@@ -106,12 +120,15 @@ export function MyDay({ refreshRevision = 0 }: { refreshRevision?: number }) {
 
   const refresh = useCallback(() => setRequest(new Date()), [setRequest]);
   const ready = useEventRefresh('/me/day/events', refresh);
-  const previousRevision = useRef(refreshRevision);
-  useEffect(() => {
-    if (previousRevision.current === refreshRevision) return;
-    previousRevision.current = refreshRevision;
-    refresh();
-  }, [refreshRevision, refresh]);
+  const previousTap = useRef(dayTap);
+  useLayoutEffect(() => {
+    if (!dayTap) return;
+    if (previousTap.current !== dayTap) {
+      previousTap.current = dayTap;
+      setView((current) => ({ ...current, request: new Date(), pending: true, dayTap }));
+    }
+    onDayTapHandled?.();
+  }, [dayTap, onDayTapHandled]);
 
   useEffect(() => {
     if (!ready) return;
@@ -134,7 +151,10 @@ export function MyDay({ refreshRevision = 0 }: { refreshRevision?: number }) {
           if (previous && previous !== day && previous.date === day.date && visibleSchedule(previous, now) !== visibleSchedule(day, now)) {
             updatedAt = completedAt.toISOString();
           }
-          return { request, pending: false, snapshot: { request, day, serializedDay, updatedAt } };
+          const target = current.dayTap === current.snapshot?.dayTap ? current.snapshot?.selectedTarget : current.dayTap?.target;
+          const selectedTarget = locateReminder(day, target);
+          return { ...current, pending: false, failure: undefined,
+            snapshot: { request, day, serializedDay, updatedAt, dayTap: current.dayTap, selectedTarget } };
         });
       }
     }, (error: unknown) => {
@@ -164,6 +184,14 @@ export function MyDay({ refreshRevision = 0 }: { refreshRevision?: number }) {
   const { date, timezone } = day ?? {};
   const updatedTime = useMemo(() => updatedAt && date && timezone ? plannedTime(updatedAt, date, timezone) : null,
     [updatedAt, date, timezone]);
+  const selectedTarget = day && snapshot?.dayTap === activeTap ? snapshot?.selectedTarget : undefined;
+  const selectedRow = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    const row = selectedRow.current;
+    if (!selectedTarget || !row) return;
+    row.focus({ preventScroll: true });
+    row.scrollIntoView?.({ block: 'center' });
+  }, [selectedTarget]);
 
   return <>
     <div className="page-heading">
@@ -196,10 +224,18 @@ export function MyDay({ refreshRevision = 0 }: { refreshRevision?: number }) {
       <section aria-labelledby="my-day-schedule" className="card">
         <h2 id="my-day-schedule">Today’s schedule</h2>
         {day.items.length ? <ol className="daily-list -mx-3 -mb-3">
-          {day.items.map((item) => <li key={item.id} aria-label={item.name}
-            className={`px-3 last:pb-3${item.kind === 'meeting' ? ' bg-indigo-50 last:rounded-b-lg' : ''}`}>
-            <DayItem item={item} day={day} closed={item.windowEnd < now} />
-          </li>)}
+          {day.items.map((item) => {
+            const target = selectedTarget?.itemId === item.id ? selectedTarget : undefined;
+            const moved = target && item.scheduledAt && Date.parse(item.scheduledAt) !== Date.parse(target.scheduledAt);
+            return <li key={item.id} aria-label={item.name} aria-describedby={moved ? 'my-day-reminder-time' : undefined}
+              ref={target ? selectedRow : undefined} tabIndex={target ? -1 : undefined}
+              className={`px-3 last:pb-3${item.kind === 'meeting' ? ' bg-indigo-50 last:rounded-b-lg' : ''}${target ? ' outline-2 -outline-offset-2 outline-blue-700' : ''}`}>
+              <DayItem item={item} day={day} closed={item.windowEnd < now} />
+              {moved && <p className="muted mt-1" id="my-day-reminder-time">Notification time was{' '}
+                <time dateTime={target.scheduledAt}>{plannedTime(target.scheduledAt, day.date, day.timezone)}</time>.
+              </p>}
+            </li>;
+          })}
         </ol> : <p className="muted">No items to display.</p>}
       </section>
     </>}

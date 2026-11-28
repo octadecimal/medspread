@@ -35,8 +35,8 @@ export function plannedTime(instant: string, date: string, timezone: string) {
   return clinicOccurrences(date + 'T' + time, timezone).length > 1 ? label + ' ' + local.offset : label;
 }
 
-export function ClinicTimeField({ label, timezone, initial, date, step = date ? 1800 : 0.001 }: {
-  label: string; timezone: string; initial?: string | null; date?: string; step?: number;
+export function ClinicTimeField({ label, timezone, initial, date, dateLabel = 'Given date', step = date ? 1800 : 0.001 }: {
+  label: string; timezone: string; initial?: string | null; date?: string; dateLabel?: string; step?: number;
 }) {
   const start = initial ? zonedAt(initial, timezone) : null;
   const [value, setValue] = useState(() => start?.toPlainTime().toString(step < 60
@@ -47,7 +47,7 @@ export function ClinicTimeField({ label, timezone, initial, date, step = date ? 
   const occurrences = value && clinicDate ? clinicOccurrences(clinicDate + 'T' + value, timezone) : [];
   const chosen = occurrences.length === 1 ? occurrences[0] : occurrences.find((option) => option.offset === offset);
   return <>
-    {!date && <label>Given date
+    {!date && <label>{dateLabel}
       <input type="date" required value={chosenDate}
         onChange={(event) => { setChosenDate(event.target.value); setOffset(''); }} />
     </label>}

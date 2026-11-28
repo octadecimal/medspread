@@ -1,7 +1,8 @@
+import type { MyDayReminderTarget } from '@medspread/contracts';
 import { getApps, initializeApp } from 'firebase-admin/app';
 import { getMessaging } from 'firebase-admin/messaging';
 
-export type NotificationText = { title: string; body: string };
+export type NotificationText = { title: string; body: string; target?: MyDayReminderTarget };
 export type PushOutcome = 'accepted' | 'unregistered' | 'failed';
 export type PushTransport = (token: string, text: NotificationText, expiresAt: number) => Promise<PushOutcome>;
 export const PUSH_TRANSPORT = Symbol('PUSH_TRANSPORT');
@@ -11,12 +12,12 @@ export function firebasePushTransport(): PushTransport | null {
   if (enabled !== '1') return null;
   const name = 'medspread-push';
   const messaging = getMessaging(getApps().find((app) => app.name === name) ?? initializeApp({}, name));
-  return async (token, notification, expiresAt) => {
+  return async (token, { target, ...notification }, expiresAt) => {
     const ttl = expiresAt - Date.now();
     if (ttl <= 0) return 'failed';
     try {
       await messaging.send({
-        token, notification, data: { route: 'my-day' },
+        token, notification, data: { route: 'my-day', ...target },
         android: { priority: 'high', ttl, restrictedPackageName: 'com.octadecimal.medspread' },
       });
       return 'accepted';

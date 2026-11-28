@@ -4,7 +4,7 @@ import { DataSource, IsNull } from 'typeorm';
 import { readRecordedAdministrations } from '../administrations/administration.reads';
 import { onConnection } from '../database/connection-queue';
 import { PatientEntity } from '../patients/patient.entities';
-import { effectiveMedicationWindow, iso, localDateAt, occurrences } from '../scheduling/schedule-time';
+import { effectiveMedicationWindow, iso, localDateAt, meetingOccurrences } from '../scheduling/schedule-time';
 import { DayPlanEntity } from './day.entities';
 import { clinicSettings, readApprovedSchedule } from './days.service';
 
@@ -52,9 +52,10 @@ export class MyDayService {
             medications.set(id, medicationItem(id, medication, status, currentPlannedAt, null, window ? iso(window.end) : null));
           }
         }
-        for (const { id, rules: { name, startTime, durationMinutes } } of meetings) {
-          for (const start of occurrences(plan, startTime)) {
-            items.push({ kind: 'meeting', id: id + start.offset, name, scheduledAt: iso(start.epochMilliseconds), durationMinutes });
+        for (const meeting of meetings) {
+          const { name, durationMinutes } = meeting.rules;
+          for (const { itemId, epochMilliseconds } of meetingOccurrences(plan, meeting)) {
+            items.push({ kind: 'meeting', id: itemId, name, scheduledAt: iso(epochMilliseconds), durationMinutes });
           }
         }
       }
@@ -62,6 +63,7 @@ export class MyDayService {
       items.push(...medications.values());
       items.sort((a, b) => itemTime(a) - itemTime(b) || a.id.localeCompare(b.id));
       return {
+        ...(day && { dayId: day.id }),
         date, timezone,
         scheduleStatus: plan ? 'approved' : 'unavailable',
         items,

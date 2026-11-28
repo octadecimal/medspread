@@ -1,5 +1,6 @@
-import { Body, Controller, Get, Inject, Param, Post } from '@nestjs/common';
+import { Body, Controller, Get, Inject, Param, Post, Query } from '@nestjs/common';
 import { z } from 'zod';
+import { StaffOnly } from '../auth/auth.guard';
 import { localDate, versionedInput } from '../patients/patient.validation';
 import { exactInstant, idSchema, parseBody } from '../validation';
 import { AdministrationService } from './administration.service';
@@ -30,6 +31,12 @@ const correctionInput = z.discriminatedUnion('status', [
 @Controller()
 export class AdministrationController {
   constructor(@Inject(AdministrationService) private readonly administration: AdministrationService) {}
+
+  @Get('staff/handoff/corrections')
+  @StaffOnly()
+  handoffCorrections(@Query('since') since: unknown) {
+    return this.administration.handoffCorrections(parseBody(exactInstant, since, 'since'));
+  }
 
   @Get('doses/:id/events')
   history(@Param('id') id: string) {

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
-import type { DayPlan, MedicationInput } from '@medspread/contracts';
+import type { DayPlan, MedicationInput, MyDay } from '@medspread/contracts';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
 import * as administrationReads from '../src/administrations/administration.reads';
@@ -153,8 +153,9 @@ it('returns only the signed-in patient’s clinic day, publishing fresh approved
   await staff.put(patientPath + '/meetings/' + date).send({ ...write(2), meetingId: meeting.id }).expect(200);
   const { body: draft } = await staff.post(patientPath + '/days/' + date).send(key()).expect(201);
   const path = '/api/days/' + draft.id;
+  const unpublished = { ...unavailable, dayId: draft.id };
   const { body: proposal } = await staff.post(path + '/schedule-preview').send(write(draft.version)).expect(201);
-  await session.get(dayUrl).expect(200, unavailable);
+  await session.get(dayUrl).expect(200, unpublished);
   const { body: approved } = await staff.post(path + '/schedule-apply')
     .send({ ...write(draft.version), proposalId: proposal.id }).expect(200);
   const [first, second] = (approved as DayPlan).obligations.toSorted((a, b) => a.ordinal - b.ordinal);
@@ -166,11 +167,12 @@ it('returns only the signed-in patient’s clinic day, publishing fresh approved
 
   expect(await timing('15:49')).toEqual([]);
   expect(await timing('15:50')).toEqual([{ kind: 'medication', dueAt: at('15:50'), expiresAt: at('16:00') }]);
-  expect(await candidates('15:50')).toMatchObject([{ body: 'Your next medication time is 8:00 AM.' }]);
+  const doseTarget = { dayId: draft.id, date, itemId: first!.id, scheduledAt: date + 'T16:00:00.000Z' };
+  expect(await candidates('15:50')).toMatchObject([{ body: 'Your next medication time is 8:00 AM.', target: doseTarget }]);
   const ready = await candidates('16:00');
   expect(ready).toMatchObject([{
     kind: 'ready', dueAt: at('16:00'), expiresAt: at('16:02'),
-    body: 'Your medication scheduled for 8:00 AM is ready now.',
+    body: 'Your medication scheduled for 8:00 AM is ready now.', target: doseTarget,
   }]);
   expect(await candidates('16:01')).toEqual(ready);
   expect(await timing('16:02')).toEqual([]);
@@ -187,8 +189,12 @@ it('returns only the signed-in patient’s clinic day, publishing fresh approved
   now.mockReturnValue(Date.parse('2099-01-03T00:15:00.000Z'));
   const firstSlot = { kind: 'medication', id: first!.id, ...medicationFields, scheduledAt: date + 'T16:00:00.000Z' };
   const { body: visible } = await session.get(dayUrl).expect('Cache-Control', 'no-store').expect(200);
+  expect(await candidates('16:50')).toMatchObject([{ target: {
+    dayId: draft.id, date, itemId: visible.items[1].id, scheduledAt: date + 'T17:00:00.000Z',
+  } }]);
+  expect((await candidates('17:45'))[0]?.target).toBeUndefined();
   expect(visible).toEqual({
-    date, timezone, scheduleStatus: 'approved', items: [
+    dayId: draft.id, date, timezone, scheduleStatus: 'approved', items: [
       { ...firstSlot, status: 'pending', occurredAt: null, windowEndAt: date + 'T18:00:00.000Z' },
       { kind: 'meeting', id: expect.any(String), name: 'Fictional meeting', scheduledAt: date + 'T17:00:00.000Z', durationMinutes: 20 },
       { ...firstSlot, id: second!.id, scheduledAt: date + 'T18:00:00.000Z', status: 'pending', occurredAt: null, windowEndAt: date + 'T18:00:00.000Z' },
@@ -213,7 +219,7 @@ it('returns only the signed-in patient’s clinic day, publishing fresh approved
   await staff.put(regimenPath).send({ ...write(3), medicationId, value: { ...rules, doseInstructions: 'Changed directions' } }).expect(200);
   expect(await candidates('17:50')).toEqual([]);
   expect(await candidates('16:00')).toEqual([]);
-  expect.soft((await session.get(dayUrl).expect(200)).body).toEqual(unavailable);
+  expect.soft((await session.get(dayUrl).expect(200)).body).toEqual(unpublished);
   await staff.put(regimenPath).send({ ...write(4), medicationId, value: rules }).expect(200);
   const changedTimezone = 'America/Phoenix';
   const timezoneAlias = 'US/Pacific';
@@ -228,17 +234,17 @@ it('returns only the signed-in patient’s clinic day, publishing fresh approved
   const { body: saved } = await staff.post('/api/doses/' + first!.id + '/events')
     .send({ ...write(approved.version), status: 'given', occurredAt, reason: 'Private note', staffDisplayName: 'Staff identity' })
     .expect(201);
-  await session.get(dayUrl).expect(200, { ...unavailable, items: [{ ...firstSlot, status: 'given', occurredAt, windowEndAt: null }] });
+  await session.get(dayUrl).expect(200, { ...unpublished, items: [{ ...firstSlot, status: 'given', occurredAt, windowEndAt: null }] });
   expect(await candidates('16:00')).toEqual([]);
   await staff.put('/api/clinic-settings').send({ timezone: timezoneAlias, medicationWindow }).expect(200);
   await session.get(dayUrl).expect(200, {
-    ...unavailable, timezone: timezoneAlias, items: [{ ...firstSlot, status: 'given', occurredAt, windowEndAt: null }],
+    ...unpublished, timezone: timezoneAlias, items: [{ ...firstSlot, status: 'given', occurredAt, windowEndAt: null }],
   });
   await staff.put('/api/clinic-settings').send({ timezone, medicationWindow }).expect(200);
 
   const { body: refused } = await staff.post('/api/events/' + saved.event.id + '/corrections')
     .send({ ...write(saved.ownerDayVersion), status: 'refused', reason: 'Private correction' }).expect(201);
-  await session.get(dayUrl).expect(200, { ...unavailable, items: [{ ...firstSlot, status: 'refused', occurredAt: null, windowEndAt: null }] });
+  await session.get(dayUrl).expect(200, { ...unpublished, items: [{ ...firstSlot, status: 'refused', occurredAt: null, windowEndAt: null }] });
 
   const receivingDate = '2099-01-03';
   const receivedAt = receivingDate + 'T08:17:00.000Z';
@@ -253,6 +259,40 @@ it('returns only the signed-in patient’s clinic day, publishing fresh approved
     ...unavailable, date: receivingDate, items: [{ ...firstSlot, status: 'given', occurredAt: receivedAt, windowEndAt: null }],
   });
   await nextStaff.get(patientPath + '/days/' + receivingDate).expect(404);
+});
+
+it('uses stable IDs for single meetings and targets each repeated meeting at the correct offset', async () => {
+  const date = '2026-11-01';
+  vi.spyOn(Date, 'now').mockReturnValue(Date.parse(date + 'T07:05:00Z'));
+  const staff = await staffSession(app);
+  await staff.put('/api/clinic-settings').send({ timezone, medicationWindow: { start: '00:00', end: '22:00' } }).expect(200);
+  const { body: patient } = await staff.post('/api/patients').send({ ...key(), name: 'Demo patient', medicationWindow: null }).expect(201);
+  const patientPath = '/api/patients/' + patient.id;
+  for (const [index, startTime] of ['00:30', '01:30'].entries()) {
+    const { body: meeting } = await staff.post('/api/meetings').send({ name: startTime, startTime, durationMinutes: 10 }).expect(201);
+    await staff.put(patientPath + '/meetings/' + date).send({ ...write(index + 1), meetingId: meeting.id }).expect(200);
+  }
+  const { body: draft } = await staff.post(patientPath + '/days/' + date).send(key()).expect(201);
+  const path = '/api/days/' + draft.id;
+  const { body: proposal } = await staff.post(path + '/schedule-preview').send(write(draft.version)).expect(201);
+  const { body: approved } = await staff.post(path + '/schedule-apply')
+    .send({ ...write(draft.version), proposalId: proposal.id }).expect(200);
+  const single = (approved as DayPlan).meetings.find(({ rules }) => rules.startTime === '00:30');
+  const repeated = (approved as DayPlan).meetings.find(({ rules }) => rules.startTime === '01:30');
+  const session = request.agent(app.getHttpServer());
+  await session.post('/api/auth/login').send({ username: patient.username, password: 'test' }).expect(200);
+  const { body } = await session.get(dayUrl).expect(200);
+  const items = (body as MyDay).items;
+  expect(items.map(({ id }) => id)).toEqual([single!.id, repeated!.id + '-07:00', repeated!.id + '-08:00']);
+  const { manager } = app.get(DataSource);
+  const activePatient = await manager.findOneByOrFail(PatientEntity, { id: patient.id });
+  for (const [index, time] of ['07:20', '08:20', '09:20'].entries()) {
+    const candidates = await readNotificationCandidates(manager, activePatient, Date.parse(`${date}T${time}:00Z`));
+    expect(candidates.map(({ target }) => target)).toEqual([{
+      dayId: draft.id, date, itemId: items[index]!.id, scheduledAt: items[index]!.scheduledAt,
+      ...(index > 0 && { meetingAssignmentId: repeated!.id }),
+    }]);
+  }
 });
 
 it('uses each dose’s effective window and keeps reminders crossing clinic midnight', async () => {

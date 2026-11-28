@@ -7,13 +7,14 @@ import { Medications } from './catalog/Medications';
 import { Meetings } from './catalog/Meetings';
 import { errorMessage, LoadError, useResource } from './catalog/resource';
 import { MyDay } from './MyDay';
-import { clearDeliveredNotifications, useNativeNotifications } from './native-notifications';
+import { clearDeliveredNotifications, useNativeNotifications, type DayNotificationTap } from './native-notifications';
 import { NotificationPreferences, useNotificationPreferences } from './NotificationPreferences';
 import { Patients } from './patients/Patients';
 import { PatientRequests } from './requests/PatientRequests';
 import { StaffDirectory } from './requests/StaffDirectory';
 import { StaffRequests } from './requests/StaffRequests';
 import { RouteError } from './RouteError';
+import { ShiftHandoff } from './ShiftHandoff';
 import { SignIn } from './SignIn';
 import { Today } from './Today';
 
@@ -142,21 +143,25 @@ function PatientApp({ accountControls, error, username, checkingSession }: AppSh
   const settingsRoute = useMatch('/settings');
   const preferences = useNotificationPreferences(settingsRoute !== null);
   const navigate = useNavigate();
-  const [dayRevision, setDayRevision] = useState(0);
-  const showDay = useRef<() => void>();
-  const pendingDayTap = useRef(false);
+  const [dayTap, setDayTap] = useState<DayNotificationTap>();
+  const clearDayTap = useCallback(() => setDayTap(undefined), []);
+  const showDay = useRef<(tap: DayNotificationTap) => void>();
+  const pendingDayTap = useRef<DayNotificationTap>();
   // Keep the native listener subscribed across route changes.
-  const openDay = useCallback(() => showDay.current?.(), []);
+  const openDay = useCallback((tap: DayNotificationTap) => showDay.current?.(tap), []);
   const notificationDevice = useNativeNotifications(username, openDay);
   useLayoutEffect(() => {
-    showDay.current = () => {
-      if (checkingSession) pendingDayTap.current = true;
-      else if (pathname === '/') setDayRevision((revision) => revision + 1);
-      else navigate('/');
+    showDay.current = (tap) => {
+      if (checkingSession) pendingDayTap.current = tap;
+      else {
+        setDayTap(tap);
+        if (pathname !== '/') navigate('/');
+      }
     };
     if (!checkingSession && pendingDayTap.current) {
-      pendingDayTap.current = false;
-      showDay.current();
+      const tap = pendingDayTap.current;
+      pendingDayTap.current = undefined;
+      showDay.current(tap);
     }
   }, [checkingSession, navigate, pathname]);
   useEffect(() => { main.current?.focus(); }, [pathname]);
@@ -201,7 +206,7 @@ function PatientApp({ accountControls, error, username, checkingSession }: AppSh
     <main className="shell content patient-content max-w-2xl" ref={main} tabIndex={-1}>
       {error}
       <Routes>
-        <Route path="/" element={<MyDay refreshRevision={dayRevision} />} />
+        <Route path="/" element={<MyDay dayTap={dayTap} onDayTapHandled={clearDayTap} />} />
         <Route path="/requests" element={<PatientRequests />} />
         <Route path="/settings" element={<>
           <h1>Settings</h1>
@@ -239,6 +244,7 @@ function StaffApp({ accountControls, error, onDatabaseReset }: AppShellProps & {
         <Routes>
           <Route path="/" element={<><Today /><StaffRequests dashboard /></>} />
           <Route path="/staff/requests" element={<><h1>Requests</h1><StaffRequests /></>} />
+          <Route path="/staff/handoff" element={<ShiftHandoff />} />
           <Route path="/requests" element={<Navigate replace to="/" />} />
           <Route path="/patients/:patientId?/:tab?" element={<Patients />} />
           <Route path="/medications" element={<Medications />} />

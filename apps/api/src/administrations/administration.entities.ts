@@ -19,6 +19,8 @@ export class AdministrationEventEntity implements Omit<AdministrationEvent, 'dis
   @Column('text', { name: 'staff_display_name' }) staffDisplayName!: string;
   @Column('text', { nullable: true }) reason!: string | null;
   @Column('text', { name: 'supersedes_event_id', nullable: true, unique: true }) supersedesEventId!: string | null;
+  @Column('text', { name: 'correction_medication_name', nullable: true }) correctionMedicationName!: string | null;
+  @Column('text', { name: 'correction_strength_form', nullable: true }) correctionStrengthForm!: string | null;
 }
 
 @Entity('administration_discrepancy')

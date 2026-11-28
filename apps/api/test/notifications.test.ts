@@ -269,7 +269,10 @@ it('keeps the ready claim when its original window closes and the same slot beco
   const now = vi.spyOn(Date, 'now').mockReturnValue(dueAt);
   const claimUntil = dueAt + 120_000;
   const expiresAt = dueAt + 60_000;
-  const notification = { title: 'Medspread', body: 'Your medication scheduled for 9:00 AM is ready now.' };
+  const notification = {
+    title: 'Medspread', body: 'Your medication scheduled for 9:00 AM is ready now.',
+    target: { dayId: 'patient-day', date: '2026-11-27', itemId: 'obligation', scheduledAt: '2026-11-27T09:00:00.000Z' },
+  };
   const ready: candidates.NotificationCandidate = { id: `ready:obligation:${dueAt}`, kind: 'ready',
     ...notification, dueAt, expiresAt, claimUntil };
   const read = vi.spyOn(candidates, 'readNotificationCandidates').mockResolvedValue([ready]);

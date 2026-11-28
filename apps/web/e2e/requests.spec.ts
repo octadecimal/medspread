@@ -97,16 +97,21 @@ test('open patient history, staff dashboard and staff list update across session
     await expect(patient.getByText('Meal replacement request sent.')).toHaveRole('status');
     await meals.click();
     for (const view of [page, inbox]) {
-      const row = view.getByRole('tabpanel', { name: 'Meal replacements' }).getByRole('listitem')
+      const row = view.getByRole('list', { name: 'Meal replacement requests' }).getByRole('listitem')
         .filter({ hasText: 'Live Requests Patient' });
       await expect(row).toContainText('Chicken & Rice');
       await expect(row).toContainText('Pack separately');
       await expect(row.locator('time[datetime="2026-12-02"]')).toBeVisible();
     }
+    const prep = inbox.getByRole('region', { name: 'Meal prep' });
+    await prep.getByText('1 × Chicken & Rice', { exact: true }).click();
+    await expect(prep.getByText('Live Requests Patient')).toBeVisible();
+    await expect(prep.getByText('Pack separately')).toBeVisible();
     await expect(dashboard.getByText('No open requests.')).toBeVisible();
     await page.getByRole('button', { name: 'Mark in progress' }).click();
     await expect(inbox.getByText('In progress', { exact: true })).toBeVisible();
     await inbox.getByRole('button', { name: 'Mark completed' }).click();
+    await expect(prep.getByText('No open meal replacement requests.')).toBeVisible();
     await expect(history.getByText('Completed', { exact: true })).toHaveCount(2);
   } finally {
     await patient.close();

@@ -1,0 +1,58 @@
+import type { CareRequest } from '@medspread/contracts';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
+import { afterEach, expect, it, vi } from 'vitest';
+import { StaffRequests } from './StaffRequests';
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+it('rolls up open meal replacements by requested date and dish and updates after completion', async () => {
+  vi.stubGlobal('EventSource', undefined);
+  const base = { mealDate: '2026-11-29', meal: 'Hamburger', status: 'sent', notes: '', createdAt: '2026-11-27T12:00:00Z' } as const;
+  let requests: CareRequest[] = [
+    { ...base, id: 'later', patientName: 'Later Patient', mealDate: '2026-11-30' },
+    { ...base, id: 'sent', patientName: 'Sent Patient' },
+    { ...base, id: 'in-progress', patientName: 'In Progress Patient', status: 'in-progress', notes: 'No onions' },
+    { ...base, id: 'completed', patientName: 'Completed Patient', status: 'completed' },
+    { ...base, id: 'other-dish', patientName: 'Other Dish Patient', meal: 'Grilled Cheese' },
+    { id: 'message', patientName: 'Message Patient', status: 'sent', createdAt: base.createdAt,
+      recipient: { id: 'staff', name: 'Avery Brooks', jobTitle: 'Nurse' }, message: 'Please call' },
+  ];
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (path, options) => {
+    if (path === '/api/staff/requests/in-progress' && options?.method === 'PUT') {
+      requests = requests.map((request) => request.id === 'in-progress' ? { ...request, status: 'completed' } : request);
+      return Response.json(requests.find(({ id }) => id === 'in-progress'));
+    }
+    expect(path).toBe('/api/staff/requests/all');
+    return Response.json(requests);
+  }));
+
+  render(<MemoryRouter initialEntries={['/staff/requests?tab=meals']}><StaffRequests /></MemoryRouter>);
+  const prep = await screen.findByRole('region', { name: 'Meal prep' });
+  expect(within(prep).getAllByRole('heading', { level: 3 }).map((heading) => heading.querySelector('time')?.dateTime))
+    .toEqual(['2026-11-29', '2026-11-30']);
+  const quantity = within(prep).getByText('2 × Hamburger');
+  fireEvent.click(quantity);
+  const details = quantity.closest('details')!;
+  expect(details.open).toBe(true);
+  expect(within(details).getByText('Sent Patient')).toBeTruthy();
+  expect(within(details).getByText('In Progress Patient')).toBeTruthy();
+  expect(within(details).getByText('No onions')).toBeTruthy();
+  expect(within(prep).getByText('1 × Grilled Cheese')).toBeTruthy();
+  expect(within(prep).queryByText('Completed Patient')).toBeNull();
+  expect(within(prep).queryByText('Message Patient')).toBeNull();
+
+  const list = screen.getByRole('list', { name: 'Meal replacement requests' });
+  expect(within(list).getByText('Completed Patient')).toBeTruthy();
+  fireEvent.click(within(list).getByRole('button', { name: 'Mark completed' }));
+  await waitFor(() => expect(quantity.textContent).toBe('1 × Hamburger'));
+  expect(details.open).toBe(true);
+  expect(within(details).queryByText('In Progress Patient')).toBeNull();
+
+  requests = requests.map((request) => ({ ...request, status: 'completed' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh requests' }));
+  expect(await within(prep).findByText('No open meal replacement requests.')).toBeTruthy();
+});

@@ -155,6 +155,35 @@ it('focuses the selected upcoming dose on the requested patient day once it load
   expect(requests.mock.calls.some(([, options]) => options?.method && options.method !== 'GET')).toBe(false);
 });
 
+it('expands past pending doses and focuses the selected checklist entry', async () => {
+  const user = userEvent.setup();
+  const schedule = day('alpha', {
+    obligations: [dose('later', 'pending', '2026-11-25T02:15:00Z'),
+      dose('delayed', 'delayed', '2026-11-25T01:15:00Z'),
+      { ...dose('overdue', 'pending', '2026-11-25T01:30:00Z'), ordinal: 2 }],
+    scheduledCarryovers: [{ ownerDayId: 'prior', obligation: dose('carried', 'pending', '2026-11-25T01:00:00Z') }],
+  });
+  setup([patient('Alpha')], () => Response.json(schedule));
+
+  const section = within(await screen.findByRole('region', { name: 'Needs attention' }));
+  const toggle = await section.findByText('Past planned time — no outcome recorded (2)');
+  await user.click(toggle);
+  const details = toggle.closest('details');
+  expect(details?.open).toBe(true);
+  const links = within(details!).getAllByRole('link');
+  expect(links.map((link) => link.getAttribute('href'))).toEqual([
+    '/patients/alpha/schedule?date=' + today,
+    '/patients/alpha/schedule?date=' + today + '#dose-overdue',
+  ]);
+  expect(within(details!).getByText('5:30 PM')).toBeTruthy();
+  expect(links[1]!.textContent).toContain('Example medication · Dose 2');
+  await user.click(links[1]!);
+
+  const checklist = within(await screen.findByRole('region', { name: 'Dose checklist' }));
+  expect(document.activeElement).toBe(checklist.getByRole('heading', { name: 'Example medication · Dose 2' }));
+  expect(screen.getByLabelText<HTMLInputElement>('Patient day').value).toBe(today);
+});
+
 it('names unavailable patients, flags unready schedules and clears partial data after Refresh', async () => {
   let unavailable = true;
   const planned = dose('pending', 'pending', '2026-11-25T02:30:00Z');

@@ -185,7 +185,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
       const candidates = await readNotificationCandidates(manager, patient, Date.now());
       for (const candidate of candidates) {
         if (!options[category[candidate.kind]] || candidate.dueAt > Date.now()) continue;
-        const { title, body, expiresAt, claimUntil = expiresAt } = candidate;
+        const { title, body, target, expiresAt, claimUntil = expiresAt } = candidate;
         for (const device of devices) {
           if (expiresAt <= Date.now()) continue;
           // shortcut: keep claims after uncertain failures, reconsider retries if the provider exposes delivery receipts.
@@ -193,7 +193,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
             INSERT INTO notification_delivery (patient_id, occurrence_id, device_key, expires_at) VALUES (?, ?, ?, ?)
             ON CONFLICT (patient_id, occurrence_id, device_key) DO NOTHING RETURNING device_key
           `, [id, candidate.id, deviceKey(device.token), claimUntil]);
-          if (claimed.length) pending.push(this.deliver(transport, device, { title, body }, expiresAt));
+          if (claimed.length) pending.push(this.deliver(transport, device, { title, body, ...(target && { target }) }, expiresAt));
         }
       }
     });

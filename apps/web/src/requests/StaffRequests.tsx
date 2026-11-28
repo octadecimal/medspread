@@ -1,5 +1,6 @@
 import { useHookstate } from '@hookstate/core';
-import type { CareRequest } from '@medspread/contracts';
+import { Temporal } from '@js-temporal/polyfill';
+import type { CareRequest, MealReplacementInput, ReplacementMeal } from '@medspread/contracts';
 import { Link, useSearchParams } from 'react-router';
 import { apiRequest, jsonRequest } from '../api';
 import { errorMessage } from '../catalog/resource';
@@ -9,6 +10,36 @@ import { useRequests } from './request-resource';
 const tabs = ['Messages', 'Meal replacements'] as const;
 const tabId = (index: number) => 'request-tab-' + index;
 const panelId = (index: number) => 'request-panel-' + index;
+
+function MealPrep({ requests }: { requests: readonly CareRequest[] }) {
+  type MealRequest = Extract<CareRequest, MealReplacementInput>;
+  const byDate = new Map<string, Map<ReplacementMeal, MealRequest[]>>();
+  for (const request of requests) {
+    if (!('meal' in request) || request.status === 'completed') continue;
+    const { mealDate, meal } = request;
+    const dishes = byDate.get(mealDate) ?? new Map<ReplacementMeal, MealRequest[]>();
+    const items = dishes.get(meal) ?? [];
+    items.push(request);
+    dishes.set(meal, items);
+    byDate.set(mealDate, dishes);
+  }
+
+  return <section className="mb-3 rounded-md border border-slate-200 bg-slate-50 p-3" aria-labelledby="meal-prep-heading">
+    <h2 id="meal-prep-heading">Meal prep</h2>
+    {byDate.size ? [...byDate].sort(([a], [b]) => a.localeCompare(b)).map(([date, dishes]) => <div key={date} className="mt-3">
+      <h3><time dateTime={date}>{Temporal.PlainDate.from(date).toLocaleString(undefined, { dateStyle: 'medium' })}</time></h3>
+      {[...dishes].map(([meal, items]) => <details key={meal} className="py-1">
+        <summary className="cursor-pointer font-semibold">{items.length} × {meal}</summary>
+        <ul className="ml-5 list-disc wrap-anywhere">
+          {items.map(({ id, patientName, notes }) => <li key={id}>
+            {patientName}
+            {notes && <p className="muted whitespace-pre-wrap">{notes}</p>}
+          </li>)}
+        </ul>
+      </details>)}
+    </div>) : <p className="muted">No open meal replacement requests.</p>}
+  </section>;
+}
 
 export function StaffRequests({ dashboard = false }: { dashboard?: boolean }) {
   const inbox = useRequests(dashboard ? '/staff/requests' : '/staff/requests/all');
@@ -40,6 +71,7 @@ export function StaffRequests({ dashboard = false }: { dashboard?: boolean }) {
     {inbox.failure.get() && <p className="error" role="alert">{inbox.failure.get()} Use Refresh requests to retry.</p>}
     {visible && <>
         {dashboard && <p className="mb-2">{waiting} {waiting === 1 ? 'request' : 'requests'} waiting for review.</p>}
+        {!dashboard && active === 1 && <MealPrep requests={visible} />}
         {visible.length ? <RequestList requests={visible} label={dashboard || active === 0 ? 'Assigned requests' : 'Meal replacement requests'}
           action={(request) => request.status !== 'completed' &&
             <button type="button" disabled={!!update.busy.get()} onClick={() => void advance(request)}>

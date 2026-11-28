@@ -6,7 +6,9 @@ import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { expect, it, vi } from 'vitest';
 import { databaseOptions } from '../src/database/data-source';
+import { MealReplacementRequests1795564800012 } from '../src/database/migrations/MealReplacementRequests';
 import { createApp } from '../src/main';
+import { rollBackTo } from './roll-back-to';
 
 it('upgrades an existing database and keeps staff requests private, durable and ordered through their lifecycle', async () => {
   vi.stubEnv('NODE_ENV', 'development');
@@ -167,7 +169,9 @@ it('shares meal replacements with all staff while keeping patient history privat
     }).expect(201);
     expect(withoutNotes.notes).toBe('');
     const database = app.get(DataSource);
+    await rollBackTo(database, MealReplacementRequests1795564800012.name);
     await expect(database.undoLastMigration()).rejects.toThrow('cannot be represented by the previous schema');
+    await database.runMigrations();
     await patient.get(path + '/all').expect(200).expect(({ body }) => {
       expect(body).toEqual(expect.arrayContaining([withoutNotes, { ...item, status: 'completed' }]));
     });

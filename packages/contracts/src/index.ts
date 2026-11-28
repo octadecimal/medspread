@@ -174,11 +174,16 @@ export type MyDayItem = {
 );
 
 export interface MyDay {
+  dayId?: string;
   date: string;
   timezone: string;
   scheduleStatus: 'unavailable' | 'approved';
   items: MyDayItem[];
 }
+
+export type MyDayReminderTarget = {
+  dayId: string; date: string; itemId: string; scheduledAt: string; meetingAssignmentId?: string;
+};
 
 export interface AdministrationDayRevision {
   date: string;
@@ -241,6 +246,17 @@ export interface AdministrationHistory {
   receivingDays: AdministrationDayRevision[];
   events: AdministrationEvent[];
 }
+
+export type HandoffCorrection = Pick<AdministrationEvent, 'id' | 'obligationId' | 'status' | 'occurredAt' | 'recordedAt'> & {
+  patientId: string;
+  patientName: string;
+  dayDate: string;
+  medicationName: string | null;
+  strengthForm: string | null;
+  ordinal: number;
+  previousStatus: AdministrationStatus;
+  previousOccurredAt: string | null;
+};
 
 export interface AdministrationResult {
   event: AdministrationEvent;

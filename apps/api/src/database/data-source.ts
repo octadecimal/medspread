@@ -23,6 +23,7 @@ import { PatientNotifications1795564800010 } from './migrations/PatientNotificat
 import { SplitReminderPreferences1795564800011 } from './migrations/SplitReminderPreferences';
 import { CareRequests1795564800010 } from './migrations/CareRequests';
 import { MealReplacementRequests1795564800012 } from './migrations/MealReplacementRequests';
+import { CorrectionMedicationSnapshot1795564800013 } from './migrations/CorrectionMedicationSnapshot';
 import { CareRequestEntity, StaffMemberEntity } from '../requests/request.entities';
 
 export function databaseOptions(database: string): DataSourceOptions {
@@ -53,6 +54,7 @@ export function databaseOptions(database: string): DataSourceOptions {
       PatientNotifications1795564800010,
       SplitReminderPreferences1795564800011,
       MealReplacementRequests1795564800012,
+      CorrectionMedicationSnapshot1795564800013,
     ],
   };
 }

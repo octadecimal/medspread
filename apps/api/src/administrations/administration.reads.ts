@@ -1,8 +1,26 @@
-import type { AdministrationStatus, ReceivedAdministration, RegimenMedication, ScheduleActualAdministration } from '@medspread/contracts';
+import type { AdministrationStatus, HandoffCorrection, ReceivedAdministration, RegimenMedication, ScheduleActualAdministration } from '@medspread/contracts';
 import { In, type EntityManager } from 'typeorm';
 import { DayMedicationEntity, DayPlanEntity, DoseObligationEntity } from '../days/day.entities';
 import { PatientEntity } from '../patients/patient.entities';
 import { AdministrationEventEntity } from './administration.entities';
+
+export function readHandoffCorrections(manager: EntityManager, since: string, now: string): Promise<HandoffCorrection[]> {
+  return manager.query(`
+    SELECT event.id, event.obligation_id AS obligationId, patient.id AS patientId, patient.name AS patientName,
+      owner.date AS dayDate, dose.ordinal, event.correction_medication_name AS medicationName,
+      event.correction_strength_form AS strengthForm,
+      previous.status AS previousStatus, previous.occurred_at AS previousOccurredAt,
+      event.status, event.occurred_at AS occurredAt, event.recorded_at AS recordedAt
+    FROM administration_event event
+    JOIN administration_event previous ON previous.id = event.supersedes_event_id
+    JOIN dose_obligation dose ON dose.id = event.obligation_id
+    JOIN day_medication med ON med.id = dose.day_medication_id
+    JOIN day_plan owner ON owner.id = med.day_id
+    JOIN patient ON patient.id = owner.patient_id
+    WHERE event.kind = 'correction' AND event.recorded_at BETWEEN ? AND ?
+    ORDER BY event.recorded_at DESC, dose.id, event.sequence DESC
+  `, [since, now]);
+}
 
 function effectiveAdministrations(manager: EntityManager, patientId?: string) {
   const query = manager.createQueryBuilder(AdministrationEventEntity, 'event')

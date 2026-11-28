@@ -3,9 +3,12 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { DayPlan, MedicationInput, ScheduleProposal } from '@medspread/contracts';
+import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AdministrationLedger1795564800003 } from '../src/database/migrations/AdministrationLedger';
+import { CorrectionMedicationSnapshot1795564800013 } from '../src/database/migrations/CorrectionMedicationSnapshot';
+import { MealReplacementRequests1795564800012 } from '../src/database/migrations/MealReplacementRequests';
 import { OptionalAdministrationDetails1795564800004 } from '../src/database/migrations/OptionalAdministrationDetails';
 import { ScheduleProposals1795564800002 } from '../src/database/migrations/ScheduleProposals';
 import { ZeroRequiredMedicationCount1795564800005 } from '../src/database/migrations/ZeroRequiredMedicationCount';
@@ -552,10 +555,21 @@ it('preserves a correction chain and discrepancies when upgrading the populated 
   const dosePath = events(first!.id);
   const givenEvent = (await api.post(dosePath).send({ ...given(approved, date + 'T07:45:00Z'), ...reason }).expect(201)).body.event;
   expect(givenEvent.discrepancies).toContainEqual(expect.objectContaining({ ruleId: 'clinic-window' }));
-  const correction = (await api.post(corrections(givenEvent.id)).send(outcome(await current(day), 'missed')).expect(201)).body.event;
-  expect(correction.supersedesEventId).toBe(givenEvent.id);
-  const before = (await api.get(dosePath).expect(200)).body;
   const previousConnection = app.get(DataSource);
+  await rollBackTo(previousConnection, MealReplacementRequests1795564800012.name);
+  const correctionId = randomUUID();
+  await previousConnection.query(`
+    INSERT INTO administration_event (
+      id, obligation_id, sequence, kind, status, planned_at, recorded_at, staff_display_name, reason, supersedes_event_id
+    ) SELECT ?, obligation_id, 2, 'correction', 'missed', planned_at, recorded_at, staff_display_name, reason, id
+      FROM administration_event WHERE id = ?
+  `, [correctionId, givenEvent.id]);
+  await previousConnection.query("UPDATE dose_obligation SET status = 'missed' WHERE id = ?", [first!.id]);
+  await previousConnection.runMigrations();
+  const before = (await api.get(dosePath).expect(200)).body;
+  expect(before.events[1]).toMatchObject({ id: correctionId, supersedesEventId: givenEvent.id });
+  await api.get('/api/staff/handoff/corrections').query({ since: date + 'T00:00:00Z' }).expect(200)
+    .expect(({ body }) => expect(body).toMatchObject([{ id: correctionId, medicationName: null, strengthForm: null }]));
   await rollBackTo(previousConnection, AdministrationLedger1795564800003.name);
 
   await app.close();
@@ -575,10 +589,10 @@ it('preserves a correction chain and discrepancies when upgrading the populated 
   expect(await connection.query('PRAGMA foreign_keys')).toEqual([{ foreign_keys: 1 }]);
   expect(await connection.query('PRAGMA foreign_key_check')).toEqual([]);
   expect(await connection.query('SELECT id, sequence FROM administration_event WHERE obligation_id = ? ORDER BY sequence', [first!.id]))
-    .toEqual([{ id: givenEvent.id, sequence: 1 }, { id: correction.id, sequence: 2 }]);
+    .toEqual([{ id: givenEvent.id, sequence: 1 }, { id: correctionId, sequence: 2 }]);
   await expect(connection.query('UPDATE administration_event SET reason = ? WHERE id = ?', ['rewrite', givenEvent.id]))
     .rejects.toThrow('Administration history is append-only');
-  await expect(connection.query('DELETE FROM administration_event WHERE id = ?', [correction.id]))
+  await expect(connection.query('DELETE FROM administration_event WHERE id = ?', [correctionId]))
     .rejects.toThrow('Administration history is append-only');
   await expect(connection.query('DELETE FROM administration_discrepancy WHERE event_id = ?', [givenEvent.id]))
     .rejects.toThrow('Administration history is append-only');
@@ -598,4 +612,55 @@ it('preserves a correction chain and discrepancies when upgrading the populated 
   await open();
 
   await api.get(dosePath).expect(200, { ...before, ownerDay: { ...before.ownerDay, version: before.ownerDay.version + 1 } });
+});
+
+it('reads correction history across midnight by recorded time with staff-only access and owning dose context', async () => {
+  const { day, path, medication } = await setup();
+  const [dose, otherDose] = day.obligations;
+  const endpoint = '/api/staff/handoff/corrections';
+  const query = { since: date + 'T23:30:00+00:00' };
+  const apiWithoutSession = request(app.getHttpServer());
+  const patient = (await api.get(path).expect(200)).body;
+  const patientSession = request.agent(app.getHttpServer());
+  await patientSession.post('/api/auth/login').send({ username: patient.username, password: 'test' }).expect(200);
+
+  const record = (await api.post(events(dose!.id)).send(given(day, date + 'T09:00:00Z')).expect(201)).body.event;
+  const previous = (await api.post(corrections(record.id))
+    .send(outcome(await current(day), 'refused')).expect(201)).body.event;
+  vi.setSystemTime(new Date(date + 'T23:30:00Z'));
+  const first = (await api.post(corrections(previous.id))
+    .send(outcome(await current(day), 'missed')).expect(201)).body.event;
+  vi.setSystemTime(new Date(next + 'T01:00:00Z'));
+  const second = (await api.post(corrections(first.id))
+    .send(outcome(await current(day), 'pending')).expect(201)).body.event;
+  await api.post(events(otherDose!.id)).send(outcome(await current(day), 'missed')).expect(201);
+
+  const editedRules = { ...medicationInput, name: 'Updated medication', strengthForm: 'Updated form' };
+  await api.put(path + '/days/' + date).send({
+    ...write(await current(day)), kind: 'medication', medicationId: medication.id, value: editedRules,
+  }).expect(200);
+  expect((await current(day)).obligations.find(({ id }) => id === dose!.id)?.medication.rules).toMatchObject(editedRules);
+
+  await api.get(endpoint).query(query).expect(200).expect(({ body }) => expect(body).toEqual([
+    { id: second.id, obligationId: dose!.id, patientId: day.patientId, patientName: 'Fictional patient', dayDate: date,
+      medicationName: 'Fictional A', strengthForm: 'Example form', ordinal: 1,
+      previousStatus: 'missed', previousOccurredAt: null, status: 'pending', occurredAt: null, recordedAt: next + 'T01:00:00.000Z' },
+    { id: first.id, obligationId: dose!.id, patientId: day.patientId, patientName: 'Fictional patient', dayDate: date,
+      medicationName: 'Fictional A', strengthForm: 'Example form', ordinal: 1,
+      previousStatus: 'refused', previousOccurredAt: null, status: 'missed', occurredAt: null, recordedAt: date + 'T23:30:00.000Z' },
+  ]));
+  await api.get(endpoint).query({ since: next + 'T01:00:00Z' }).expect(200)
+    .expect(({ body }) => expect(body.map(({ id }: { id: string }) => id)).toEqual([second.id]));
+  await api.get(endpoint).query({ since: next + 'T02:00:00Z' }).expect(400);
+  await api.get(endpoint).query({ since: date }).expect(400);
+  await apiWithoutSession.get(endpoint).query(query).expect(401);
+  await patientSession.get(endpoint).query(query).expect(403);
+
+  const connection = app.get(DataSource);
+  await rollBackTo(connection, CorrectionMedicationSnapshot1795564800013.name);
+  await expect(connection.undoLastMigration()).rejects.toThrow('Correction medication snapshots cannot be represented');
+  await connection.runMigrations();
+  await api.get(endpoint).query(query).expect(200).expect(({ body }) => expect(body[0]).toMatchObject({
+    id: second.id, medicationName: 'Fictional A', strengthForm: 'Example form',
+  }));
 });

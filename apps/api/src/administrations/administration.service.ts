@@ -13,7 +13,7 @@ import { findPatient, patientMeetings, patientRegimen, requireActivePatient } fr
 import { outstanding } from '../scheduling/schedule-context';
 import { iso, localDateAt } from '../scheduling/schedule-time';
 import { AdministrationDiscrepancyEntity, AdministrationEventEntity } from './administration.entities';
-import { readGivenDosesOnDate } from './administration.reads';
+import { readGivenDosesOnDate, readHandoffCorrections } from './administration.reads';
 import { discrepancy, givenDiscrepancies, ledgerAnchors } from './administration.rules';
 import { badFields } from '../validation';
 
@@ -69,6 +69,12 @@ export class AdministrationService {
     @Inject(DataSource) private readonly database: DataSource,
     @Inject(ALLOW_FUTURE_ADMINISTRATIONS) private readonly allowFutureAdministrations: boolean,
   ) {}
+
+  handoffCorrections(since: string) {
+    const now = new Date().toISOString();
+    if (since > now) badFields([{ field: 'since', message: 'Shift start must be at or before the current time.' }]);
+    return onConnection(this.database, () => readHandoffCorrections(this.database.manager, since, now));
+  }
 
   history(id: string): Promise<AdministrationHistory> {
     return onConnection(this.database, async () => {
@@ -158,6 +164,8 @@ export class AdministrationService {
       id: randomUUID(), obligationId: id, sequence: (head?.sequence ?? 0) + 1, kind: correctsId ? 'correction' : 'recorded',
       status, occurredAt, receivingDate: date, plannedAt: dose.currentPlannedAt, recordedAt: iso(Date.now()),
       staffDisplayName: input.staffDisplayName ?? '', reason: input.reason || null, supersedesEventId: head?.id ?? null,
+      correctionMedicationName: correctsId ? dose.medication.rules.name : null,
+      correctionStrengthForm: correctsId ? dose.medication.rules.strengthForm : null,
     });
     await manager.insert(AdministrationEventEntity, event);
     if (discrepancies.length) await manager.insert(AdministrationDiscrepancyEntity,

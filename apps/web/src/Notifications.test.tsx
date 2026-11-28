@@ -410,35 +410,98 @@ it('completes Android sign-out while clearing delivered notifications', async ()
   expect(PushNotifications.removeAllDeliveredNotifications).toHaveBeenCalledOnce();
 });
 
-it('refreshes the open My Day in place when an Android reminder is tapped', async () => {
+it.each([false, true])('refreshes the open My Day in place when an Android reminder is tapped (exact=%s)', async (exact) => {
   let tap: ((event: ActionPerformed) => void) | undefined;
   vi.mocked(PushNotifications.addListener).mockImplementation(async (name, callback) => {
     if (name === 'pushNotificationActionPerformed') tap = callback as (event: ActionPerformed) => void;
     return { remove: async () => undefined };
   });
-  const response = (name: string) => Response.json({
-    date: new Date().toISOString().slice(0, 10), timezone: 'UTC', scheduleStatus: 'approved',
-    items: [{ kind: 'meeting', id: 'one', name, scheduledAt: null, durationMinutes: 10 }],
+  const date = new Date().toISOString().slice(0, 10);
+  const response = (name: string, time: string) => Response.json({
+    dayId: 'current-day', date, timezone: 'UTC', scheduleStatus: 'approved',
+    items: [{ kind: 'meeting', id: 'one', name, scheduledAt: `${date}T${time}:00.000Z`, durationMinutes: 10 }],
   });
   let finishRefresh!: (response: Response) => void;
   let dayReads = 0;
   const fetch = vi.fn<typeof globalThis.fetch>(async (path) => {
     if (path === '/api/auth/session') return Response.json({ name: 'Alex', username: 'alex', role: 'patient' });
-    if (path === '/api/me/day') return ++dayReads === 1 ? response('Original meeting')
+    if (path === '/api/me/day') return ++dayReads === 1 ? response('Original meeting', '13:00')
       : new Promise((resolve) => { finishRefresh = resolve; });
     return new Response(null, { status: 404 });
   });
   renderPatient(fetch);
   const row = await screen.findByRole('listitem', { name: 'Original meeting' });
+  const scroll = vi.fn();
+  row.scrollIntoView = scroll;
   const heading = screen.getByRole('heading', { name: 'My Day' });
   expect(tap).toBeDefined();
 
-  await act(async () => tap?.({ actionId: 'tap', notification: { id: '1', data: { route: 'my-day' } } } as ActionPerformed));
+  const target = exact ? { dayId: 'current-day', date, itemId: 'one', scheduledAt: `${date}T13:00:00.000Z` } : {};
+  await act(async () => tap?.({ actionId: 'tap', notification: { id: '1', data: { route: 'my-day', ...target } } } as ActionPerformed));
 
   expect(screen.getByRole('heading', { name: 'My Day' })).toBe(heading);
   expect(screen.getByRole('listitem', { name: 'Original meeting' })).toBe(row);
+  expect(document.activeElement).not.toBe(row);
   expect(dayReads).toBe(2);
-  await act(async () => finishRefresh(response('Updated meeting')));
+  await act(async () => finishRefresh(response('Updated meeting', '14:00')));
   expect(screen.getByRole('listitem', { name: 'Updated meeting' })).toBe(row);
   expect(screen.getByText(/Schedule updated at/)).toBeTruthy();
+  if (exact) {
+    expect(document.activeElement).toBe(row);
+    expect(scroll).toHaveBeenCalledWith({ block: 'center' });
+    expect(within(row).getByText(/notification time/i).textContent).toMatch(/1:00 PM/);
+    expect(within(row).getByText('2:00 PM')).toBeTruthy();
+  } else {
+    expect(document.activeElement).not.toBe(row);
+    expect(scroll).not.toHaveBeenCalled();
+  }
 });
+
+it.each(['exact', 'moved repeat', 'wrong assignment', 'ambiguous', 'other patient', 'old date', 'removed', 'malformed'] as const)(
+  'opens My Day from a retained launch intent (%s)', async (scenario) => {
+    const date = new Date().toISOString().slice(0, 10);
+    const time = `${date}T13:00:00.000Z`;
+    const repeated = scenario !== 'exact' && scenario !== 'removed';
+    const assignment = scenario === 'wrong assignment' ? 'other-assignment' : 'intended-item';
+    const target = {
+      route: 'my-day',
+      dayId: scenario === 'other patient' ? 'other-day' : 'current-day',
+      date: scenario === 'old date' ? '2026-10-01' : date,
+      itemId: scenario === 'removed' ? 'missing-item' : repeated ? assignment + '-07:00' : assignment,
+      scheduledAt: scenario === 'malformed' ? 'invalid' : time,
+      ...(repeated && { meetingAssignmentId: assignment }),
+    };
+    vi.mocked(PushNotifications.addListener).mockImplementation(async (name, callback) => {
+      if (name === 'pushNotificationActionPerformed') (callback as (event: ActionPerformed) => void)({
+        actionId: 'tap', notification: { id: 'one', data: target },
+      } as ActionPerformed);
+      return { remove: async () => undefined };
+    });
+    vi.mocked(PushNotifications.checkPermissions).mockResolvedValue({ receive: 'granted' });
+    const fetch = vi.fn<typeof globalThis.fetch>(async (path) => {
+      if (path === '/api/auth/session') return Response.json({ name: 'Alex', username: 'alex', role: 'patient' });
+      if (path === '/api/me/day') return Response.json({
+        dayId: 'current-day', date, timezone: 'UTC', scheduleStatus: 'approved',
+        items: [
+          { id: 'earlier-item', kind: 'meeting', name: 'Different meeting', scheduledAt: time, durationMinutes: 10 },
+          { id: scenario === 'ambiguous' ? 'intended-item-06:00' : 'intended-item', kind: 'meeting', name: 'Intended meeting',
+            scheduledAt: repeated ? `${date}T14:00:00.000Z` : time, durationMinutes: 10 },
+          ...(scenario === 'ambiguous' ? [{ id: 'intended-item-08:00', kind: 'meeting', name: 'Repeated meeting',
+            scheduledAt: `${date}T15:00:00.000Z`, durationMinutes: 10 }] : []),
+        ],
+      });
+      return new Response(null, { status: 404 });
+    });
+    renderPatient(fetch, '/settings');
+    const row = await screen.findByRole('listitem', { name: 'Intended meeting' });
+    expect(screen.getByRole('link', { name: 'My Day' }).getAttribute('aria-current')).toBe('page');
+    expect(fetch.mock.calls.filter(([path]) => path === '/api/me/day')).toHaveLength(1);
+    const selected = scenario === 'exact' || scenario === 'moved repeat';
+    expect(row.getAttribute('tabindex')).toBe(selected ? '-1' : null);
+    expect(document.activeElement === row).toBe(selected);
+    if (scenario === 'moved repeat') {
+      expect(within(row).getByText('2:00 PM')).toBeTruthy();
+      expect(within(row).getByText(/notification time/i).textContent).toMatch(/1:00 PM/);
+    }
+  },
+);

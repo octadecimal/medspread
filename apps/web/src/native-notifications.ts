@@ -1,5 +1,6 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { PushNotifications } from '@capacitor/push-notifications';
+import type { MyDayReminderTarget } from '@medspread/contracts';
 import { useEffect, useRef, useState } from 'react';
 import { apiRequest, jsonRequest } from './api';
 
@@ -8,6 +9,7 @@ const devicePath = '/me/notifications/device';
 const lastDeviceTokenKey = 'medspread:notification-device';
 const permissionRequestedKey = 'medspread:notification-permission-requested';
 type DeviceStatus = 'checking' | 'registering' | 'enabled' | 'blocked' | 'unavailable' | 'failed';
+export type DayNotificationTap = { target?: MyDayReminderTarget };
 
 export function isAndroidApp() {
   return Capacitor.getPlatform() === 'android';
@@ -21,7 +23,7 @@ export async function clearDeliveredNotifications() {
   if (isAndroidApp()) await PushNotifications.removeAllDeliveredNotifications();
 }
 
-export function useNativeNotifications(username: string, openDay: () => void) {
+export function useNativeNotifications(username: string, openDay: (tap: DayNotificationTap) => void) {
   const android = isAndroidApp();
   const [status, setStatus] = useState<DeviceStatus>('checking');
   const enable = useRef<() => void>();
@@ -47,7 +49,17 @@ export function useNativeNotifications(username: string, openDay: () => void) {
       if (!signal.aborted) setStatus('failed');
     };
     const action = PushNotifications.addListener('pushNotificationActionPerformed', (event) => {
-      if (!signal.aborted && event.actionId === 'tap' && event.notification.data?.route === 'my-day') openDay();
+      const data = event.notification.data;
+      if (signal.aborted || event.actionId !== 'tap' || data?.route !== 'my-day') return;
+      const { dayId, date, itemId, scheduledAt, meetingAssignmentId } = data;
+      const target = typeof dayId === 'string' && dayId && typeof itemId === 'string' && itemId
+        && typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date)
+        && typeof scheduledAt === 'string' && Number.isFinite(Date.parse(scheduledAt))
+        && new Date(scheduledAt).toISOString() === scheduledAt
+        ? { dayId, date, itemId, scheduledAt,
+            ...(typeof meetingAssignmentId === 'string' && meetingAssignmentId && { meetingAssignmentId }),
+          } : undefined;
+      openDay({ target });
     });
     const registration = PushNotifications.addListener('registration', ({ value: token }) => {
       if (signal.aborted || !accepting) return;

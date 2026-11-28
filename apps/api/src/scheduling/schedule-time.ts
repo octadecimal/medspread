@@ -1,5 +1,5 @@
 import { Temporal } from '@js-temporal/polyfill';
-import type { LocalWindow, MeetingInput, ScheduleDay, ScheduleInput } from '@medspread/contracts';
+import type { DayMeeting, LocalWindow, MeetingInput, ScheduleDay, ScheduleInput } from '@medspread/contracts';
 
 export const minute = 60_000;
 export const iso = (time: number) => new Date(time).toISOString();
@@ -46,6 +46,13 @@ export function occurrences(day: Pick<ScheduleDay, 'date' | 'timezone'>, time: s
   const earlier = local.toZonedDateTime(day.timezone, { disambiguation: 'earlier' });
   const later = local.toZonedDateTime(day.timezone, { disambiguation: 'later' });
   return (earlier.equals(later) ? [earlier] : [earlier, later]).filter((value) => includeGap || value.toPlainDateTime().equals(local));
+}
+
+export function meetingOccurrences(day: Pick<ScheduleDay, 'date' | 'timezone'>, { id, rules }: DayMeeting) {
+  const starts = occurrences(day, rules.startTime);
+  return starts.map(({ epochMilliseconds, offset }) => ({
+    itemId: starts.length === 1 ? id : id + offset, epochMilliseconds,
+  }));
 }
 
 function windowEdge(day: Pick<ScheduleDay, 'date' | 'timezone'>, window: LocalWindow, at: number, edge: keyof LocalWindow): number {
