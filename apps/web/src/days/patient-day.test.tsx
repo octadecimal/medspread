@@ -1,7 +1,7 @@
 import { MemoryRouter } from 'react-router';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { AdministrationEvent, AdministrationHistory, DayPlan, DoseObligation, RegimenMedication } from '@medspread/contracts';
+import type { AdministrationEvent, AdministrationHistory, AssignedMeeting, DayPlan, DoseObligation, RegimenMedication } from '@medspread/contracts';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import { stubSignedInFetch } from '../staff-test-fetch';
@@ -115,9 +115,23 @@ it('uses the current clinic default and patient override wording in the refresh 
   expect(screen.getByText('Window timing preference · Prefer start of window for this patient')).toBeTruthy();
 });
 
+it('shows template weekdays when reviewing an inherited event change', async () => {
+  const user = userEvent.setup();
+  const before: AssignedMeeting = { meetingId: 'event', rules: { name: 'Group', startTime: '09:00', durationMinutes: 30 } };
+  const after: AssignedMeeting = { ...before, rules: { ...before.rules, weekdays: [1, 2, 3, 4, 5] } };
+  const day: DayPlan = { ...initialDay, needsRefresh: true, refreshReview: {
+    token: 'refresh', changes: [{ kind: 'meeting', before, after }],
+  } };
+  render(<DaySettings section="Meetings" day={day} revision="1" medications={[]} meetings={[before]} archived={false}
+    reload={vi.fn()} save={vi.fn()} />);
+  await user.click(screen.getByRole('button', { name: 'Review refresh' }));
+  expect(screen.getByText('Group · 9:00 AM · 30 min · Every day')).toBeTruthy();
+  expect(screen.getByText('Group · 9:00 AM · 30 min · Weekdays')).toBeTruthy();
+});
+
 it.each([
   { section: 'Medications', kind: 'medication', trigger: 'Add medication', row: { id: medication.medicationId, ...medication.rules } },
-  { section: 'Meetings', kind: 'event', trigger: 'Assign event', row: { id: 'meeting', name: 'Therapy', startTime: '09:00', durationMinutes: 30 } },
+  { section: 'Meetings', kind: 'event', trigger: 'Assign from template', row: { id: 'meeting', name: 'Therapy', startTime: '09:00', durationMinutes: 30 } },
 ] as const)('explains empty $section choices and keeps unavailable assignments from saving', async ({ section, kind, trigger, row }) => {
   const user = userEvent.setup();
   const save = vi.fn();

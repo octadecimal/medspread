@@ -279,6 +279,22 @@ describe('catalog and clinic configuration', () => {
       .rejects.toThrow(/FOREIGN KEY constraint failed/i);
   });
 
+  it('validates event weekdays and detects stale weekday changes', async () => {
+    const api = await open();
+    const input = { name: 'Group', startTime: '09:00', durationMinutes: 30 };
+    for (const [weekdays, field] of [[[], 'weekdays'], [[2, 2], 'weekdays'], [[8], 'weekdays.0']]) {
+      const { body } = await api.post('/api/meetings').send({ ...input, weekdays }).expect(400);
+      expect(body.errors).toContainEqual({ field, message: expect.any(String) });
+    }
+    const { body: created } = await api.post('/api/meetings').send({ ...input, weekdays: [5, 1] }).expect(201);
+    const path = '/api/meetings/' + created.id;
+    await api.get(path).expect(200, { ...created, weekdays: [1, 5] });
+    await api.put(path).send({ ...input, weekdays: [2], expected: { ...input, weekdays: [5, 1] } }).expect(200);
+    await api.put(path).send({ ...input, expected: { ...input, weekdays: [1, 5] } }).expect(409);
+    await api.put(path).send({ ...input, expected: { ...input, weekdays: [2] } }).expect(200);
+    await api.get(path).expect(200, { id: created.id, archivedAt: null, ...input });
+  });
+
   it('rejects malformed settings and meetings with field errors', async () => {
     const api = await open();
     for (const timezone of ['', 'Imaginary/City', '+05:00', 'PST']) {

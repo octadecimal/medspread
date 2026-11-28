@@ -156,10 +156,11 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
 
   await page.getByRole('link', { name: 'Events', exact: true }).click();
   await button('Add event').click();
+  await page.getByRole('radio', { name: 'Save as a template' }).check();
   await page.getByLabel('Name', { exact: true }).fill('Care team check-in');
   await enterTime(page, 'Start time', '12', '10', 'PM');
   await page.getByLabel('Duration (minutes)').fill('50');
-  await button('Save event').click();
+  await button('Save template').click();
   await expect(page.getByText('Care team check-in', { exact: true })).toBeVisible();
 
   await page.getByRole('link', { name: 'Patients', exact: true }).click();
@@ -219,7 +220,7 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
   await expect(medications.getByLabel('Minimum interval (minutes)')).toHaveValue('120');
   await tab('Events').click();
   await expect(button('Edit Training medication')).toHaveCount(0);
-  await button('Assign event').click();
+  await button('Assign from template').click();
   const meetings = page.getByRole('tabpanel', { name: 'Events' });
   await meetings.getByLabel('Catalog event').selectOption({ label: 'Care team check-in' });
   await tab('Medications').click();

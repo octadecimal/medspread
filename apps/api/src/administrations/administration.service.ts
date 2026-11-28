@@ -8,8 +8,8 @@ import { DataSource, type EntityManager } from 'typeorm';
 import { onConnection } from '../database/connection-queue';
 import { checkVersion, idempotentWrite, versionConflict } from '../database/versioned-write';
 import { DayMedicationEntity, DayPlanEntity, DoseObligationEntity } from '../days/day.entities';
-import { baselineWindow, clinicSettings, findDay, readScheduleDay, reconcileObligations } from '../days/days.service';
-import { findPatient, patientMeetings, patientRegimen, requireActivePatient } from '../patients/patients.service';
+import { baselineWindow, clinicSettings, findDay, inheritedMeetings, readScheduleDay, reconcileObligations } from '../days/days.service';
+import { findPatient, patientRegimen, requireActivePatient } from '../patients/patients.service';
 import { outstanding } from '../scheduling/schedule-context';
 import { iso, localDateAt } from '../scheduling/schedule-time';
 import { AdministrationDiscrepancyEntity, AdministrationEventEntity } from './administration.entities';
@@ -56,7 +56,7 @@ async function readReceiving(
     medications: (await patientRegimen(manager, patient.id, date)).map((med) => ({
       ...med, id: med.medicationId, source: 'patient',
     })),
-    meetings: (await patientMeetings(manager, patient.id, date)).map((meeting) => ({
+    meetings: (await inheritedMeetings(manager, patient, date)).map((meeting) => ({
       ...meeting, id: meeting.meetingId, source: 'patient',
     })),
     obligations: [],

@@ -7,6 +7,7 @@ import type {
   PatientMeetings, PatientRegimen, RegimenMedication,
 } from '@medspread/contracts';
 import { MedicationRuleFields, patientWindowTimingLabel, readMedication } from '../catalog/Medications';
+import { MeetingWeekdayFields, meetingWeekdayLabel, readMeeting, readMeetingDetails } from '../catalog/meeting-fields';
 import { LoadError, useResource } from '../catalog/resource';
 import { PatientPanel, patientTabLabel, patientUrl, type PatientTab } from '../patients/patient-tabs';
 import { formatTime, formatWindow, TimeField } from '../time';
@@ -74,9 +75,10 @@ function MedicationFields({ editor, rows, choices, errors }: {
   );
 }
 
-function MeetingFields({ editor, choices }: {
+function MeetingFields({ editor, choices, errors }: {
   editor: Extract<Editor, { kind: 'meeting' }>;
   choices: Immutable<Meeting[]>;
+  errors?: readonly FieldError[];
 }) {
   const [id, setId] = useState(editor.entry?.meetingId ?? '');
   const initial = editor.entry;
@@ -97,6 +99,7 @@ function MeetingFields({ editor, choices }: {
           <label>Name<input name="name" defaultValue={selected.name} required /></label>
           <TimeField label="Start time" name="startTime" defaultValue={selected.startTime} required />
           <label>Duration (minutes)<input name="durationMinutes" type="number" min="1" defaultValue={selected.durationMinutes} required /></label>
+          {!initial?.customEventId && <MeetingWeekdayFields weekdays={selected.weekdays} errors={errors} />}
         </div>
       )}
     </>
@@ -117,9 +120,7 @@ function readEdit(editor: Editor, form: FormData, day: Immutable<DayPlan> | null
     case 'meeting':
       return {
         kind: 'meeting', scope, meetingId: sourceId,
-        value: editor.remove ? null : {
-          name: String(form.get('name')), startTime: String(form.get('startTime')), durationMinutes: Number(form.get('durationMinutes')),
-        },
+        value: editor.remove ? null : editor.entry?.customEventId ? readMeetingDetails(form) : readMeeting(form),
       };
     case 'window':
       return { kind: 'window', scope, value: readWindow(form) };
@@ -165,9 +166,10 @@ function RefreshDetails({ change, medications, catalog }: {
       {versions.map(([label, entry]) => <div key={label}>
         <strong>{label}</strong>
         {!entry && <p>Unassigned</p>}
-        {entry && ('startTime' in entry.rules
-          ? <p>{entry.rules.name} · {formatTime(entry.rules.startTime)} · {entry.rules.durationMinutes} min</p>
-          : 'medicationId' in entry && summarizeRegimen(entry, medications, catalog).map((line) => <p key={line}>{line}</p>))}
+        {entry && ('meetingId' in entry
+          ? <p>{entry.rules.name} · {formatTime(entry.rules.startTime)} · {entry.rules.durationMinutes} min
+            {!entry.customEventId && ' · ' + meetingWeekdayLabel(entry.rules.weekdays)}</p>
+          : summarizeRegimen(entry, medications, catalog).map((line) => <p key={line}>{line}</p>))}
       </div>)}
     </div>
   </li>;
@@ -205,6 +207,7 @@ function EditForm({ editor, day, revision, medications, meetings, reload, save, 
   const activeRows = catalogRows.filter((row) => !row.archivedAt);
   const choices = activeRows.filter((row) => !assignedIds.includes(row.id));
   const noun = editor.kind === 'meeting' ? 'event' : editor.kind;
+  const localEvent = editor.kind === 'meeting' && editor.entry?.customEventId;
   const action = editor.kind === 'refresh' ? 'Refresh inherited settings'
     : 'remove' in editor && editor.remove ? 'Remove ' + noun : 'Save ' + noun;
 
@@ -226,7 +229,7 @@ function EditForm({ editor, day, revision, medications, meetings, reload, save, 
   if (assigning && choices.length === 0) {
     const plural = editor.kind === 'medication' ? 'medications' : 'events';
     return <div className={embedded ? undefined : 'card'}>
-      {!embedded && <h3>Assign event</h3>}
+      {!embedded && <h3>Assign from template</h3>}
       {activeRows.length ? <p>All active {plural} are already assigned.</p> : <>
         <p>There are no active {plural} in the catalog.</p>
         <Link className="font-semibold text-blue-800 underline" to={catalogPath}>Open {noun} catalog</Link>
@@ -242,7 +245,9 @@ function EditForm({ editor, day, revision, medications, meetings, reload, save, 
       {editor.kind === 'medication' && <MedicationFields editor={editor}
         rows={medicationRows}
         choices={choices.filter((row): row is Immutable<Medication> => 'requiredCount' in row)} errors={write.error?.status === 400 ? write.error.fields : undefined} />}
-      {editor.kind === 'meeting' && <MeetingFields editor={editor} choices={choices.filter((row): row is Immutable<Meeting> => 'startTime' in row)} />}
+      {editor.kind === 'meeting' && <MeetingFields editor={editor}
+        choices={choices.filter((row): row is Immutable<Meeting> => 'startTime' in row)}
+        errors={write.error?.status === 400 ? write.error.fields : undefined} />}
       {editor.kind === 'window' && <div className="fields"><WindowFields window={original.day?.medicationWindow ?? null} required /></div>}
       {editor.kind === 'refresh' && (
         <>
@@ -252,7 +257,10 @@ function EditForm({ editor, day, revision, medications, meetings, reload, save, 
           <p className="muted">Daily overrides and dose history will be preserved.</p>
         </>
       )}
-      {original.day && editor.kind !== 'refresh' && <ScopeFields date={original.day.date} />}
+      {original.day && editor.kind !== 'refresh' && (localEvent
+        ? <p>This patient and date only. <Link className="font-semibold text-blue-800 underline"
+            to={'/meetings?date=' + original.day.date + '&event=' + localEvent}>Manage scheduled event</Link></p>
+        : <ScopeFields date={original.day.date} />)}
       {write.failure && <p className="error" role="alert">{write.failure}</p>}
       {stale && <p className="error" role="alert">Current settings have changed. Your draft is preserved here. Cancel and reopen the editor to review the latest values before reapplying your changes.</p>}
       {write.pinned && <label className="inline-check"><input type="checkbox" name="confirmPinnedCancellation" required /> Confirm cancellation of pinned doses</label>}
@@ -266,7 +274,7 @@ function EditForm({ editor, day, revision, medications, meetings, reload, save, 
 
 type SettingsSection = Exclude<PatientTab, 'Schedule'>;
 
-export function DaySettings({ section, day, revision, medications, meetings, archived, reload, save, review }: {
+export function DaySettings({ section, day, revision, medications, meetings, archived, reload, save, review, customEventHref }: {
   section: SettingsSection;
   day: Immutable<DayPlan> | null;
   revision: string;
@@ -276,6 +284,7 @@ export function DaySettings({ section, day, revision, medications, meetings, arc
   reload: () => void;
   save: Parameters<typeof EditForm>[0]['save'];
   review?: Editor | 'meetings';
+  customEventHref?: string;
 }) {
   const [editor, setEditor] = useState<Editor | null>(null);
   const meetingHeading = useRef<HTMLHeadingElement>(null);
@@ -311,7 +320,8 @@ export function DaySettings({ section, day, revision, medications, meetings, arc
         <p>{formatWindow(day.medicationWindow)} · {day.timezone}</p>
         <p className="muted">{sourceLabels[day.windowSource]}</p>
       </section>}
-      {section === 'Settings' && day?.needsRefresh && !archived && (
+      {day?.needsRefresh && !archived && (section === 'Settings'
+        || (section === 'Meetings' && day.refreshReview?.changes.some((change) => change.kind === 'meeting'))) && (
         <div className="card">
           <p>Inherited settings have changed for this date.</p>
           <button type="button" onClick={() => setEditor({ kind: 'refresh' })}>Review refresh</button>
@@ -346,15 +356,20 @@ export function DaySettings({ section, day, revision, medications, meetings, arc
       {section === 'Meetings' && <section className="card">
         <div className="page-heading">
           <h3 ref={meetingHeading} tabIndex={-1}>{day ? 'Day events' : 'Ongoing events from this date'}</h3>
-          {!archived && <button type="button" onClick={() => setEditor({ kind: 'meeting' })}>Assign event</button>}
+          {!archived && <div className="actions">
+            {customEventHref && <Link className="font-semibold text-blue-800 underline" to={customEventHref}>Add event</Link>}
+            <button type="button" onClick={() => setEditor({ kind: 'meeting' })}>Assign from template</button>
+          </div>}
         </div>
         {meetings.length === 0 && <p className="muted">No events assigned.</p>}
         <ul className="catalog-list">
           {meetings.map((entry) => <li key={entry.meetingId}>
             <div>
               <strong>{entry.rules.name}</strong>
-              <p>{formatTime(entry.rules.startTime)} · {entry.rules.durationMinutes} min</p>
-              {entry.source && <span className="muted">{sourceLabels[entry.source]}</span>}
+              <p>{formatTime(entry.rules.startTime)} · {entry.rules.durationMinutes} min
+                {!day && ' · ' + meetingWeekdayLabel(entry.rules.weekdays)}</p>
+              {entry.source && <span className="muted">{entry.customEventId && entry.source === 'patient'
+                ? 'Custom event' : sourceLabels[entry.source]}</span>}
             </div>
             {!archived && <div className="actions">
               <button type="button" aria-label={'Edit ' + entry.rules.name}
@@ -489,6 +504,8 @@ export function DayWorkspace({ patient, date, canCreate, active, patientSettings
     return <PatientPanel tab={section} active={active}>
       {active === section && (dayError || (ongoing.failure && <LoadError message={ongoing.failure} retry={ongoing.reload} />))}
       {visited.has(section) && settings && <DaySettings section={section} archived={archived} {...settings}
+        customEventHref={section === 'Meetings' && date
+          ? '/meetings?' + new URLSearchParams({ patient: patient.id, date, new: '1' }).toString() : undefined}
         review={section === 'Meetings' && active === section && review === 'meetings' ? review
           : section === 'Medications' && active === section && review && review !== 'meetings' && review.kind === 'medication' ? review : undefined} />}
       {!date && selectDate}

@@ -21,6 +21,9 @@ interface CatalogProps<T extends NamedRecord, Input extends object> {
   title: string;
   noun: string;
   standaloneEditor?: boolean;
+  headingLevel?: 1 | 2;
+  allowCreate?: boolean;
+  revision?: number;
   renderEditor: (props: CatalogEditorProps<T>) => ReactNode;
   renderDetails?: (row: Immutable<T>, rows: Immutable<T[]>) => ReactNode;
   readForm: (form: FormData) => Input;
@@ -29,9 +32,9 @@ interface CatalogProps<T extends NamedRecord, Input extends object> {
 }
 
 export function Catalog<T extends NamedRecord, Input extends object>({
-  path, title, noun, standaloneEditor = false, renderEditor, renderDetails, readForm, summarize, compare,
+  path, title, noun, standaloneEditor = false, headingLevel = 1, allowCreate = true, revision = 0, renderEditor, renderDetails, readForm, summarize, compare,
 }: CatalogProps<T, Input>) {
-  const resource = useResource<T[]>(path, []);
+  const resource = useResource<T[]>(path, [], true, revision);
   const ui = useHookstate({
     editing: null as string | null, archiving: null as string | null, busy: false, stale: false, failure: '', fieldErrors: [] as FieldError[],
   });
@@ -59,6 +62,7 @@ export function Catalog<T extends NamedRecord, Input extends object>({
   const editorScreen = standaloneEditor && editing !== null;
   const editTitle = (current ? 'Edit ' : 'Add ') + noun;
   const heading = useRef<HTMLHeadingElement>(null);
+  const Heading = headingLevel === 1 ? 'h1' : 'h2';
   const screen = editorScreen ? 'editor' : detailScreen ? 'detail' : 'list';
   const previousScreen = useRef(screen);
   const archivePrompt = useId();
@@ -137,8 +141,8 @@ export function Catalog<T extends NamedRecord, Input extends object>({
   const plural = noun + 's';
   const header = <>
     <div className="page-heading">
-      <h1 ref={heading} tabIndex={standaloneEditor ? -1 : undefined}>{editorScreen ? editTitle : detailScreen ? detail.name : title}</h1>
-      {detailScreen ? <button className="primary" type="button" disabled={loading || !!loadError} onClick={() => edit(detail.id)}>Edit</button> : !editorScreen && <button className="primary" type="button" onClick={() => edit('new')} disabled={loading || !!loadError || actionsDisabled}>
+      <Heading ref={heading} tabIndex={standaloneEditor ? -1 : undefined}>{editorScreen ? editTitle : detailScreen ? detail.name : title}</Heading>
+      {detailScreen ? <button className="primary" type="button" disabled={loading || !!loadError} onClick={() => edit(detail.id)}>Edit</button> : allowCreate && !editorScreen && <button className="primary" type="button" onClick={() => edit('new')} disabled={loading || !!loadError || actionsDisabled}>
         Add {noun}
       </button>}
     </div>

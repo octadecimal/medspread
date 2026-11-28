@@ -57,8 +57,13 @@ export const medicationInput = z.strictObject({
   });
 }) satisfies z.ZodType<MedicationInput>;
 
+export const weekdaysInput = z.array(z.literal([1, 2, 3, 4, 5, 6, 7])).min(1, 'Choose at least one day.')
+  .refine((days) => new Set(days).size === days.length, 'Choose each weekday only once.')
+  .transform((days) => days.toSorted((a, b) => a - b));
+
 export const meetingInput = z.strictObject({
   name: text,
   startTime: localTime,
   durationMinutes: z.int().positive(),
+  weekdays: weekdaysInput.optional(),
 }) satisfies z.ZodType<MeetingInput>;

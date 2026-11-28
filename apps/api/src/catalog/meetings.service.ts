@@ -3,13 +3,18 @@ import { ConflictException, Inject, Injectable, NotFoundException } from '@nestj
 import type { Meeting, MeetingInput } from '@medspread/contracts';
 import { DataSource, IsNull, type EntityManager } from 'typeorm';
 import { onConnection } from '../database/connection-queue';
+import { catalogMeetings } from '../events/event-occurrences';
 import { checkUnchanged } from '../validation';
-import { MeetingEntity } from './catalog.entities';
+import { MeetingEntity, meetingRules } from './catalog.entities';
 
 async function findMeeting(manager: EntityManager, id: string) {
-  const meeting = await manager.findOneBy(MeetingEntity, { id });
+  const meeting = await catalogMeetings(manager).andWhere('meeting.id = :id', { id }).getOne();
   if (!meeting) throw new NotFoundException('Event not found.');
   return meeting;
+}
+
+function catalogMeeting(row: MeetingEntity): Meeting {
+  return { id: row.id, ...meetingRules(row), archivedAt: row.archivedAt };
 }
 
 @Injectable()
@@ -17,11 +22,14 @@ export class MeetingsService {
   constructor(@Inject(DataSource) private readonly database: DataSource) {}
 
   list(): Promise<Meeting[]> {
-    return onConnection(this.database, () => this.database.manager.find(MeetingEntity, { order: { name: 'ASC', id: 'ASC' } }));
+    return onConnection(this.database, async () => {
+      const rows = await catalogMeetings(this.database.manager).orderBy('meeting.name').addOrderBy('meeting.id').getMany();
+      return rows.map(catalogMeeting);
+    });
   }
 
   get(id: string): Promise<Meeting> {
-    return onConnection(this.database, () => findMeeting(this.database.manager, id));
+    return onConnection(this.database, async () => catalogMeeting(await findMeeting(this.database.manager, id)));
   }
 
   create(input: MeetingInput): Promise<Meeting> {
@@ -35,15 +43,12 @@ export class MeetingsService {
   update(id: string, input: MeetingInput, expected?: MeetingInput): Promise<Meeting> {
     return onConnection(this.database, async () => {
       const manager = this.database.manager;
-      if (expected) {
-        const { name, startTime, durationMinutes } = await findMeeting(manager, id);
-        checkUnchanged({ name, startTime, durationMinutes }, expected);
-      }
-      const { affected } = await manager.update(MeetingEntity, { id, archivedAt: IsNull() }, input);
-      if (!affected) {
-        await findMeeting(manager, id);
-        throw new ConflictException('Archived events cannot be edited.');
-      }
+      const current = await findMeeting(manager, id);
+      if (expected) checkUnchanged(meetingRules(current), expected);
+      const { affected } = await manager.update(MeetingEntity, { id, archivedAt: IsNull() }, {
+        ...input, weekdays: input.weekdays ?? null,
+      });
+      if (!affected) throw new ConflictException('Archived events cannot be edited.');
       return { id, ...input, archivedAt: null };
     });
   }
@@ -51,8 +56,8 @@ export class MeetingsService {
   archive(id: string): Promise<void> {
     return onConnection(this.database, async () => {
       const manager = this.database.manager;
-      const { affected } = await manager.update(MeetingEntity, { id, archivedAt: IsNull() }, { archivedAt: new Date().toISOString() });
-      if (!affected) await findMeeting(manager, id);
+      await findMeeting(manager, id);
+      await manager.update(MeetingEntity, { id, archivedAt: IsNull() }, { archivedAt: new Date().toISOString() });
     });
   }
 }

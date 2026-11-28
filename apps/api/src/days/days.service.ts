@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
+import { Temporal } from '@js-temporal/polyfill';
 import { ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import type { AssignedMeeting, DayEditResult, DayPlan, DayRefreshChange, DaySummaryObligation, DayWrite, IdempotentWrite, Patient, PatientDaySummary, RegimenMedication, RevisionConflict } from '@medspread/contracts';
 import { DataSource, type EntityManager, In, LessThanOrEqual } from 'typeorm';
@@ -8,6 +9,9 @@ import { readEffectiveGiven, readReceivedAdministrationIds, readReceivedAdminist
 import { MedicationEntity } from '../catalog/catalog.entities';
 import { onConnection } from '../database/connection-queue';
 import { checkVersion, idempotentWrite, versionConflict } from '../database/versioned-write';
+import { ScheduledEventEntity } from '../events/event.entities';
+import { customOccurrences } from '../events/event-occurrences';
+import { badFields } from '../validation';
 import { PatientEntity, PatientWindowRevisionEntity } from '../patients/patient.entities';
 import { sameTimeZone } from '../scheduling/schedule-time';
 import {
@@ -22,7 +26,7 @@ const scheduleActivityActions = {
   medication: 'medication-changed', meeting: 'group-changed', window: 'medication-window-changed',
   refresh: 'inherited-settings-refreshed',
 } as const;
-type InheritedPatient = Pick<Patient, 'id' | 'medicationWindow'>;
+type InheritedPatient = Pick<Patient, 'id' | 'medicationWindow' | 'archivedAt'>;
 type InheritedDay = Pick<DayPlanEntity, 'date' | 'medicationWindow' | 'windowSource'>;
 
 export async function findDay(manager: EntityManager, key: DayKey) {
@@ -48,7 +52,9 @@ export async function baselineWindow(manager: EntityManager, patient: InheritedP
 
 async function dayState(manager: EntityManager, day: Pick<DayPlanEntity, 'id'>) {
   const medications = await manager.find(DayMedicationEntity, { where: { dayId: day.id }, order: { medicationId: 'ASC' } });
-  const meetings = await manager.find(DayMeetingEntity, { where: { dayId: day.id }, order: { meetingId: 'ASC' } });
+  const meetings: (DayMeetingEntity & { customEvent?: ScheduledEventEntity })[] = await manager.createQueryBuilder(DayMeetingEntity, 'assignment')
+    .leftJoinAndMapOne('assignment.customEvent', ScheduledEventEntity, 'custom', 'custom.id = assignment.meetingId')
+    .where('assignment.dayId = :dayId', { dayId: day.id }).orderBy('assignment.meetingId').getMany();
   return { medications, meetings };
 }
 
@@ -59,9 +65,9 @@ function medicationSnapshot(row?: DayMedicationEntity): RegimenMedication | unde
   return { medicationId: row.medicationId, rules: row.rules, regimenStartAt: row.regimenStartAt };
 }
 
-function meetingSnapshot(row?: DayMeetingEntity): AssignedMeeting | undefined {
+function meetingSnapshot(row?: DayState['meetings'][number]): AssignedMeeting | undefined {
   if (!row?.rules) return undefined;
-  return { meetingId: row.meetingId, rules: row.rules };
+  return { meetingId: row.meetingId, rules: row.rules, ...(row.customEvent ? { customEventId: row.customEvent.id } : {}) };
 }
 
 function medicationTiming({ rules }: RegimenMedication) {
@@ -83,6 +89,18 @@ async function medicationTimingChanged(manager: EntityManager, current?: Regimen
   const catalog = before && after ? null : await manager.findOneBy(MedicationEntity, { id: next.medicationId });
   const inherited = catalog?.windowTimingPreference ?? 'any';
   return (before ?? inherited) !== (after ?? inherited);
+}
+
+function occursOn(entry: AssignedMeeting, date: string) {
+  if (!entry.rules.weekdays) return true;
+  const weekday = Temporal.PlainDate.from(date).dayOfWeek;
+  return entry.rules.weekdays.some((day) => day === weekday);
+}
+
+export async function inheritedMeetings(manager: EntityManager, patient: Pick<Patient, 'id' | 'archivedAt'>, date: string) {
+  const assigned = (await patientMeetings(manager, patient.id, date)).filter((entry) => occursOn(entry, date));
+  const scheduled = patient.archivedAt ? [] : await customOccurrences(manager, patient.id, date);
+  return [...assigned, ...scheduled].sort((left, right) => left.meetingId.localeCompare(right.meetingId));
 }
 
 function meetingTimingChanged(current?: AssignedMeeting, next?: AssignedMeeting | null) {
@@ -117,7 +135,8 @@ async function compareInheritance(manager: EntityManager, patient: InheritedPati
     (row) => row.medicationId, (item) => item.medicationId, medicationSnapshot,
   );
   const meetings = inheritedChanges(
-    state.meetings, await patientMeetings(manager, patient.id, day.date),
+    patient.archivedAt ? state.meetings.filter((row) => !row.customEvent) : state.meetings,
+    await inheritedMeetings(manager, patient, day.date),
     (row) => row.meetingId, (item) => item.meetingId, meetingSnapshot,
   );
   return { window, medications, meetings };
@@ -303,7 +322,7 @@ export async function ensurePatientDay(
   for (const entry of await patientRegimen(manager, patientId, date)) {
     await setMedication(manager, day, undefined, entry.medicationId, entry, false);
   }
-  for (const entry of await patientMeetings(manager, patientId, date)) {
+  for (const entry of await inheritedMeetings(manager, patient, date)) {
     await setMeeting(manager, day, undefined, entry.meetingId, entry, false);
   }
   return day;
@@ -351,7 +370,7 @@ export class DaysService {
         try {
           const state = await dayState(manager, day);
           const defaults: InheritedPatient = {
-            id: patient.id,
+            id: patient.id, archivedAt: null,
             medicationWindow: patient.medicationWindow === null ? null
               : JSON.parse(patient.medicationWindow) as InheritedPatient['medicationWindow'],
           };
@@ -419,14 +438,29 @@ export class DaysService {
         }
         case 'meeting': {
           const current = state.meetings.find((row) => row.meetingId === input.meetingId);
-          const value = await resolveMeeting(manager, input, meetingSnapshot(current));
-          scheduleTimingChanged = meetingTimingChanged(meetingSnapshot(current), value);
-          if (input.scope === 'future') {
-            const baseline = (await patientMeetings(manager, patientId, date)).find((row) => row.meetingId === input.meetingId);
+          const previous = meetingSnapshot(current);
+          const future = input.scope === 'future';
+          if (current?.customEvent) {
+            if (future) badFields([{ field: 'scope', message: 'Use Events to change the shared schedule.' }]);
+            if (!previous) badFields([{ field: 'meetingId', message: 'Choose an event assigned to this patient day.' }]);
+            const value = input.value === null ? null : { ...previous, rules: input.value ?? previous.rules };
+            scheduleTimingChanged = meetingTimingChanged(previous, value);
+            await setMeeting(manager, day, current, input.meetingId, value, true);
+            break;
+          }
+          const baseline = future
+            ? (await patientMeetings(manager, patientId, date)).find((row) => row.meetingId === input.meetingId)
+            : undefined;
+          const value = await resolveMeeting(manager, input, previous ?? baseline);
+          if (future) {
             await resolveMeeting(manager, { ...input, value: value?.rules ?? null }, baseline);
             await addMeetingRevision(manager, patient, date, input.meetingId, value);
           }
-          await setMeeting(manager, day, current, input.meetingId, value, input.scope !== 'future');
+          const occurrence = future && value && !occursOn(value, date) ? null : value;
+          scheduleTimingChanged = meetingTimingChanged(previous, occurrence);
+          if (current || occurrence || !future) {
+            await setMeeting(manager, day, current, input.meetingId, occurrence, !future);
+          }
           break;
         }
         case 'window':

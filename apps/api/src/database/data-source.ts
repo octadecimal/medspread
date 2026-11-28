@@ -1,4 +1,6 @@
 import type { DataSourceOptions } from 'typeorm';
+import { ScheduledEventEntity, ScheduledEventExceptionEntity, ScheduledEventRevisionEntity } from '../events/event.entities';
+import { CustomEvents1795564800018 } from './migrations/CustomEvents';
 import { PatientScheduleActivityEntity } from '../activity/schedule-activity';
 import { PatientScheduleActivity1795564800016 } from './migrations/PatientScheduleActivity';
 import { AdministrationDiscrepancyEntity, AdministrationEventEntity } from '../administrations/administration.entities';
@@ -6,6 +8,7 @@ import { GroupAttendanceEntity } from '../attendance/group-attendance.entity';
 import { GroupAttendance1795564800014 } from './migrations/GroupAttendance';
 import { AdministrationLedger1795564800003 } from './migrations/AdministrationLedger';
 import { DayScheduleFrom1795564800006 } from './migrations/DayScheduleFrom';
+import { MeetingWeekdays1795564800017 } from './migrations/MeetingWeekdays';
 import { MedicationWindowTiming1795564800008 } from './migrations/MedicationWindowTiming';
 import { OptionalAdministrationDetails1795564800004 } from './migrations/OptionalAdministrationDetails';
 import { ZeroRequiredMedicationCount1795564800005 } from './migrations/ZeroRequiredMedicationCount';
@@ -49,6 +52,7 @@ export function databaseOptions(database: string): DataSourceOptions {
       NotificationDeliveryEntity, NotificationDeviceEntity, NotificationPreferenceEntity,
       GroupAttendanceEntity,
       PatientScheduleActivityEntity,
+      ScheduledEventExceptionEntity, ScheduledEventRevisionEntity, ScheduledEventEntity,
     ],
     migrations: [
       Initial1795564800000, PatientDays1795564800001, ScheduleProposals1795564800002,
@@ -65,6 +69,8 @@ export function databaseOptions(database: string): DataSourceOptions {
       GroupAttendance1795564800014,
       ScheduleOverrides1795564800015,
       PatientScheduleActivity1795564800016,
+      MeetingWeekdays1795564800017,
+      CustomEvents1795564800018,
     ],
   };
 }

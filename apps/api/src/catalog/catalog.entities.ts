@@ -1,5 +1,5 @@
 import { Column, Entity, ForeignKey, Index, PrimaryColumn, Unique } from 'typeorm';
-import type { WindowTimingPreference } from '@medspread/contracts';
+import type { MeetingInput, Weekday, WindowTimingPreference } from '@medspread/contracts';
 
 @Entity('medication')
 export class MedicationEntity {
@@ -50,5 +50,10 @@ export class MeetingEntity {
   @Column('text') name!: string;
   @Column('text', { name: 'start_time' }) startTime!: string;
   @Column('integer', { name: 'duration_minutes' }) durationMinutes!: number;
+  @Column('simple-json', { nullable: true }) weekdays!: Weekday[] | null;
   @Column('text', { name: 'archived_at', nullable: true }) archivedAt!: string | null;
+}
+
+export function meetingRules({ name, startTime, durationMinutes, weekdays }: MeetingEntity): MeetingInput {
+  return { name, startTime, durationMinutes, ...(weekdays ? { weekdays } : {}) };
 }

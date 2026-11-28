@@ -393,3 +393,53 @@ it('preserves resolved obligation snapshots, original times and receipts when re
   await api.get(url).expect(200, removed);
   await api.post(url).send(creation).expect(201, created);
 });
+
+it('inherits weekday meetings only on matching dates and keeps explicit weekend overrides', async () => {
+  const { days, path, catalogMeeting } = await setup();
+  const { body: template } = await api.post('/api/meetings').send({
+    ...meeting, name: 'Weekday check-in', weekdays: [5, 2, 1, 4, 3],
+  }).expect(201);
+  expect(template.weekdays).toEqual([1, 2, 3, 4, 5]);
+  const day = await createDay(days + first);
+  await api.put(path + '/meetings/' + first).send({ ...write(day.patientVersion), meetingId: template.id }).expect(200);
+  const { body: beforeRefresh } = await api.get(days + first).expect(200);
+  expect(beforeRefresh.refreshReview.changes).toContainEqual({
+    kind: 'meeting', before: null,
+    after: { meetingId: template.id, rules: { ...meeting, name: template.name, weekdays: [1, 2, 3, 4, 5] } },
+  });
+  const refreshed = await change(days + first, day.version, { kind: 'refresh', baselineToken: beforeRefresh.refreshReview.token });
+  expect(refreshed.meetings.map(({ meetingId }: { meetingId: string }) => meetingId)).toContain(template.id);
+  await api.put('/api/meetings/' + template.id).send({ ...meeting, weekdays: [6] }).expect(200);
+  const friday = await createDay(days + '2026-11-27');
+  const saturdayUrl = days + '2026-11-28';
+  const saturday = await createDay(saturdayUrl);
+  const monday = await createDay(days + '2026-11-30');
+  expect(monday.meetings.map(({ meetingId }: { meetingId: string }) => meetingId)).toContain(template.id);
+  expect(friday.meetings.map(({ meetingId }: { meetingId: string }) => meetingId)).toContain(template.id);
+  expect(saturday.meetings.map(({ meetingId }: { meetingId: string }) => meetingId)).not.toContain(template.id);
+  expect(saturday.meetings.map(({ meetingId }: { meetingId: string }) => meetingId)).toContain(catalogMeeting.id);
+  expect(saturday.refreshReview).toBeNull();
+  const { body: ongoing } = await api.get(path + '/meetings/2026-11-28').expect(200);
+  expect(ongoing.meetings).toContainEqual({
+    meetingId: template.id, rules: { ...meeting, name: template.name, weekdays: [1, 2, 3, 4, 5] },
+  });
+  const future = await change(saturdayUrl, saturday.version, { kind: 'meeting', scope: 'future', meetingId: template.id });
+  expect(future.meetings.map(({ meetingId }: { meetingId: string }) => meetingId)).not.toContain(template.id);
+  const today = await change(saturdayUrl, future.version, { kind: 'meeting', scope: 'today', meetingId: template.id });
+  expect(today.meetings.map(({ meetingId }: { meetingId: string }) => meetingId)).toContain(template.id);
+});
+
+it('refuses to roll back weekdays still present in a patient day snapshot', async () => {
+  const { days, path, catalogMeeting } = await setup();
+  await api.put(path + '/meetings/' + first).send({
+    ...write(3), meetingId: catalogMeeting.id, value: { ...meeting, weekdays: [2] },
+  }).expect(200);
+  await createDay(days + first);
+  await api.put(path + '/meetings/' + first).send({
+    ...write(4), meetingId: catalogMeeting.id, value: meeting,
+  }).expect(200);
+  const database = app.get(DataSource);
+  await database.query("UPDATE patient_meeting_revision SET rules = json_remove(rules, '$.weekdays') WHERE rules IS NOT NULL");
+  await database.undoLastMigration();
+  await expect(database.undoLastMigration()).rejects.toThrow('Event weekdays cannot be represented');
+});

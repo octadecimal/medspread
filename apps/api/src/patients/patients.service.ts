@@ -5,10 +5,11 @@ import type {
   PatientMeetings, PatientRegimen, RegimenEdit, RegimenMedication, VersionedWrite,
 } from '@medspread/contracts';
 import { DataSource, type EntityManager, LessThanOrEqual } from 'typeorm';
-import { MedicationEntity, MeetingEntity } from '../catalog/catalog.entities';
+import { MedicationEntity, meetingRules } from '../catalog/catalog.entities';
 import { MedicationsService, checkSeparationTargets } from '../catalog/medications.service';
 import { onConnection } from '../database/connection-queue';
 import { checkVersion, idempotentWrite } from '../database/versioned-write';
+import { catalogMeetings } from '../events/event-occurrences';
 import { NotificationDeviceEntity } from '../notifications/notification.entities';
 import { badFields } from '../validation';
 import { availableAccountUsername } from './patient-username';
@@ -90,13 +91,12 @@ export async function resolveMeeting(
   manager: EntityManager, input: AssignmentEdit, current?: AssignedMeeting,
 ): Promise<AssignedMeeting | null> {
   const { meetingId, value } = input;
-  const catalog = await manager.findOneBy(MeetingEntity, { id: meetingId });
+  const catalog = await catalogMeetings(manager).andWhere('meeting.id = :meetingId', { meetingId }).getOne();
   if (!catalog || (catalog.archivedAt && !current && value !== null)) {
     badFields([{ field: 'meetingId', message: catalog ? 'Choose an active event.' : 'Event does not exist.' }]);
   }
   if (value === null) return null;
-  const { name, startTime, durationMinutes } = catalog;
-  return { meetingId, rules: value ?? current?.rules ?? { name, startTime, durationMinutes } };
+  return { meetingId, rules: value ?? current?.rules ?? meetingRules(catalog) };
 }
 
 @Injectable()

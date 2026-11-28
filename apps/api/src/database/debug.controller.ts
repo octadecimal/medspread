@@ -3,9 +3,10 @@ import { ConflictException, Controller, Delete, HttpCode, Inject, Post } from '@
 import type { MedicationInput, MeetingInput } from '@medspread/contracts';
 import { DataSource, IsNull, LessThanOrEqual, type EntityManager } from 'typeorm';
 import { AdministrationService } from '../administrations/administration.service';
-import { MedicationEntity, MeetingEntity } from '../catalog/catalog.entities';
+import { MedicationEntity, MeetingEntity, meetingRules } from '../catalog/catalog.entities';
 import { MedicationsService } from '../catalog/medications.service';
 import { clinicSettings, ensurePatientDay } from '../days/days.service';
+import { catalogMeetings } from '../events/event-occurrences';
 import { myDayChanges } from '../days/my-day-changes';
 import { availableAccountUsername } from '../patients/patient-username';
 import { PatientEntity, PatientMeetingRevisionEntity } from '../patients/patient.entities';
@@ -37,7 +38,7 @@ const seedMeetings: MeetingInput[] = [
   { name: 'Afternoon Group 1', startTime: '13:00', durationMinutes: 60 },
   { name: 'Afternoon Group 2', startTime: '14:30', durationMinutes: 60 },
   { name: 'Evening Group', startTime: '19:00', durationMinutes: 60 },
-];
+].map((group): MeetingInput => ({ ...group, weekdays: [1, 2, 3, 4, 5] }));
 const seedPatientKey = 'debug:seed-patient';
 const dylanName = 'Dylan Heyes';
 const dylanMedications = seedMedications.filter(({ name }) => ['Hydroxyzine', 'Muscle Relaxer', 'Naltrexone'].includes(name));
@@ -121,7 +122,7 @@ export class DebugController {
       for (const meeting of meetingCatalog) {
         if (meeting.archivedAt || revised.has(meeting.id)) continue;
         await addMeetingRevision(manager, patient, date, meeting.id, {
-          meetingId: meeting.id, rules: { name: meeting.name, startTime: meeting.startTime, durationMinutes: meeting.durationMinutes },
+          meetingId: meeting.id, rules: meetingRules(meeting),
         });
       }
       await ensurePatientDay(manager, patient, date, clinic);
@@ -211,10 +212,10 @@ export class DebugController {
   }
 
   private async ensureMeetings(manager: EntityManager, inputs = seedMeetings) {
-    const rows = await manager.find(MeetingEntity);
+    const rows = await catalogMeetings(manager).getMany();
     const names = new Set(rows.map(({ name }) => name.trim().toLowerCase()));
     const missing = inputs.filter(({ name }) => !names.has(name.toLowerCase()))
-      .map((input) => ({ id: randomUUID(), ...input, archivedAt: null }));
+      .map((input) => ({ id: randomUUID(), ...input, weekdays: input.weekdays ?? null, archivedAt: null }));
     if (missing.length) await manager.insert(MeetingEntity, missing);
     return [...rows, ...missing];
   }

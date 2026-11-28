@@ -177,7 +177,7 @@ it('returns only the signed-in patient’s clinic day, publishing fresh approved
   expect(await candidates('16:01')).toEqual(ready);
   expect(await timing('16:02')).toEqual([]);
   expect(await timing('16:50')).toEqual([{ kind: 'group', dueAt: at('16:50'), expiresAt: at('17:00') }]);
-  expect(await candidates('16:50')).toMatchObject([{ body: 'Your group starts at 9:00 AM.' }]);
+  expect(await candidates('16:50')).toMatchObject([{ body: 'Your event starts at 9:00 AM.' }]);
   expect(await timing('17:00')).toEqual([]);
   expect(await timing('17:45')).toEqual([{ kind: 'closing', dueAt: at('17:45'), expiresAt: at('18:00') }]);
   const closingAndDose = await candidates('17:50');

@@ -248,7 +248,7 @@ it('starts separate patients’ deliveries without waiting for the first provide
   }
   const now = Date.now();
   vi.spyOn(candidates, 'readNotificationCandidates').mockResolvedValue([{ id: 'upcoming-group', kind: 'group',
-    title: 'Medspread', body: 'Your group starts at 10:00.', dueAt: now, expiresAt: now + 60_000 }]);
+    title: 'Medspread', body: 'Your event starts at 10:00.', dueAt: now, expiresAt: now + 60_000 }]);
   const first = Promise.withResolvers<'accepted'>();
   const transport = vi.fn<PushTransport>().mockImplementationOnce(() => first.promise).mockResolvedValue('accepted');
   const pending = new NotificationsService(app.get(DataSource), transport).dispatch();

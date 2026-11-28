@@ -74,6 +74,11 @@ it('seeds the Dylan Heyes fixture from an empty database and preserves edits on 
   const byTime = (a: (string | number)[], b: (string | number)[]) => String(a[1]).localeCompare(String(b[1]));
   expect(day.meetings.map(eventRules).sort(byTime)).toEqual(recurring);
   expect(day.meetings.every(({ source }) => source === 'patient')).toBe(true);
+  const saturday = '2026-11-28';
+  const { body: weekend }: { body: DayPlan } = await api.post(patientPath + '/days/' + saturday).send(key()).expect(201);
+  expect(weekend.meetings.map(eventRules).sort(byTime)).toEqual([
+    ['Breakfast', '07:00', 30], ['Lunch', '12:00', 30], ['Dinner', '16:30', 30],
+  ]);
   await api.get(patientPath + '/meetings/' + localDate).expect(200).expect(({ body }) => {
     expect(body.meetings.map(eventRules).sort(byTime)).toEqual(recurring);
   });
@@ -272,11 +277,11 @@ it('seeds five meeting templates once and preserves edited and archived entries'
   await Promise.all([api.post('/api/debug/seed-meetings').expect(204), api.post('/api/debug/seed-meetings').expect(204)]);
   const { body: records } = await api.get('/api/meetings').expect(200);
   expect(records).toEqual([
-    { id: expect.any(String), name: 'Afternoon Group 1', startTime: '13:00', durationMinutes: 60, archivedAt: null },
-    { id: expect.any(String), name: 'Afternoon Group 2', startTime: '14:30', durationMinutes: 60, archivedAt: null },
-    { id: expect.any(String), name: 'Evening Group', startTime: '19:00', durationMinutes: 60, archivedAt: null },
-    { id: expect.any(String), name: 'Morning Group 1', startTime: '09:00', durationMinutes: 60, archivedAt: null },
-    { id: expect.any(String), name: 'Morning Group 2', startTime: '10:30', durationMinutes: 60, archivedAt: null },
+    { id: expect.any(String), name: 'Afternoon Group 1', startTime: '13:00', durationMinutes: 60, weekdays: [1, 2, 3, 4, 5], archivedAt: null },
+    { id: expect.any(String), name: 'Afternoon Group 2', startTime: '14:30', durationMinutes: 60, weekdays: [1, 2, 3, 4, 5], archivedAt: null },
+    { id: expect.any(String), name: 'Evening Group', startTime: '19:00', durationMinutes: 60, weekdays: [1, 2, 3, 4, 5], archivedAt: null },
+    { id: expect.any(String), name: 'Morning Group 1', startTime: '09:00', durationMinutes: 60, weekdays: [1, 2, 3, 4, 5], archivedAt: null },
+    { id: expect.any(String), name: 'Morning Group 2', startTime: '10:30', durationMinutes: 60, weekdays: [1, 2, 3, 4, 5], archivedAt: null },
   ]);
   await api.put('/api/meetings/' + records[0].id).send({ name: 'afternoon GROUP 1', startTime: '13:15', durationMinutes: 45 }).expect(200);
   await api.delete('/api/meetings/' + records[1].id).expect(204);

@@ -1,3 +1,5 @@
+import type { EventDefinition, EventException, EventOccurrence, EventRevision } from './events';
+
 export interface RuntimeConfig {
   allowFutureAdministrations: boolean;
   debugTools: boolean;
@@ -35,7 +37,11 @@ export interface MedicationInput {
   separations: MedicationSeparation[];
 }
 
+export type Weekday = 1 | 2 | 3 | 4 | 5 | 6 | 7;
+
 export interface MeetingInput {
+  /** ISO weekdays, Monday (1) through Sunday (7). Omit for every day. */
+  weekdays?: Weekday[];
   name: string;
   startTime: string;
   durationMinutes: number;
@@ -127,6 +133,7 @@ export interface RegimenMedication {
 
 export interface AssignedMeeting {
   meetingId: string;
+  customEventId?: string;
   rules: MeetingInput;
 }
 
@@ -426,3 +433,20 @@ export interface ScheduleProposal {
 export const groupAttendanceStatuses = ['attended', 'missed', 'declined'] as const;
 export type * from './group-attendance';
 export type * from './patient-activity';
+export type * from './events';
+
+export function eventRevisionOn(revisions: readonly EventRevision[], date: string) {
+  return revisions.reduce<EventRevision | undefined>((selected, revision) =>
+    revision.effectiveDate <= date && (!selected || revision.version > selected.version) ? revision : selected, undefined);
+}
+
+export function eventOccurrenceOn(definition: EventDefinition | null | undefined, exception: EventException | undefined,
+  date: string, weekday: number): EventOccurrence | null {
+  if (!definition) return null;
+  if (definition.schedule.kind !== 'once' && exception) return exception.occurrence;
+  const { schedule, ...occurrence } = definition;
+  const matches = schedule.kind === 'once' ? schedule.date === date : schedule.startDate <= date
+    && (schedule.kind === 'monthly' ? schedule.startDate.slice(-2) === date.slice(-2)
+      : schedule.weekdays.some((day) => day === weekday));
+  return matches ? occurrence : null;
+}

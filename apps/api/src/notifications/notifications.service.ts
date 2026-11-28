@@ -17,7 +17,7 @@ const defaults: Preferences = { scheduledDoses: true, upcomingGroups: true, clos
 const testNotifications = {
   medication: { title: 'Medspread test · Upcoming medication', body: 'Example medication is scheduled for 9:00 AM.' },
   ready: { title: 'Medspread test · Medication is ready now', body: readyBody('9:00 AM') },
-  group: { title: 'Medspread test · Upcoming group', body: 'Example group starts at 10:00 AM.' },
+  group: { title: 'Medspread test · Upcoming event', body: 'Example event starts at 10:00 AM.' },
   closing: { title: 'Medspread test · Window closing', body: 'Example medication window closes at 10:30 AM.' },
 } satisfies Record<NotificationCandidate['kind'], NotificationText>;
 

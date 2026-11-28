@@ -22,16 +22,16 @@ export function useRecordWrite(reload: () => void) {
   const pending = useRef<{ request: string; key: string } | null>(null);
   const submitting = useRef(false);
 
-  async function submit<T>(path: string, method: 'POST' | 'PUT', body: object): Promise<T | undefined> {
+  async function submit<T>(path: string, method: 'POST' | 'PUT', body: object, { idempotent = true }: { idempotent?: boolean } = {}): Promise<T | undefined> {
     if (submitting.current) return undefined;
     submitting.current = true;
     setBusy(true);
     setFailure('');
     setError(null);
     const request = JSON.stringify([path, method, body]);
-    if (pending.current?.request !== request) pending.current = { request, key: crypto.randomUUID() };
+    if (idempotent && pending.current?.request !== request) pending.current = { request, key: crypto.randomUUID() };
     try {
-      const result = await apiRequest<T>(path, jsonRequest(method, { ...body, idempotencyKey: pending.current.key }));
+      const result = await apiRequest<T>(path, jsonRequest(method, idempotent ? { ...body, idempotencyKey: pending.current?.key } : body));
       pending.current = null;
       setPinned(false);
       return result;

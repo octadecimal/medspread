@@ -11,10 +11,13 @@ function enterTime(label: string, hour: string, minute: string, period: 'AM' | '
   fireEvent.change(screen.getByLabelText(label + ' AM/PM'), { target: { value: period } });
 }
 
-function stubCatalogFetch(requests: typeof fetch) {
+function stubCatalogFetch(requests: typeof fetch, testingSettings = false) {
   stubSignedInFetch((async (input, options) => {
     if (String(input) === '/api/runtime-config') return Response.json({ allowFutureAdministrations: false });
-    if (String(input) === '/api/patients') return Response.json([]);
+    if (String(input) === '/api/patients' || String(input) === '/api/events') return Response.json([]);
+    if (!testingSettings && String(input) === '/api/clinic-settings') {
+      return Response.json({ timezone: 'UTC', medicationWindow: { start: '08:00', end: '19:00' } });
+    }
     return requests(input, options);
   }) satisfies typeof fetch);
 }
@@ -31,6 +34,7 @@ it('rerenders the Hookstate-backed meeting list after adding, editing and archiv
   const requests = vi.fn<typeof fetch>()
     .mockResolvedValueOnce(Response.json([]))
     .mockResolvedValueOnce(Response.json(meeting, { status: 201 }))
+    .mockResolvedValueOnce(Response.json([meeting]))
     .mockResolvedValueOnce(Response.json({ ...meeting, name: 'Revised example meeting' }))
     .mockResolvedValueOnce(new Response(null, { status: 204 }));
   stubCatalogFetch(requests);
@@ -39,10 +43,11 @@ it('rerenders the Hookstate-backed meeting list after adding, editing and archiv
   await user.click(await screen.findByRole('link', { name: 'Events' }));
   await screen.findByText('No events yet.');
   await user.click(screen.getByRole('button', { name: 'Add event' }));
+  await user.click(screen.getByLabelText('Save as a template'));
   await user.type(screen.getByLabelText('Name'), meeting.name);
   enterTime('Start time', '9', '17', 'AM');
   await user.type(screen.getByLabelText('Duration (minutes)'), String(meeting.durationMinutes));
-  await user.click(screen.getByRole('button', { name: 'Save event' }));
+  await user.click(screen.getByRole('button', { name: 'Save template' }));
 
   await screen.findByText(meeting.name);
   expect(JSON.parse(requests.mock.calls[1]![1]!.body as string)).toEqual({
@@ -51,7 +56,7 @@ it('rerenders the Hookstate-backed meeting list after adding, editing and archiv
 
   await user.click(screen.getByRole('button', { name: 'Edit Example meeting' }));
   expect(screen.getByRole('heading', { name: 'Events', level: 1 })).toBeTruthy();
-  expect(screen.getByRole('region', { name: 'Events' }).textContent).toContain(meeting.name);
+  expect(screen.getByRole('region', { name: 'Event templates' }).textContent).toContain(meeting.name);
   await user.clear(screen.getByLabelText('Name'));
   await user.type(screen.getByLabelText('Name'), 'Revised example meeting');
   await user.click(screen.getByRole('button', { name: 'Save event' }));
@@ -62,10 +67,10 @@ it('rerenders the Hookstate-backed meeting list after adding, editing and archiv
   archive().focus();
   await user.keyboard('{Enter}');
   expect(screen.getByText('Archive Revised example meeting?')).toBeTruthy();
-  expect(requests).toHaveBeenCalledTimes(3);
+  expect(requests).toHaveBeenCalledTimes(4);
   expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }));
   await user.keyboard('{Enter}');
-  expect(requests).toHaveBeenCalledTimes(3);
+  expect(requests).toHaveBeenCalledTimes(4);
   expect(screen.queryByText('Archive Revised example meeting?')).toBeNull();
   expect(document.activeElement).toBe(archive());
 
@@ -77,8 +82,8 @@ it('rerenders the Hookstate-backed meeting list after adding, editing and archiv
   expect(within(screen.getByRole('region', { name: 'Archived events' })).getByText('Revised example meeting')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Edit Revised example meeting' })).toBeNull();
   expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Archived events' }));
-  expect(requests).toHaveBeenNthCalledWith(4, '/api/meetings/test', { method: 'DELETE' });
-  expect(requests).toHaveBeenCalledTimes(4);
+  expect(requests).toHaveBeenNthCalledWith(5, '/api/meetings/test', { method: 'DELETE' });
+  expect(requests).toHaveBeenCalledTimes(5);
 });
 
 it('keeps a stale catalog draft visible until staff reload the updated record', async () => {
@@ -154,8 +159,8 @@ it('shows meeting start and end times across noon and midnight', async () => {
   stubCatalogFetch(vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json(meetings)));
   render(<MemoryRouter initialEntries={['/meetings']}><App /></MemoryRouter>);
   await screen.findByText('Noon');
-  expect(screen.getByText('11:45 AM \u2013 12:15 PM')).toBeTruthy();
-  expect(screen.getByText('11:30 PM \u2013 1:00 AM')).toBeTruthy();
+  expect(screen.getByText('11:45 AM \u2013 12:15 PM · Every day')).toBeTruthy();
+  expect(screen.getByText('11:30 PM \u2013 1:00 AM · Every day')).toBeTruthy();
 });
 
 it('orders meetings by start time on load and after editing', async () => {
@@ -176,13 +181,13 @@ it('orders meetings by start time on load and after editing', async () => {
   await screen.findByText(early.name);
   const names = (region: string) => within(screen.getByRole('region', { name: region }))
     .getAllByRole('listitem').map((item) => item.querySelector('strong')?.textContent);
-  expect(names('Events')).toEqual(['B same', 'Z early', 'A late']);
+  expect(names('Event templates')).toEqual(['B same', 'Z early', 'A late']);
   expect(names('Archived events')).toEqual(['Z archived early', 'A archived late']);
 
   await user.click(screen.getByRole('button', { name: 'Edit A late' }));
   enterTime('Start time', '7', '00', 'AM');
   await user.click(screen.getByRole('button', { name: 'Save event' }));
-  await waitFor(() => expect(names('Events')).toEqual(['A late', 'B same', 'Z early']));
+  await waitFor(() => expect(names('Event templates')).toEqual(['A late', 'B same', 'Z early']));
 });
 
 it('shows a breadcrumb for existing medication edits and keeps drafts when returning to Basics', async () => {
@@ -441,7 +446,7 @@ it('shows the saved clinic timezone and medication window and lets the user edit
   const requests = vi.fn<typeof fetch>()
     .mockResolvedValueOnce(Response.json(original))
     .mockResolvedValueOnce(Response.json(saved));
-  stubCatalogFetch(requests);
+  stubCatalogFetch(requests, true);
 
   render(<MemoryRouter initialEntries={['/patients']}><App /></MemoryRouter>);
   await user.click(await screen.findByRole('link', { name: 'Settings' }));
@@ -472,11 +477,39 @@ it('keeps a saved legacy timezone suggestion and tolerates missing timezone data
   vi.stubGlobal('Intl', Object.assign(Object.create(Intl), { supportedValuesOf: undefined }));
   const requests = vi.fn<typeof fetch>()
     .mockResolvedValueOnce(Response.json({ timezone: 'US/Pacific', medicationWindow: { start: '07:00', end: '19:00' } }));
-  stubCatalogFetch(requests);
+  stubCatalogFetch(requests, true);
 
   render(<MemoryRouter initialEntries={['/patients']}><App /></MemoryRouter>);
   await userEvent.setup().click(await screen.findByRole('link', { name: 'Settings' }));
   const timezone = await screen.findByLabelText('IANA timezone');
   expect([...document.querySelectorAll<HTMLOptionElement>('#timezones option')].map(option => option.value)).toEqual(['America/Los_Angeles', 'UTC', 'US/Pacific']);
   expect((timezone as HTMLInputElement).value).toBe('US/Pacific');
+});
+
+it('selects event weekdays and displays validation beside the day controls', async () => {
+  const user = userEvent.setup();
+  const meeting = { id: 'test', name: 'Example meeting', startTime: '09:17', durationMinutes: 26, archivedAt: null };
+  const requests = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json([meeting]))
+    .mockResolvedValueOnce(Response.json({ errors: [{ field: 'weekdays', message: 'Choose at least one day.' }] }, { status: 400 }))
+    .mockResolvedValueOnce(Response.json({ ...meeting, weekdays: [1, 2, 3, 4, 5] }));
+  stubCatalogFetch(requests);
+
+  render(<MemoryRouter initialEntries={['/meetings']}><App /></MemoryRouter>);
+  await user.click(await screen.findByRole('button', { name: 'Edit Example meeting' }));
+  const repeats = screen.getByRole('group', { name: 'Repeats on' });
+  const checkboxes = within(repeats).getAllByRole<HTMLInputElement>('checkbox');
+  expect(checkboxes).toHaveLength(7);
+  expect(checkboxes.every((checkbox) => checkbox.checked)).toBe(true);
+  for (const checkbox of checkboxes) await user.click(checkbox);
+  await user.click(screen.getByRole('button', { name: 'Save event' }));
+  await within(repeats).findByText('Choose at least one day.');
+  await user.click(within(repeats).getByRole('button', { name: 'Weekdays' }));
+  expect(checkboxes.map(({ checked }) => checked)).toEqual([true, true, true, true, true, false, false]);
+  await user.click(within(repeats).getByRole('button', { name: 'Every day' }));
+  expect(checkboxes.every((checkbox) => checkbox.checked)).toBe(true);
+  await user.click(within(repeats).getByRole('button', { name: 'Weekdays' }));
+  await user.click(screen.getByRole('button', { name: 'Save event' }));
+  await screen.findByText(/· Weekdays/);
+  expect(JSON.parse(requests.mock.calls[2]![1]!.body as string).weekdays).toEqual([1, 2, 3, 4, 5]);
 });

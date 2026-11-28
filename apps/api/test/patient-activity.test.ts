@@ -4,6 +4,7 @@ import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createApp } from '../src/main';
+import { rollBackTo } from './roll-back-to';
 import { staffSession } from './staff-session';
 
 const key = () => ({ idempotencyKey: randomUUID() });
@@ -118,7 +119,9 @@ it('records only applied changes and orders outcome revisions by recorded time',
       { kind: 'schedule', action: 'medication-changed', dayDate, recordedAt: instant('07:30') },
     ]);
   });
-  await expect(app.get(DataSource).undoLastMigration()).rejects.toThrow('Schedule activity cannot be represented');
+  const database = app.get(DataSource);
+  await expect(rollBackTo(database, 'ScheduleOverrides1795564800015')).rejects.toThrow('Schedule activity cannot be represented');
+  await database.runMigrations();
   await doctor.get(activity).expect(200).expect(({ body }) => expect(body.entries).toHaveLength(5));
 });
 it('keeps the medication label recorded with an outcome after the patient day is renamed', async () => {

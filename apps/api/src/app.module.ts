@@ -17,6 +17,8 @@ import { DaysController } from './days/days.controller';
 import { DaysService } from './days/days.service';
 import { MyDayController } from './days/my-day.controller';
 import { MyDayService } from './days/my-day.service';
+import { EventsController } from './events/events.controller';
+import { EventsService } from './events/events.service';
 import { firebasePushTransport, PUSH_TRANSPORT } from './notifications/firebase-push';
 import { DebugNotificationsController, NotificationsController } from './notifications/notifications.controller';
 import { NotificationsService } from './notifications/notifications.service';
@@ -61,13 +63,13 @@ class RuntimeConfigController {
     PatientsController, DaysController, AdministrationController, AuthController, MyDayController, NotificationsController,
     PatientRequestsController, StaffController,
     GroupAttendanceController,
-    PatientActivityController,
+    PatientActivityController, EventsController,
   ],
   providers: [
     ClinicSettingsService, MedicationsService, MeetingsService, PatientsService, DaysService, AdministrationService,
     AuthService, MyDayService, NotificationsService, RequestsService, { provide: APP_GUARD, useClass: AuthGuard },
     { provide: PUSH_TRANSPORT, useFactory: firebasePushTransport },
-    GroupAttendanceService,
+    GroupAttendanceService, EventsService,
   ],
 })
 export class AppModule {

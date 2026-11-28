@@ -18,7 +18,7 @@ export interface NotificationCandidate {
 
 const reminderText = {
   medication: 'Your next medication time is',
-  group: 'Your group starts at',
+  group: 'Your event starts at',
   closing: 'Your medication window closes at',
 };
 

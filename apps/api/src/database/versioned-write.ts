@@ -34,20 +34,20 @@ export function idempotentWrite<T>(
   authorizeReplay?: (manager: EntityManager) => Promise<void>,
 ): Promise<T> {
   return onConnection(database, async () => {
-    let change: { patientId: string; revoked?: true } | undefined;
+    const changes = new Map<string, true | undefined>();
     const result = await database.transaction(async (manager) => {
       const receipt = await readReceipt<T>(manager, route, input);
       if (receipt !== undefined) {
         await authorizeReplay?.(manager);
         return receipt;
       }
-      const response = await mutate(manager, (patientId, revoked) => { change = { patientId, revoked }; });
+      const response = await mutate(manager, (patientId, revoked) => changes.set(patientId, revoked ?? changes.get(patientId)));
       await manager.insert(MutationReceiptEntity, {
         key: input.idempotencyKey, request: JSON.stringify([route, input]), response: JSON.stringify(response),
       });
       return response;
     });
-    if (change) myDayChanges(database).next(change);
+    for (const [patientId, revoked] of changes) myDayChanges(database).next({ patientId, revoked });
     return result;
   });
 }

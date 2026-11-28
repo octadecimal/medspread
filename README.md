@@ -23,7 +23,7 @@ To turn the mode off, set `MEDSPREAD_ALLOW_FUTURE_ADMINISTRATIONS=0` in the shel
 
 In the development web app, **Settings → Debug** is available when testing mode is active and the API runs with `NODE_ENV=development`. The development launcher sets both. **Seed medications** and **Seed events** add missing sample catalog entries and preserve existing entries and edits. **Seed patient** uses the clinic timezone to create fictional John Doe and today’s draft with four medications and all active event catalog entries as recurring defaults. It adds missing events to an existing seeded patient and preserves edits and removals. Refresh an existing day to apply the new defaults.
 
-Under **Patient seeds**, choose **Seed Dylan Heyes** to create that patient and today’s draft in the clinic timezone. The fixture includes Hydroxyzine, Muscle Relaxer, and Naltrexone, a 06:00–23:00 medication window, and eight daily events including Dinner at 16:30. It works in a fresh development database and adds missing catalog entries. Repeating the seed preserves edits. If an active patient named Dylan Heyes already exists, the seed leaves that record alone.
+Under **Patient seeds**, choose **Seed Dylan Heyes** to create that patient and today’s draft in the clinic timezone. The fixture includes Hydroxyzine, Muscle Relaxer, and Naltrexone, a 06:00–23:00 medication window, and eight recurring events. New group templates run Monday through Friday. The three meals stay daily, including Dinner at 16:30. It works in a fresh development database and adds missing catalog entries. Repeating the seed preserves edits. If an active patient named Dylan Heyes already exists, the seed leaves that record alone.
 
 **Drop database** asks for confirmation before permanently erasing all records, restoring the default clinic settings and test staff accounts, and signing everyone out.
 
@@ -85,6 +85,12 @@ The development API seeds Test Doctor, Test Nurse, Test Tech, Test Therapist, Te
 
    For a late wake, choose **Adjust remaining day** and enter the clinic time to resume. The dialog suggests the current clinic time for today and the usual window start for other dates. A later saved resume time takes precedence. The suggested time rounds up to a minute. Remaining doses use half-hour slots through the usual end of day.
 4. In the dose checklist, record **Given**, **Missed**, or **Refused** directly. To record **Delayed**, open **View record**, choose **Record outcome**, then select **Delayed**. For **Given**, enter the actual administration time for the selected patient day. On a generated day, recording a same-day Given time or correcting it automatically replans pending and delayed doses of that medication and medications connected by separation rules. Independent medications keep their planned times and outcomes. The update runs from the latest actual time among the linked medications, honoring any saved resume time and the usual end of day. If the remaining doses cannot fit, the outcome stays recorded and the planned times stay as saved. Corrections to existing cross-date outcomes retain a date and time field. Notes are optional. Open **View record** for history and to correct the latest outcome while retaining the original entry.
+
+### Schedule events
+
+In **Events**, choose **Add event**. Use **Save as a template** for reusable assignments and choose the weekdays when the template repeats. Templates saved without a weekday rule repeat every day. Use **Schedule an event** for a one-time, weekly, or monthly event for one patient, selected patients, or all active patients. Monthly events repeat on the same calendar day and skip months without that day. The all-active audience includes patients added later. You can also start from the patient's **Events** tab to prefill their name and date.
+
+Recurring edits or cancellations can apply to one occurrence or from the selected date forward. Date exceptions still apply when the changed event remains recurring. Existing patient days keep their saved events and reminders until staff use **Review refresh**. Custom events can be edited for just one patient and day from that patient's **Events** tab. Use the date picker to see a scheduled event on an earlier date. When staff create a backdated day, clinic-wide events use the patients who are currently active.
 
 ## Version 1 scope
 
