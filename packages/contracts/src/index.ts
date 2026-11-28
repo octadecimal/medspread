@@ -170,7 +170,7 @@ export type MyDayItem = {
 } & (
   | { kind: 'meeting'; scheduledAt: string; durationMinutes: number }
   | { kind: 'medication'; scheduledAt: string | null; strengthForm: string; doseInstructions: string;
-      status: DoseStatus; occurredAt: string | null; windowEndAt: string | null }
+      status: DoseStatus; occurredAt: string | null; windowEndAt: string | null; ownerDate?: string }
 );
 
 export interface MyDay {
@@ -299,6 +299,8 @@ export interface DayPlan {
   medications: DayMedication[];
   meetings: DayMeeting[];
   obligations: DoseObligation[];
+  /** Effective recorded times for Given obligations owned by this day. */
+  givenAtByObligation?: Record<string, string>;
   scheduledCarryovers: { ownerDayId: string; obligation: DoseObligation }[];
   scheduleCarryForward: ScheduleCarryForward[];
   scheduleStatus: 'draft' | 'approved' | 'needs-review';

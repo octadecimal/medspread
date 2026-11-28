@@ -104,9 +104,19 @@ it('records and corrects outcomes without staff names or reasons, even when a di
   expect(recorded.event).toMatchObject({ status: 'given', staffDisplayName: '', reason: null,
     discrepancies: expect.arrayContaining([expect.objectContaining({ ruleId: 'clinic-window' })]),
   });
-  const corrected = (await api.post(corrections(recorded.event.id)).send({ ...write(await current(day)), status: 'missed' }).expect(201)).body;
-  expect(corrected.event).toMatchObject({ status: 'missed', staffDisplayName: '', reason: null, supersedesEventId: recorded.event.id });
-  await api.get(path).expect(200).expect(({ body }) => expect(body.events).toEqual([recorded.event, corrected.event]));
+  const firstId = day.obligations[0]!.id;
+  const afterRecord = await current(day);
+  expect(afterRecord.givenAtByObligation).toEqual({ [firstId]: date + 'T06:45:00.000Z' });
+  expect(afterRecord.obligations[0]?.currentPlannedAt).toBe(day.obligations[0]?.currentPlannedAt);
+  const correctedAt = date + 'T06:46:12.123Z';
+  const correctedTime = (await api.post(corrections(recorded.event.id))
+    .send({ ...write(afterRecord), status: 'given', occurredAt: correctedAt }).expect(201)).body;
+  const afterCorrection = await current(day);
+  expect(afterCorrection.givenAtByObligation).toEqual({ [firstId]: correctedAt });
+  const corrected = (await api.post(corrections(correctedTime.event.id)).send({ ...write(afterCorrection), status: 'missed' }).expect(201)).body;
+  expect(corrected.event).toMatchObject({ status: 'missed', staffDisplayName: '', reason: null, supersedesEventId: correctedTime.event.id });
+  expect((await current(day)).givenAtByObligation).toBeUndefined();
+  await api.get(path).expect(200).expect(({ body }) => expect(body.events).toEqual([recorded.event, correctedTime.event, corrected.event]));
   const second = day.obligations[1]!;
   vi.setSystemTime(new Date(second.currentPlannedAt!));
   await api.post(events(second.id)).send({ ...write(await current(day)), status: 'given', occurredAt: second.currentPlannedAt })
@@ -279,8 +289,10 @@ it('keeps cross-date actuals in history without changing the receiving day plan'
     .expect(({ body }) => expect(body.receivingDays).toContainEqual(expect.objectContaining({ date: next, version: approved.version })));
   const first = (await api.post(dosePath).send({ ...data, ...context(approved) }).expect(201)).body;
   expect(first.event).toMatchObject({ occurredAt: actual, receivingDate: next });
+  expect((await current(owner)).givenAtByObligation).toEqual({ [owner.obligations[0]!.id]: actual });
   expect(first.event.discrepancies.map(({ ruleId }: { ruleId: string }) => ruleId)).not.toContain('daily-maximum');
   const receivingAfter = await current(approved);
+  expect(receivingAfter.givenAtByObligation).toBeUndefined();
   expect(receivingAfter).toMatchObject({ version: approved.version, scheduleStatus: 'approved', obligations: approved.obligations });
   expect(receivingAfter.receivedAdministrations).toMatchObject([{ eventId: first.event.id, occurredAt: actual, ownerDayId: owner.id }]);
   const summaries = '/api/patient-day-summaries?date=' + next;

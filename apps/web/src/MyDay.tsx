@@ -6,7 +6,7 @@ import { errorMessage } from './catalog/resource';
 import { plannedTime } from './days/clinic-time';
 import { dayReadDeadlineMs, useDayRefresh } from './days/day-refresh';
 import { clinicDate } from './days/day-store';
-import { statusLabels } from './days/dose-checklist';
+import { GivenAt, statusLabels } from './days/dose-checklist';
 import { useEventRefresh } from './event-refresh';
 import type { DayNotificationTap } from './native-notifications';
 
@@ -19,7 +19,7 @@ function itemContent(item: MyDayItem, day: PatientDay) {
   return {
     name: item.name, status, details,
     scheduledTime: item.scheduledAt ? time(item.scheduledAt) : 'Unscheduled',
-    givenTime: occurredAt ? time(occurredAt) : null,
+    givenTime: occurredAt ? plannedTime(occurredAt, medication?.ownerDate ?? day.date, day.timezone) : null,
     description: item.kind === 'meeting' ? `Meeting · ${item.durationMinutes} min` : ['Medication', details].filter(Boolean).join(' · '),
   };
 }
@@ -51,7 +51,7 @@ const DayItem = memo(function DayItem({ item, day, featured = false, closed = fa
       {closedAt && <p className="muted">Window closed at {plannedTime(closedAt, day.date, day.timezone)}</p>}
     </div>
     <span className="status-tag justify-self-start" data-status={status}>
-      {givenTime && item.kind === 'medication' ? <>Given at <time dateTime={item.occurredAt ?? undefined}>{givenTime}</time></>
+      {givenTime && item.kind === 'medication' && item.occurredAt ? <GivenAt instant={item.occurredAt} label={givenTime} />
         : status === 'pending' ? 'Scheduled' : statusLabels[status]}
     </span>
   </div>;

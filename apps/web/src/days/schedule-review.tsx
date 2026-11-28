@@ -1,51 +1,134 @@
 import type { Immutable } from '@hookstate/core';
-import type { DayEditResult, DayPlan, ScheduleResult } from '@medspread/contracts';
+import type { DayEditResult, DayPlan, DoseObligation, ScheduleIssue, ScheduleResult } from '@medspread/contracts';
 import { useState, type FormEvent } from 'react';
+import { Link } from 'react-router';
 import { formatTime } from '../time';
 import { clinicOccurrences, clinicTimestamp, ClinicTimeField, plannedTime } from './clinic-time';
 import { DayDialog } from './day-dialog';
 import { saveSchedule, useRecordWrite } from './day-store';
 import type { DoseDialogSelection } from './dose-checklist';
+import type { useScheduleUpdates } from './schedule-updates';
 
-const resultLabels: Record<ScheduleResult['status'], string> = {
-  optimal: 'Proven optimal schedule', feasible: 'Best schedule found', infeasible: 'Schedule needs review',
-  'context-required': 'Schedule could not be generated', 'search-limit': 'Search limit reached',
-};
+export type ReviewTarget = { medicationId: string } | { doseId: string } | 'checklist' | 'window' | 'meetings';
+export const timingConflictsHeadingId = 'timing-conflicts-heading';
+export type TimingConflict = { medicationId: string; name: string; doses: string; plannedDoseIds: string[]; target: ReviewTarget };
+export type TimingConflictReview = { result: ScheduleResult; rows: TimingConflict[] };
 
-function ScheduleIssues({ day, result }: { day: Immutable<DayPlan>; result: ScheduleResult }) {
-  const names = new Map(day.medications.map(({ medicationId, rules }) => [medicationId, rules.name]));
-  const doses = new Map(day.obligations.map((dose) => [dose.id, dose]));
-  const doseLabel = ({ ordinal, medication }: Immutable<DayPlan['obligations'][number]>) =>
-    medication.rules.name + ' · Dose ' + ordinal;
-  const groups = new Map<string, Set<string>>();
-  for (const issue of result.conflicts) {
-    const affectedDoses = issue.obligationIds.flatMap((id) => doses.get(id) ?? []);
-    const covered = new Set(affectedDoses.map(({ medication }) => medication.medicationId));
-    const affected = [...affectedDoses.map(doseLabel), ...issue.medicationIds.filter((id) => !covered.has(id)).map((id) => names.get(id))];
-    const label = [...new Set(affected.filter(Boolean))].sort().join(', ') || 'Daily settings';
-    const messages = groups.get(label) ?? new Set<string>();
-    messages.add(issue.message);
-    groups.set(label, messages);
+const timingRules = new Set<ScheduleIssue['ruleId']>([
+  'clinic-window', 'medication-window', 'meeting', 'fixed-time', 'pinned-time', 'past-slot',
+  'minimum-interval', 'maximum-interval', 'pair-separation',
+]);
+
+function doseOrdinals(ordinals: Set<number>) {
+  const ranges: number[][] = [];
+  for (const ordinal of [...ordinals].sort((a, b) => a - b)) {
+    const last = ranges.at(-1);
+    if (last && last.at(-1)! + 1 === ordinal) last.push(ordinal);
+    else ranges.push([ordinal]);
   }
-  const unresolved = [...new Set(result.unresolved.flatMap((id) => doses.get(id) ?? []).map(doseLabel))].sort();
-  return <>
-    {[...groups].map(([label, messages]) => <div className="issue-list" key={label}>
-      <h3>{label}</h3>
-      <ul>{[...messages].map((message) => <li key={message}>{message}</li>)}</ul>
-    </div>)}
-    {unresolved.length > 0 && <p>Could not place all doses for {unresolved.join(', ')}.</p>}
-  </>;
+  return ranges.map((range) => range.length === 1 ? String(range[0]) : `${range[0]}–${range.at(-1)}`).join(', ');
 }
 
-export function ScheduleProblems({ day, result }: { day: Immutable<DayPlan>; result: ScheduleResult }) {
+function pinReviewDose(doses: readonly Immutable<DoseObligation>[]) {
+  const outstanding = doses.filter(({ status }) => status === 'pending' || status === 'delayed');
+  return outstanding.find(({ pinnedAt }) => pinnedAt) ?? outstanding[0];
+}
+
+function splitScheduleConflicts(day: Immutable<DayPlan>, conflicts: ScheduleIssue[]) {
+  const byDose = new Map(day.obligations.filter(({ status }) => status === 'pending' || status === 'delayed')
+    .map((dose) => [dose.id, dose]));
+  const medicationIds = new Set(day.medications.map(({ medicationId }) => medicationId));
+  const timing = new Map<string, {
+    name: string; ordinals: Set<number>; plannedDoseIds: Set<string>; target: ReviewTarget; priority: number;
+  }>();
+  const other: ScheduleIssue[] = [];
+  for (const issue of conflicts) {
+    const doses = timingRules.has(issue.ruleId) ? issue.obligationIds.flatMap((id) => byDose.get(id) ?? []) : [];
+    if (!doses.length) {
+      other.push(issue);
+      continue;
+    }
+    for (const { id, ordinal, medication, currentPlannedAt } of doses) {
+      const { medicationId } = medication;
+      let group = timing.get(medicationId);
+      if (!group) {
+        group = { name: medication.rules.name, ordinals: new Set(), plannedDoseIds: new Set(),
+          target: medicationIds.has(medicationId) ? { medicationId } : 'window', priority: 0 };
+        timing.set(medicationId, group);
+      }
+      group.ordinals.add(ordinal);
+      if (currentPlannedAt) group.plannedDoseIds.add(id);
+      if (issue.ruleId === 'pinned-time' && group.priority < 3) {
+        const pinned = pinReviewDose(doses.filter((dose) => dose.medication.medicationId === medicationId));
+        group.target = pinned ? { doseId: pinned.id } : 'checklist';
+        group.priority = 3;
+      } else if (issue.ruleId === 'meeting' && group.priority < 2) {
+        group.target = 'meetings';
+        group.priority = 2;
+      } else if (issue.ruleId === 'clinic-window' && group.priority < 1) {
+        group.target = 'window';
+        group.priority = 1;
+      }
+    }
+  }
+  const rows: TimingConflict[] = [...timing].sort(([, a], [, b]) => a.name.localeCompare(b.name))
+    .map(([medicationId, { name, ordinals, plannedDoseIds, target }]) => ({
+      medicationId, name, doses: `${ordinals.size === 1 ? 'Dose' : 'Doses'} ${doseOrdinals(ordinals)}`,
+      plannedDoseIds: [...plannedDoseIds], target,
+    }));
+  return { rows, other };
+}
+
+function ScheduleIssues({ day, conflicts, review }: {
+  day: Immutable<DayPlan>; conflicts: ScheduleIssue[]; review?: (target: ReviewTarget) => void;
+}) {
+  const medications = new Map(day.medications.map((entry) => [entry.medicationId, entry]));
+  const doses = new Map(day.obligations.map((dose) => [dose.id, dose]));
+  const groups = new Map<string, { name: string; ordinals: Set<number>; messages: Set<string>; actions: Map<string, ReviewTarget> }>();
+  for (const issue of conflicts) {
+    const affectedDoses = issue.obligationIds.flatMap((id) => doses.get(id) ?? []);
+    const affected = new Map(affectedDoses.map(({ medication }) => [medication.medicationId, medication.rules.name]));
+    for (const id of issue.medicationIds) {
+      const medication = medications.get(id);
+      if (medication) affected.set(id, medication.rules.name);
+    }
+    if (!affected.size) {
+      if (issue.ruleId === 'meeting') affected.set('#meetings', 'Day meetings');
+      else if (issue.ruleId === 'pinned-time') affected.set('#checklist', 'Dose checklist');
+      else affected.set('#settings', 'Daily settings');
+    }
+    for (const [id, name] of affected) {
+      const group = groups.get(id) ?? { name, ordinals: new Set<number>(), messages: new Set<string>(), actions: new Map<string, ReviewTarget>() };
+      const groupDoses = affectedDoses.filter(({ medication }) => medication.medicationId === id);
+      for (const { ordinal } of groupDoses) group.ordinals.add(ordinal);
+      const related = [...affected].filter(([otherId]) => id !== otherId).map(([, otherName]) => otherName);
+      group.messages.add(related.length ? `${issue.message} Also involves ${related.join(', ')}.` : issue.message);
+      if (issue.ruleId === 'meeting') group.actions.set('Review day meetings', 'meetings');
+      else if (issue.ruleId === 'pinned-time') {
+        const dose = pinReviewDose(groupDoses);
+        if (dose) group.actions.set(`Review dose ${dose.ordinal} time`, { doseId: dose.id });
+        else group.actions.set('Review dose checklist', 'checklist');
+      } else if (medications.has(id)) group.actions.set('Review ' + name, { medicationId: id });
+      else group.actions.set('Review daily settings', 'window');
+      groups.set(id, group);
+    }
+  }
+  const entries = [...groups].sort(([, a], [, b]) => a.name.localeCompare(b.name));
   return <>
-    <h2>{result.unresolved.length && (result.status === 'optimal' || result.status === 'feasible')
-      ? 'Schedule is incomplete' : resultLabels[result.status]}</h2>
-    {result.status === 'search-limit' && <p className="muted">The search ended before finding a complete schedule or proving that none exists.</p>}
-    <ScheduleIssues day={day} result={result} />
-    {!!result.warnings?.length && <ul className="issue-list" aria-label="Schedule warnings">
-      {result.warnings.map(({ message, medicationIds }) => <li key={medicationIds.join(',') + message}>{message}</li>)}
-    </ul>}
+    {entries.map(([id, { name, ordinals, messages, actions }], index) => <div className="issue-list" key={id}>
+      <h3>{name}{ordinals.size ? ` · ${ordinals.size === 1 ? 'Dose' : 'Doses'} ${doseOrdinals(ordinals)}` : ''}</h3>
+      <ul>{[...messages].map((message) => <li key={message}>{message}</li>)}</ul>
+      {review && <>
+        {[...actions.values()].some((target) => target === 'checklist' || (typeof target === 'object' && 'doseId' in target))
+          && <p>Use Set dose time or Edit dose time in the dose checklist.</p>}
+        <div className="actions">
+          {[...actions].map(([label, target], actionIndex) => <button type="button" key={label}
+            className={index === 0 && actionIndex === 0 ? 'primary' : undefined} onClick={() => review(target)}>{label}</button>)}
+        </div>
+      </>}
+    </div>)}
+    {review && entries.length === 0 &&
+      <button type="button" className="primary" onClick={() => review('window')}>Review daily settings</button>}
   </>;
 }
 
@@ -59,16 +142,18 @@ function suggestedResume({ scheduleFrom, date, timezone, medicationWindow }: Imm
   return clinicTimestamp(rounded, timezone).startsWith(date + ' ') ? rounded : undefined;
 }
 
-export function ScheduleReview({ day, archived, busy, refresh, update, isCurrent }: {
-  day: Immutable<DayPlan>; archived: boolean; busy: boolean; refresh: () => void;
-  update: (day: DayPlan) => boolean; isCurrent: (id: string, version: number) => boolean;
+export function useScheduleReview({ day: currentDay, archived, busy, onScheduleTab, refresh, schedule, review, timingHref }: {
+  day: Immutable<DayPlan> | null; archived: boolean; busy: boolean; onScheduleTab: boolean; refresh: () => void;
+  schedule: ReturnType<typeof useScheduleUpdates>; review: (target: ReviewTarget) => void; timingHref: string;
 }) {
   const [completed, setCompleted] = useState<{ result: ScheduleResult; version: number } | null>(null);
   const [generating, setGenerating] = useState(false);
   const [adjusting, setAdjusting] = useState<{ trigger: HTMLElement; initial?: string; attempted?: boolean } | null>(null);
-  const [adjustmentAttempt, setAdjustmentAttempt] = useState(false);
+  const [attempt, setAttempt] = useState<{ version: number; scheduleFrom?: string }>();
   const [invalid, setInvalid] = useState(false);
   const write = useRecordWrite(refresh);
+  if (!currentDay) return { notice: null, timing: null };
+  const day = currentDay;
   const changing = busy || generating;
   const result = completed?.version === day.version ? completed.result : null;
   const saved = result && day.scheduleStatus === 'approved'
@@ -76,15 +161,15 @@ export function ScheduleReview({ day, archived, busy, refresh, update, isCurrent
 
   async function generate(scheduleFrom?: string) {
     if (changing) return;
-    setAdjustmentAttempt(scheduleFrom !== undefined);
+    setAttempt({ version: day.version, scheduleFrom });
     setCompleted(null);
     setGenerating(true);
     try {
-      const proposal = await saveSchedule(write.submit, day.id, day.version, { scheduleFrom }, () => isCurrent(day.id, day.version));
+      const proposal = await saveSchedule(write.submit, day.id, day.version, { scheduleFrom }, () => schedule.isCurrent(day.id, day.version));
       if (!proposal) return;
       const { result, updated, attemptedApply } = proposal;
       if (updated) {
-        if (!update(updated)) return;
+        if (!schedule.manualSaved(updated)) return;
         setCompleted({ result, version: updated.version });
         if (scheduleFrom !== undefined) setAdjusting(null);
       } else if (!attemptedApply) {
@@ -106,36 +191,100 @@ export function ScheduleReview({ day, archived, busy, refresh, update, isCurrent
   }
 
   const progress = generating && <p role="status">Generating schedule...</p>;
-  const failure = write.failure && <p className="error" role="alert">{write.error?.status === 409
-    ? 'This day changed. Generate again using the refreshed settings.' : write.failure}</p>;
-  const problems = result && !saved && <ScheduleProblems day={day} result={result} />;
+  const autoFailure = schedule.busy ? undefined : schedule.failure;
+  const manualFailure = attempt && (attempt.version === day.version || (write.error?.status === 409 && day.scheduleStatus === 'needs-review' && !autoFailure))
+    ? write.failure : '';
+  const manualResult = result && !saved ? result : null;
+  const autoResult = autoFailure?.result?.inputVersion === day.version ? autoFailure.result : undefined;
+  const problems = manualResult ?? (manualFailure ? undefined : autoResult);
+  const needsReview = Boolean(manualFailure || problems || autoFailure || day.scheduleStatus === 'needs-review');
+  const adjustmentReview = Boolean(adjusting?.attempted && (manualFailure || manualResult));
+  const stale = Boolean(manualFailure && write.error?.status === 409);
+  const message = stale ? 'This day changed. Generate again using the refreshed settings.' : manualFailure || (!manualResult && autoFailure?.message);
 
-  return <>
-    <section className="day-notice day-status" data-status={day.scheduleStatus} aria-label="Schedule status">
+  function openAdjustment(trigger: HTMLElement, initial = suggestedResume(day)) {
+    setInvalid(false);
+    setAdjusting({ trigger, initial });
+  }
+
+  function reviewSettings(target: ReviewTarget) {
+    setAdjusting(null);
+    review(target);
+  }
+
+  const reviewDetails = <div role="status">
+    {autoFailure?.savedChange && <p><strong>{autoFailure.savedChange}</strong></p>}
+    {(manualFailure || manualResult || autoFailure) && problems?.status !== 'search-limit' && <p>The schedule couldn’t be updated.</p>}
+    {day.obligations.some(({ currentPlannedAt }) => currentPlannedAt) && <p>Previous scheduled times are still shown.</p>}
+    {message && <p>{message}</p>}
+    {problems?.status === 'search-limit' && <p>The search ended before finding a complete schedule or proving that none exists.</p>}
+  </div>;
+  const qualifyingResult = !generating && problems && problems.status !== 'search-limit' ? problems : null;
+  const split = qualifyingResult && splitScheduleConflicts(day, qualifyingResult.conflicts);
+  const timing = qualifyingResult && split?.rows.length ? { result: qualifyingResult, rows: split.rows } : null;
+  const issueReview = archived || changing ? undefined : reviewSettings;
+  const issues = split && (!timing || split.other.length > 0)
+    && <ScheduleIssues day={day} conflicts={split.other} review={issueReview} />;
+  const retryManual = Boolean(manualFailure && !stale || manualResult?.status === 'search-limit');
+  const retryAutomatic = autoFailure && !autoFailure.fullDayRetry && (!autoFailure.result || autoResult?.status === 'search-limit');
+  const manualReview = Boolean(manualFailure || manualResult);
+
+  let reviewAction;
+  if (manualReview) {
+    if (onScheduleTab || manualFailure) {
+      reviewAction = retryManual
+        ? <button type="button" className="primary" disabled={changing} onClick={() => void generate(attempt?.scheduleFrom)}>Retry schedule update</button>
+        : attempt?.scheduleFrom
+        ? <button type="button" disabled={changing} onClick={(event) => openAdjustment(event.currentTarget, attempt.scheduleFrom)}>Adjust remaining day</button>
+        : <button type="button" className={problems ? undefined : 'primary'} disabled={changing} onClick={() => void generate()}>Generate schedule</button>;
+    }
+  } else if (retryAutomatic) {
+    reviewAction = <button type="button" className="primary" disabled={changing} onClick={schedule.retry}>Retry schedule update</button>;
+  } else if (!autoFailure?.administrationScoped || autoFailure.fullDayRetry) {
+    reviewAction = <button type="button" className={problems ? undefined : 'primary'} disabled={changing}
+      onClick={schedule.recalculateRemaining}>Recalculate all remaining doses</button>;
+  }
+  const offerGenerate = !manualReview || attempt?.scheduleFrom !== undefined;
+  const offerAdjustment = !manualReview || attempt?.scheduleFrom === undefined;
+
+  const scheduleWarnings = saved && !!result.warnings?.length && <ul className="issue-list" aria-label="Schedule warnings">
+    {result.warnings.map(({ message, medicationIds }) => <li key={medicationIds.join(',') + message}>{message}</li>)}
+  </ul>;
+
+  const notice = <>
+    {needsReview ? <section className="day-notice" aria-label="Schedule needs review" hidden={adjustmentReview}>
+      <h2>Schedule needs review</h2>
+      {reviewDetails}
+      {issues}
+      {timing && <Link className="nav-link" to={timingHref}>View timing conflicts</Link>}
+      {day.scheduleFrom && onScheduleTab && <p>Schedule from {plannedTime(day.scheduleFrom, day.date, day.timezone)}</p>}
+      {day.needsRefresh && onScheduleTab && <p>Inherited settings have changed. Review them in the Settings tab.</p>}
+      {!archived && <>
+        {reviewAction && <div className="actions">{reviewAction}</div>}
+        {onScheduleTab && <details className="mt-2">
+          <summary>Schedule options</summary>
+          <div className="actions mt-2">
+            {offerGenerate && <button type="button" disabled={changing} onClick={() => void generate()}>Generate schedule</button>}
+            {offerAdjustment && <button type="button" disabled={changing}
+              onClick={(event) => openAdjustment(event.currentTarget)}>Adjust remaining day</button>}
+          </div>
+        </details>}
+      </>}
+    </section> : onScheduleTab && <section className="day-notice day-status" data-status={day.scheduleStatus} aria-label="Schedule status">
       <div role="status">
-        <strong>{day.scheduleStatus === 'approved' ? 'Schedule ready' : day.scheduleStatus === 'needs-review' ? 'Schedule needs updating' : 'No schedule generated'}</strong>
+        <strong>{day.scheduleStatus === 'approved' ? 'Schedule ready' : 'No schedule generated'}</strong>
         <p>Plans this day independently. Spacing applies within the day.</p>
         {day.scheduleFrom && <p>Schedule from {plannedTime(day.scheduleFrom, day.date, day.timezone)}</p>}
-        {day.scheduleStatus === 'needs-review' && <p>Existing slots stay in place until a complete update is saved.</p>}
         {day.needsRefresh && <p>Inherited settings have changed. Review them in the Settings tab.</p>}
         {saved && <p>{result.optimalityProven ? 'Proven optimal schedule' : 'Best schedule found. The slots satisfy the rules.'}</p>}
-        {saved && !!result.warnings?.length && <ul className="issue-list" aria-label="Schedule warnings">
-          {result.warnings.map(({ message, medicationIds }) => <li key={medicationIds.join(',') + message}>{message}</li>)}
-        </ul>}
+        {scheduleWarnings}
       </div>
       {!archived && <div className="actions">
         <button type="button" className="primary" disabled={changing} onClick={() => void generate()}>Generate schedule</button>
-        <button type="button" disabled={changing} onClick={(event) => {
-          setInvalid(false);
-          setAdjusting({ trigger: event.currentTarget, initial: suggestedResume(day) });
-        }}>Adjust remaining day</button>
+        <button type="button" disabled={changing} onClick={(event) => openAdjustment(event.currentTarget)}>Adjust remaining day</button>
       </div>}
-    </section>
-    {!adjustmentAttempt && <>
-      {progress}
-      {failure}
-      {problems && <section className="card schedule-review" aria-label="Schedule results">{problems}</section>}
-    </>}
+    </section>}
+    {!adjusting && progress}
     {adjusting && <DayDialog title="Adjust remaining day" trigger={adjusting.trigger} close={() => setAdjusting(null)} busy={generating}>
       <p>End of day remains {formatTime(day.medicationWindow.end)}.</p>
       <p className="muted">Set a later start for the remaining doses on this day.</p>
@@ -146,13 +295,19 @@ export function ScheduleReview({ day, archived, busy, refresh, update, isCurrent
         {invalid && <p role="alert" className="error">Select an existing local time and its offset.</p>}
         {adjusting.attempted && <>
           {progress}
-          {failure}
-          {problems && <div role="status">{problems}</div>}
+          {adjustmentReview && <section className="day-notice" aria-label="Schedule needs review">
+            <h3>Schedule needs review</h3>
+            {reviewDetails}
+            {qualifyingResult && <ScheduleIssues day={day} conflicts={qualifyingResult.conflicts} review={issueReview} />}
+          </section>}
         </>}
-        <button className="primary" disabled={changing}>Update remaining schedule</button>
+        <button className={manualResult && adjustmentReview && manualResult.status !== 'search-limit' ? undefined : 'primary'} disabled={changing}>
+          {adjustmentReview && retryManual ? 'Retry schedule update' : 'Update remaining schedule'}
+        </button>
       </form>
     </DayDialog>}
   </>;
+  return { notice, timing };
 }
 
 export function PinDialog({ day, selection, refresh, update, close }: {

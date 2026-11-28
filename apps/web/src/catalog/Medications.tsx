@@ -1,6 +1,6 @@
 import { useHookstate, type Immutable } from '@hookstate/core';
 import type { FieldError, LocalWindow, Medication, MedicationInput, MedicationSeparation, WindowTimingPreference } from '@medspread/contracts';
-import { memo, useEffect, useId, useState, type ReactNode } from 'react';
+import { memo, useEffect, useId, useLayoutEffect, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { Breadcrumb } from '../Breadcrumb';
 import { formatTime, formatWindow, TimeField } from '../time';
@@ -89,8 +89,9 @@ export function patientWindowTimingLabel(override: WindowTimingPreference | unde
     : 'Follow clinic default';
 }
 
-export function MedicationRuleFields(props: MedicationRuleFieldsProps) {
-  const [active, setActive] = useState<MedicationTab>('Basics');
+export function MedicationRuleFields({ timingReview, ...props }: MedicationRuleFieldsProps & { timingReview?: object }) {
+  const [active, setActive] = useState<MedicationTab>(timingReview ? 'Timing' : 'Basics');
+  useLayoutEffect(() => { if (timingReview) setActive('Timing'); }, [timingReview]);
   return <MedicationFields {...props} active={active} setActive={setActive} />;
 }
 

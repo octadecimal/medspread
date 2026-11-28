@@ -305,7 +305,8 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
   await openPatient();
   const actual = 'Actual ' + activeDay + ' 8:12:37.123 AM +00:00';
   const timelineActual = timeline.getByText(/^(?:Loading )?Actual\b/i);
-  await expect(timeline.getByText('Given', { exact: true })).toBeVisible();
+  await expect(timeline.locator('.status-tag[data-status="given"]')).toHaveText('Given at 8:12 AM');
+  await expect(dose(1).locator('.status-tag')).toHaveText('Given at 8:12 AM');
   await expect(timelineActual).toHaveCount(0);
 
   await dose(2).getByRole('button', { name: 'View record' }).click();
@@ -346,6 +347,7 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
   await dialog.getByLabel('Notes (optional)').fill('Verified time');
   await dialog.getByRole('button', { name: 'Save correction' }).click();
   await expect(dialog).toHaveCount(0);
+  await expect(timeline.locator('.status-tag[data-status="given"]')).toHaveText('Given at 8:12 AM');
   await expect(timelineActual).toHaveCount(0);
 
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -544,7 +546,8 @@ test('adjusts the remaining day after a late wake and a late administration', as
   await page.screenshot({ path: testInfo.outputPath('record-outcome-desktop.png') });
   await record.getByRole('button', { name: 'Save outcome' }).click();
   await expect(record).toHaveCount(0);
-  await expect(timeline.getByText('Given', { exact: true })).toBeVisible();
+  await expect(timeline.locator('.status-tag[data-status="given"]')).toHaveText('Given at 1:17 PM');
+  await expect(given.locator('.status-tag')).toHaveText('Given at 1:17 PM');
   await expect(timeline.getByText(/^(?:Loading )?Actual\b/i)).toHaveCount(0);
   await expect(page.getByText('Schedule ready')).toBeVisible();
   await expect(page.getByText('Schedule from 9:17 AM')).toBeVisible();

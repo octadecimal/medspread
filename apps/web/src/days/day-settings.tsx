@@ -1,18 +1,19 @@
 import type { Immutable } from '@hookstate/core';
 import { Temporal } from '@js-temporal/polyfill';
 import { useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import type {
   AssignedMeeting, DayEdit, DayEditResult, DayPlan, DayRefreshChange, DaySource, EditScope, FieldError, LocalWindow, Medication, Meeting, Patient,
   PatientMeetings, PatientRegimen, RegimenMedication,
 } from '@medspread/contracts';
 import { MedicationRuleFields, patientWindowTimingLabel, readMedication } from '../catalog/Medications';
 import { LoadError, useResource } from '../catalog/resource';
-import { PatientPanel, type PatientTab } from '../patients/patient-tabs';
+import { PatientPanel, patientUrl, type PatientTab } from '../patients/patient-tabs';
 import { formatTime, formatWindow, TimeField } from '../time';
 import { useDay, useRecordWrite } from './day-store';
+import { doseHeadingId } from './dose-checklist';
 import { PatientDay } from './patient-day';
-import { ScheduleProblems } from './schedule-review';
+import { timingConflictsHeadingId, useScheduleReview, type ReviewTarget } from './schedule-review';
 import { useScheduleUpdates } from './schedule-updates';
 
 export function WindowFields({ window, required }: { window: Readonly<LocalWindow> | null; required: boolean }) {
@@ -42,9 +43,9 @@ function ScopeFields({ date }: { date: string }) {
 const sourceLabels = { day: 'Daily override', patient: 'Patient setting', clinic: 'Clinic setting' };
 
 type Editor =
-  | { kind: 'medication'; entry?: Immutable<RegimenMedication>; remove?: boolean }
+  | { kind: 'medication'; entry?: Immutable<RegimenMedication>; remove?: boolean; reviewTiming?: boolean }
   | { kind: 'meeting'; entry?: Immutable<AssignedMeeting>; remove?: boolean }
-  | { kind: 'window' }
+  | { kind: 'window'; review?: boolean }
   | { kind: 'refresh' };
 
 function MedicationFields({ editor, rows, choices, errors }: {
@@ -68,7 +69,7 @@ function MedicationFields({ editor, rows, choices, errors }: {
       )}
       {editor.remove && <p>Remove {initial?.rules.name}?</p>}
       {selected && !editor.remove && <MedicationRuleFields key={id} row={selected} rows={rows} errors={errors}
-        windowTimingOverride={initial?.rules.windowTimingOverride} />}
+        windowTimingOverride={initial?.rules.windowTimingOverride} timingReview={editor.reviewTiming ? editor : undefined} />}
     </>
   );
 }
@@ -191,6 +192,10 @@ function EditForm({ editor, day, revision, medications, meetings, reload, save, 
   const needsCatalog = assigning || (editor.kind === 'medication' && !editor.remove);
   const catalog = useResource<(Medication | Meeting)[]>(catalogPath, [], needsCatalog || medicationRefresh === true);
   const write = useRecordWrite(reload);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    if (editor.kind === 'window' && editor.review) heading.current?.focus();
+  }, [editor]);
   const stale = original.revision !== revision || (write.error?.status === 409 && write.error.code !== 'pinned-cancellation');
   const catalogRows = catalog.data.get({ noproxy: true });
   const medicationRows = catalogRows.filter((row): row is Immutable<Medication> => 'requiredCount' in row);
@@ -232,7 +237,7 @@ function EditForm({ editor, day, revision, medications, meetings, reload, save, 
   }
   return (
     <form className={embedded ? undefined : 'card'} onSubmit={(event) => void submit(event)}>
-      {!embedded && <h3>{action}</h3>}
+      {!embedded && <h3 ref={heading} tabIndex={editor.kind === 'window' && editor.review ? -1 : undefined}>{action}</h3>}
       {editor.kind === 'medication' && <MedicationFields editor={editor}
         rows={medicationRows}
         choices={choices.filter((row): row is Immutable<Medication> => 'requiredCount' in row)} errors={write.error?.status === 400 ? write.error.fields : undefined} />}
@@ -260,7 +265,7 @@ function EditForm({ editor, day, revision, medications, meetings, reload, save, 
 
 type SettingsSection = Exclude<PatientTab, 'Schedule'>;
 
-export function DaySettings({ section, day, revision, medications, meetings, archived, reload, save }: {
+export function DaySettings({ section, day, revision, medications, meetings, archived, reload, save, review }: {
   section: SettingsSection;
   day: Immutable<DayPlan> | null;
   revision: string;
@@ -269,10 +274,21 @@ export function DaySettings({ section, day, revision, medications, meetings, arc
   archived: boolean;
   reload: () => void;
   save: Parameters<typeof EditForm>[0]['save'];
+  review?: Editor | 'meetings';
 }) {
   const [editor, setEditor] = useState<Editor | null>(null);
-  const medicationScreen = !archived && editor?.kind === 'medication' && !editor.remove;
+  const meetingHeading = useRef<HTMLHeadingElement>(null);
   const medicationHeading = useRef<HTMLHeadingElement>(null);
+  const handledReview = useRef<Editor>();
+  useLayoutEffect(() => {
+    if (review === 'meetings') meetingHeading.current?.focus();
+    else if (review && handledReview.current !== review) {
+      handledReview.current = review;
+      setEditor(review);
+      if (review.kind === 'medication') medicationHeading.current?.focus();
+    }
+  }, [review]);
+  const medicationScreen = !archived && editor?.kind === 'medication' && !editor.remove;
   const wasMedicationScreen = useRef(false);
   useLayoutEffect(() => {
     if (wasMedicationScreen.current !== medicationScreen) {
@@ -328,7 +344,7 @@ export function DaySettings({ section, day, revision, medications, meetings, arc
       </section>}
       {section === 'Meetings' && <section className="card">
         <div className="page-heading">
-          <h3>{day ? 'Day meetings' : 'Ongoing meetings from this date'}</h3>
+          <h3 ref={meetingHeading} tabIndex={-1}>{day ? 'Day meetings' : 'Ongoing meetings from this date'}</h3>
           {!archived && <button type="button" onClick={() => setEditor({ kind: 'meeting' })}>Assign meeting</button>}
         </div>
         {meetings.length === 0 && <p className="muted">No meetings assigned.</p>}
@@ -403,7 +419,9 @@ export function DayWorkspace({ patient, date, canCreate, active, patientSettings
   patientSettings?: ReactNode; onPatientChanged: () => void;
   onDayChanged?: () => void;
 }) {
+  const navigate = useNavigate();
   const [visited, setVisited] = useState(() => new Set([active]));
+  const [review, setReview] = useState<Editor | 'meetings'>();
   if (!visited.has(active)) setVisited(new Set([...visited, active]));
 
   const patientPath = '/patients/' + patient.id;
@@ -450,11 +468,28 @@ export function DayWorkspace({ patient, date, canCreate, active, patientSettings
   const settings = daySettings ?? ongoing.settings;
   const dayError = failure && !missing ? <LoadError message={failure} retry={resource.retry} /> : null;
   const selectDate = <p className="card muted">Select a date to view the patient day.</p>;
+  const scheduleBusy = loading || Boolean(failure) || schedule.busy;
+
+  function reviewSettings(target: ReviewTarget) {
+    if (target === 'checklist' || (typeof target === 'object' && 'doseId' in target)) {
+      const heading = target === 'checklist' ? 'dose-checklist-heading' : doseHeadingId(target.doseId);
+      void navigate(patientUrl(patient.id, 'Schedule', date) + '#' + encodeURIComponent(heading));
+      return;
+    }
+    const entry = typeof target === 'string' ? undefined : day?.medications.find(({ medicationId }) => medicationId === target.medicationId);
+    setReview(entry ? { kind: 'medication', entry, reviewTiming: true } : target === 'meetings' ? target : { kind: 'window', review: true });
+    void navigate(patientUrl(patient.id, entry ? 'Medications' : target === 'meetings' ? 'Meetings' : 'Settings', date));
+  }
+
+  const scheduleReview = useScheduleReview({ day, archived, busy: scheduleBusy, onScheduleTab: active === 'Schedule',
+    refresh, schedule, review: reviewSettings, timingHref: patientUrl(patient.id, 'Schedule', date) + '#' + timingConflictsHeadingId });
 
   function editSection(section: 'Medications' | 'Meetings') {
     return <PatientPanel tab={section} active={active}>
       {active === section && (dayError || (ongoing.failure && <LoadError message={ongoing.failure} retry={ongoing.reload} />))}
-      {visited.has(section) && settings && <DaySettings section={section} archived={archived} {...settings} />}
+      {visited.has(section) && settings && <DaySettings section={section} archived={archived} {...settings}
+        review={section === 'Meetings' && active === section && review === 'meetings' ? review
+          : section === 'Medications' && active === section && review && review !== 'meetings' && review.kind === 'medication' ? review : undefined} />}
       {!date && selectDate}
       {date && !settings && !dayError && !ongoing.failure && <p role="status">Loading {section.toLowerCase()}...</p>}
     </PatientPanel>;
@@ -465,13 +500,7 @@ export function DayWorkspace({ patient, date, canCreate, active, patientSettings
       {schedule.notice && <div>{schedule.notice.message}</div>}
     </div>
     {schedule.busy && <p role="status">Updating the remaining schedule…</p>}
-    {day && !archived && !schedule.busy && (day.scheduleStatus === 'needs-review' || schedule.failure) && <section className="day-notice" aria-label="Schedule update">
-      <p role="alert"><strong>Change saved. Schedule needs review.</strong></p>
-      {schedule.failure?.message && <p>{schedule.failure.message}</p>}
-      {schedule.failure?.result && <ScheduleProblems day={day} result={schedule.failure.result} />}
-      <button type="button" onClick={schedule.retry}>{!schedule.failure || schedule.failure.fullDayRetry
-        ? 'Recalculate all remaining doses' : 'Retry schedule update'}</button>
-    </section>}
+    {scheduleReview.notice}
     <PatientPanel tab="Schedule" active={active}>
       {dayError}
       {!date && canCreate && selectDate}
@@ -491,14 +520,15 @@ export function DayWorkspace({ patient, date, canCreate, active, patientSettings
         {write.failure && <p className="error" role="alert">{write.failure}</p>}
       </div>}
       {visited.has('Schedule') && day && <PatientDay day={day} patientName={patient.name} archived={archived}
-        loading={loading || Boolean(failure) || schedule.busy} refresh={refresh} schedule={schedule} />}
+        loading={scheduleBusy} refresh={refresh} schedule={schedule} timing={scheduleReview.timing} review={reviewSettings} />}
     </PatientPanel>
     {editSection('Medications')}
     {editSection('Meetings')}
     <PatientPanel tab="Settings" active={active}>
       {active === 'Settings' && dayError}
       {visited.has('Settings') && <>
-        {daySettings && <DaySettings section="Settings" archived={archived} {...daySettings} />}
+        {daySettings && <DaySettings section="Settings" archived={archived} {...daySettings}
+          review={active === 'Settings' && review && review !== 'meetings' && review.kind === 'window' ? review : undefined} />}
         {patientSettings}
       </>}
     </PatientPanel>

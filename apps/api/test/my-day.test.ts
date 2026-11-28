@@ -203,9 +203,9 @@ it('returns only the signed-in patient’s clinic day, publishing fresh approved
 
   const medicationSnapshot = JSON.stringify(first!.medication);
   const recorded = vi.spyOn(administrationReads, 'readRecordedAdministrations').mockResolvedValue([
-    { id: 'scheduled', medication: medicationSnapshot, status: 'given', scheduledAt: date + 'T16:15:00.000Z', occurredAt: date + 'T18:15:00.000Z' },
-    { id: 'actual-only', medication: medicationSnapshot, status: 'given', scheduledAt: null, occurredAt: date + 'T16:30:00.000Z' },
-    { id: 'untimed', medication: medicationSnapshot, status: 'refused', scheduledAt: null, occurredAt: null },
+    { id: 'scheduled', medication: medicationSnapshot, status: 'given', scheduledAt: date + 'T16:15:00.000Z', occurredAt: date + 'T18:15:00.000Z', ownerDate: date },
+    { id: 'actual-only', medication: medicationSnapshot, status: 'given', scheduledAt: null, occurredAt: date + 'T16:30:00.000Z', ownerDate: date },
+    { id: 'untimed', medication: medicationSnapshot, status: 'refused', scheduledAt: null, occurredAt: null, ownerDate: date },
   ]);
   const { body: ordered } = await session.get(dayUrl).expect(200);
   expect(ordered.items.map((item: { id: string; kind: string }) => item.kind === 'meeting' ? 'meeting' : item.id))
@@ -270,7 +270,7 @@ it('returns only the signed-in patient’s clinic day, publishing fresh approved
   }).expect(201);
   await session.post('/api/auth/login').send({ username: patient.username, password: 'test' }).expect(200);
   await session.get(dayUrl).expect(200, {
-    ...unavailable, date: receivingDate, items: [{ ...firstSlot, status: 'given', occurredAt: receivedAt, windowEndAt: null }],
+    ...unavailable, date: receivingDate, items: [{ ...firstSlot, status: 'given', occurredAt: receivedAt, windowEndAt: null, ownerDate: date }],
   });
   await nextStaff.get(patientPath + '/days/' + receivingDate).expect(404);
 });

@@ -73,10 +73,10 @@ export function readRecordedAdministrations(manager: EntityManager, patientId: s
   return effectiveAdministrations(manager, patientId)
     .select('dose.id', 'id').addSelect('dose.medication', 'medication').addSelect('event.status', 'status')
     .addSelect("CASE WHEN owner.schedule_status != 'draft' THEN event.planned_at END", 'scheduledAt')
-    .addSelect('event.occurred_at', 'occurredAt')
+    .addSelect('event.occurred_at', 'occurredAt').addSelect('owner.date', 'ownerDate')
     .andWhere("event.status != 'pending' AND (owner.date = :date OR event.receiving_date = :date)", { date })
     .getRawMany<{
       id: string; medication: string; status: Exclude<AdministrationStatus, 'pending'>;
-      scheduledAt: string | null; occurredAt: string | null;
+      scheduledAt: string | null; occurredAt: string | null; ownerDate: string;
     }>();
 }

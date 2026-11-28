@@ -39,8 +39,10 @@ export class MyDayService {
       const day = await manager.findOneBy(DayPlanEntity, { patientId, date });
       const plan = await readApprovedSchedule(manager, day, patient, timezone);
       const records = await readRecordedAdministrations(manager, patientId, date);
-      const medications = new Map(records.map(({ id, medication, status, scheduledAt, occurredAt }) =>
-        [id, medicationItem(id, JSON.parse(medication) as RegimenMedication, status, scheduledAt, occurredAt)]));
+      const medications = new Map(records.map(({ id, medication, status, scheduledAt, occurredAt, ownerDate }) => [id, {
+        ...medicationItem(id, JSON.parse(medication) as RegimenMedication, status, scheduledAt, occurredAt),
+        ...(status === 'given' && occurredAt && ownerDate !== date && { ownerDate }),
+      }]));
       const items: MyDayItem[] = [];
 
       if (plan) {

@@ -9,6 +9,19 @@ export const statusLabels: Record<DoseStatus, string> = {
   pending: 'Pending', delayed: 'Delayed', given: 'Given', missed: 'Missed', refused: 'Refused', cancelled: 'Cancelled',
 };
 
+export function GivenAt({ instant, label }: { instant: string; label: string }) {
+  return <>Given at <time dateTime={instant}>{label}</time></>;
+}
+
+export function DoseStatusTag({ day, dose }: {
+  day: Immutable<DayPlan>; dose: Pick<DayPlan['obligations'][number], 'id' | 'status'>;
+}) {
+  const givenAt = dose.status === 'given' ? day.givenAtByObligation?.[dose.id] : undefined;
+  return <span className="status-tag" data-status={dose.status}>
+    {givenAt ? <GivenAt instant={givenAt} label={plannedTime(givenAt, day.date, day.timezone)} /> : statusLabels[dose.status]}
+  </span>;
+}
+
 export const recordStatuses = ['given', 'delayed', 'missed', 'refused'] as const satisfies readonly AdministrationStatus[];
 
 export type DoseDialogSelection = DialogTrigger & {
@@ -54,7 +67,7 @@ export const DoseChecklist = memo(function DoseChecklist({ day, archived, busy, 
         return <li key={dose.id} aria-labelledby={headingId}>
           <div className="dose-heading">
             <h3 id={headingId} tabIndex={-1}>{rules.name} <span className="muted">· Dose {dose.ordinal}</span></h3>
-            <span className="status-tag" data-status={dose.status}>{statusLabels[dose.status]}</span>
+            <DoseStatusTag day={day} dose={dose} />
           </div>
           {details && <p>{details}</p>}
           <p className="muted">{dose.currentPlannedAt ? 'Planned ' + plannedTime(dose.currentPlannedAt, day.date, day.timezone) : 'Unscheduled'}</p>

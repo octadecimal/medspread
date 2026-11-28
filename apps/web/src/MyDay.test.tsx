@@ -69,6 +69,21 @@ it.each([
   expect(unscheduled.getByText('Given')).toBeTruthy();
 });
 
+it('includes the clinic date for an unscheduled Given carried in from a different owner day', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-11-24T17:00:00Z'));
+  const day: PatientDay = { date: '2026-11-24', timezone: 'America/Los_Angeles', scheduleStatus: 'unavailable', items: [
+    { id: 'carry', name: 'Carried medication', kind: 'medication', status: 'given', scheduledAt: null,
+      occurredAt: '2026-11-24T08:00:00Z', ownerDate: '2026-11-23', windowEndAt: null, strengthForm: '', doseInstructions: '' },
+  ] };
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(Response.json(day)));
+  await act(async () => { render(<MyDay />); });
+  const carried = within(screen.getByRole('listitem', { name: 'Carried medication' }));
+  expect(carried.getByText('Unscheduled')).toBeTruthy();
+  expect(carried.getByText('2026-11-24 12:00 AM -08:00').closest('.status-tag')?.textContent)
+    .toBe('Given at 2026-11-24 12:00 AM -08:00');
+});
+
 it.each(['pending', 'delayed'] as const)('keeps an overdue %s dose next until resolved', async (status) => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-11-24T15:00:00Z'));

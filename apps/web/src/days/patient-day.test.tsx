@@ -328,7 +328,7 @@ it('defaults to the clinic time on first selecting Given and retains the edited 
 
 it('blocks infeasible results and requires another generate after a stale response', async () => {
   let feasible = false;
-  let day = initialDay;
+  let day: DayPlan = { ...initialDay, medications: [{ ...medication, id: 'med-on-day', source: 'day' }] };
   let applies = 0;
   const { user, request, open } = setup((path) => {
     if (path.endsWith('/schedule-apply')) {
@@ -353,15 +353,20 @@ it('blocks infeasible results and requires another generate after a stale respon
   }, () => day);
   await open();
   await user.click(await screen.findByRole('button', { name: 'Generate schedule' }));
-  await screen.findByText('Meeting blocks the required slot.');
-  const results = within(screen.getByRole('region', { name: 'Schedule results' }));
-  expect(results.getByRole('heading', { name: 'Example tablet · Dose 1' })).toBeTruthy();
-  expect(results.queryByRole('heading', { name: /no feasible schedule/i })).toBeNull();
+  const conflicts = within(await screen.findByRole('region', { name: 'Timing conflicts' }));
+  const results = within(screen.getByRole('region', { name: 'Schedule needs review' }));
+  expect(conflicts.getByText((_, node) => node?.textContent === 'Example tablet · Dose 1')).toBeTruthy();
+  expect(conflicts.queryByRole('button', { name: 'Show on timeline' })).toBeNull();
+  expect(screen.queryByRole('region', { name: 'Schedule status' })).toBeNull();
+  expect(results.queryByRole('button', { name: 'Retry schedule update' })).toBeNull();
   expect(request.mock.calls.some(([path]) => String(path).endsWith('/schedule-apply'))).toBe(false);
+  await user.click(conflicts.getByRole('button', { name: 'Review timing' }));
+  expect(document.activeElement).toBe(await screen.findByRole('heading', { name: 'Day meetings' }));
+  await user.click(screen.getByRole('tab', { name: 'Schedule' }));
   feasible = true;
   await user.click(screen.getByRole('button', { name: 'Generate schedule' }));
   await screen.findByText('This day changed. Generate again using the refreshed settings.');
-  await within(screen.getByRole('region', { name: 'Schedule status' })).findByText('Schedule needs updating');
+  await screen.findByRole('region', { name: 'Schedule needs review' });
   expect(applies).toBe(1);
   await user.click(screen.getByRole('button', { name: 'Generate schedule' }));
   await screen.findByText('Schedule ready');
@@ -370,13 +375,109 @@ it('blocks infeasible results and requires another generate after a stale respon
   expect(applies).toBe(2);
 });
 
+it('shows specific timing conflicts below the timeline and highlights only affected scheduled doses', async () => {
+  const reviewed = { ...medication, id: 'med-on-day', source: 'day' as const,
+    rules: { ...medication.rules, minIntervalMinutes: 240 } };
+  const next = [2, 3, 4].map((ordinal) => ({ ...dose, id: 'dose-' + ordinal, ordinal, medication: reviewed,
+    currentPlannedAt: date + 'T20:00:00Z' }));
+  const anchor = { ...dose, id: 'given', status: 'given' as const, medication: reviewed, currentPlannedAt: date + 'T16:00:00Z' };
+  const unplannedMed = { ...medication, id: 'unplanned-med-on-day', medicationId: 'unplanned-med', source: 'day' as const,
+    rules: { ...medication.rules, name: 'Unplanned tablet' } };
+  const unplanned = { ...dose, id: 'unplanned', dayMedicationId: unplannedMed.id, medication: unplannedMed };
+  const unrelated = { ...dose, id: 'other', currentPlannedAt: next[0]!.currentPlannedAt,
+    medication: { ...medication, medicationId: 'other', rules: { ...medication.rules, name: 'Other tablet' } } };
+  const day: DayPlan = { ...initialDay, scheduleStatus: 'needs-review', medications: [reviewed, unplannedMed], obligations: [anchor, ...next, unrelated, unplanned] };
+  const { user, open } = setup((path) => path === '/api/medications' ? Response.json([]) : Response.json({ id: 'proposal', result: {
+    status: 'infeasible', inputVersion: 1, assignments: [], unresolved: [...next.map(({ id }) => id), unrelated.id, unplanned.id],
+    conflicts: [{ ruleId: 'minimum-interval', message: 'Minimum spacing does not fit.', medicationIds: ['med'], obligationIds: [anchor.id, ...next.map(({ id }) => id)] },
+      { ruleId: 'fixed-time', message: 'Required time does not fit.', medicationIds: [unplannedMed.medicationId], obligationIds: [unplanned.id] },
+      { ruleId: 'required-count', message: 'Review the daily dose count.', medicationIds: [], obligationIds: [] }],
+  } }), () => day);
+  await open();
+  await user.click(await screen.findByRole('button', { name: 'Recalculate all remaining doses' }));
+  const card = await screen.findByRole('region', { name: 'Timing conflicts' });
+  const timeline = screen.getByRole('region', { name: 'Daily timeline' });
+  expect(timeline.nextElementSibling).toBe(card);
+  const review = within(screen.getByRole('region', { name: 'Schedule needs review' }));
+  expect(screen.getAllByRole('heading', { name: 'Schedule needs review' })).toHaveLength(1);
+  expect(review.getByText('The schedule couldn’t be updated.')).toBeTruthy();
+  expect(review.getByText('Previous scheduled times are still shown.')).toBeTruthy();
+  expect(review.getByText('Review the daily dose count.')).toBeTruthy();
+  expect(review.queryByText(/Example tablet|Other tablet|Change saved|Minimum spacing/)).toBeNull();
+  expect(within(card).queryByText(/Other tablet|Minimum spacing|Required time/)).toBeNull();
+  expect(within(card).getByText((_, node) => node?.textContent === 'Example tablet · Doses 2–4')).toBeTruthy();
+  expect(within(card).getByText((_, node) => node?.textContent === 'Unplanned tablet · Dose 1')).toBeTruthy();
+  await user.click(review.getByRole('link', { name: 'View timing conflicts' }));
+  expect(document.activeElement).toBe(within(card).getByRole('heading', { name: 'Timing conflicts' }));
+  await user.click(within(card).getByRole('button', { name: 'Show on timeline' }));
+  const highlighted = timeline.querySelectorAll('[data-timing-conflict]');
+  expect(highlighted).toHaveLength(3);
+  expect(Array.from(highlighted, (row) => row.textContent)).toEqual([
+    expect.stringContaining('Example tabletDose 2'), expect.stringContaining('Example tabletDose 3'), expect.stringContaining('Example tabletDose 4'),
+  ]);
+  expect(document.activeElement).toBe(highlighted[0]);
+  await user.click(within(card).getAllByRole('button', { name: 'Review timing' })[0]!);
+  expect(await screen.findByRole('tab', { name: 'Timing', selected: true })).toBeTruthy();
+  expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Edit medication' }));
+  expect(screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Minimum interval (minutes)' }).value).toBe('240');
+  await user.click(screen.getByRole('tab', { name: 'Basics' }));
+  await user.click(review.getByRole('link', { name: 'View timing conflicts' }));
+  expect(document.activeElement).toBe(within(card).getByRole('heading', { name: 'Timing conflicts' }));
+  await user.click(within(card).getAllByRole('button', { name: 'Review timing' })[0]!);
+  expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Edit medication' }));
+  expect(screen.getByRole('tab', { name: 'Timing', selected: true })).toBeTruthy();
+  await user.click(review.getByRole('link', { name: 'View timing conflicts' }));
+  await user.click(review.getByRole('button', { name: 'Recalculate all remaining doses' }));
+  await screen.findByRole('region', { name: 'Timing conflicts' });
+  expect(timeline.querySelectorAll('[data-timing-conflict]')).toHaveLength(0);
+});
+
+it('opens the affected dose time control from a timing conflict involving a pin', async () => {
+  const planned = date + 'T20:00:00Z';
+  const day: DayPlan = { ...initialDay, scheduleStatus: 'approved', obligations: [{ ...dose, currentPlannedAt: planned, pinnedAt: planned }] };
+  const { user, open } = setup(() => Response.json({ id: 'proposal', result: {
+    status: 'infeasible', inputVersion: 1, assignments: [], unresolved: ['dose'],
+    conflicts: [{ ruleId: 'pinned-time', message: 'The pinned time conflicts.', obligationIds: ['dose'], medicationIds: ['med'] }],
+  } }), () => day);
+  await open();
+  await user.click(await screen.findByRole('button', { name: 'Generate schedule' }));
+  const timing = within(await screen.findByRole('region', { name: 'Timing conflicts' }));
+  await user.click(timing.getByRole('button', { name: 'Review timing' }));
+  const checklist = within(screen.getByRole('region', { name: 'Dose checklist' }));
+  expect(document.activeElement).toBe(checklist.getByRole('heading', { name: 'Example tablet · Dose 1' }));
+  await user.click(checklist.getByRole('button', { name: 'Edit dose time' }));
+  expect(await screen.findByRole('dialog', { name: 'Set dose time' })).toBeTruthy();
+});
+
+it('reports a search limit as inconclusive and retries the same schedule request', async () => {
+  const { user, open, request } = setup(() => Response.json({ id: 'proposal', result: {
+    status: 'search-limit', inputVersion: 1, assignments: [], unresolved: ['dose'],
+    conflicts: [{ ruleId: 'search-budget', message: 'The search budget expired.', medicationIds: [], obligationIds: [] },
+      { ruleId: 'minimum-interval', message: 'Minimum spacing does not fit.', medicationIds: ['med'], obligationIds: ['dose'] }],
+  } }));
+  await open();
+  await user.click(await screen.findByRole('button', { name: 'Generate schedule' }));
+  const review = within(await screen.findByRole('region', { name: 'Schedule needs review' }));
+  expect(review.getByText('The search ended before finding a complete schedule or proving that none exists.')).toBeTruthy();
+  expect(review.queryByText(/couldn’t be updated|search budget expired|Minimum spacing|Example tablet/)).toBeNull();
+  await user.click(review.getByRole('button', { name: 'Retry schedule update' }));
+  const previews = request.mock.calls.filter(([url]) => String(url).endsWith('/schedule-preview'));
+  expect(previews).toHaveLength(2);
+  expect(previews.map(([, options]) => JSON.parse(String(options?.body)).expectedVersion)).toEqual([1, 1]);
+  expect(request.mock.calls.some(([url]) => String(url).endsWith('/schedule-apply'))).toBe(false);
+  await user.click(review.getByText('Schedule options'));
+  expect(review.getByRole('button', { name: 'Adjust remaining day' })).toBeTruthy();
+  expect(review.queryByRole('button', { name: 'Generate schedule' })).toBeNull();
+});
+
 const previousDate = '2026-11-23';
-it('keeps the entered adjustment on conflict and displays the saved cutoff after success', async () => {
+it.each(['adjustment', 'full day'] as const)('recovers from an adjustment conflict with the %s schedule', async (scope) => {
   let feasible = false;
   let day = { ...initialDay, scheduleFrom: date + 'T16:00:00.000Z' };
   const { open, user, request } = setup((path) => {
     if (path.endsWith('/schedule-apply')) {
-      day = { ...day, version: 2, scheduleStatus: 'approved', scheduleFrom: date + 'T17:17:00.000Z' };
+      day = { ...day, version: 2, scheduleStatus: 'approved',
+        scheduleFrom: date + (scope === 'adjustment' ? 'T17:17:00.000Z' : 'T16:00:00.000Z') };
       return Response.json(day);
     }
     return Response.json({ id: 'proposal', result: {
@@ -398,11 +499,28 @@ it('keeps the entered adjustment on conflict and displays the saved cutoff after
   expect(minute.value).toBe('17');
   expect(request.mock.calls.some(([path]) => String(path).endsWith('/schedule-apply'))).toBe(false);
   feasible = true;
-  await user.click(dialog.getByRole('button', { name: 'Update remaining schedule' }));
-  await screen.findByText('Schedule from 9:17 AM');
+  if (scope === 'adjustment') {
+    await user.click(dialog.getByRole('button', { name: 'Update remaining schedule' }));
+    await screen.findByText('Schedule from 9:17 AM');
+  } else {
+    await user.click(dialog.getByRole('button', { name: 'Close' }));
+    const review = within(screen.getByRole('region', { name: 'Schedule needs review' }));
+    await user.click(review.getByRole('button', { name: 'Adjust remaining day' }));
+    expect(screen.getByLabelText<HTMLInputElement>('Resume medications at minute').value).toBe('17');
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    await user.click(review.getByText('Schedule options'));
+    expect(review.getAllByRole('button', { name: 'Adjust remaining day' })).toHaveLength(1);
+    await user.click(review.getByRole('button', { name: 'Generate schedule' }));
+    await screen.findByText('Schedule ready');
+    expect(screen.getByText('Schedule from 8:00 AM')).toBeTruthy();
+  }
   expect(screen.queryByRole('dialog')).toBeNull();
-  const preview = request.mock.calls.find(([path]) => String(path).endsWith('/schedule-preview'));
-  expect(JSON.parse(String(preview?.[1]?.body))).toMatchObject({ scheduleFrom: date + 'T09:17:00-08:00' });
+  const previews = request.mock.calls.filter(([path]) => String(path).endsWith('/schedule-preview'))
+    .map(([, options]) => JSON.parse(String(options?.body)));
+  expect(previews).toHaveLength(2);
+  expect(previews[0]).toMatchObject({ scheduleFrom: date + 'T09:17:00-08:00' });
+  if (scope === 'adjustment') expect(previews[1]).toMatchObject({ scheduleFrom: date + 'T09:17:00-08:00' });
+  else expect(previews[1]).not.toHaveProperty('scheduleFrom');
 });
 
 const recorded: AdministrationEvent = {
@@ -489,21 +607,24 @@ it('keeps a draft day manual after a window edit', async () => {
   expect(previews).toHaveLength(0);
 });
 
-it('keeps an infeasible edit saved and retries the schedule without resaving the edit', async () => {
+it('keeps an infeasible edit saved and recalculates remaining doses without resaving the edit', async () => {
   const { edit, complete, previews, writes, user } = setupWindowSchedule();
   await edit('9');
   expect(previews).toHaveLength(1);
   await act(async () => previews[0]!.respond(Response.json({ id: 'conflict', result: {
     status: 'infeasible', inputVersion: 2, assignments: [], unresolved: ['dose'],
-    conflicts: [{ ruleId: 'pinned-time', obligationIds: ['dose'], medicationIds: [], message: 'The pinned time conflicts.' }],
+    conflicts: [{ ruleId: 'pinned-time', obligationIds: [], medicationIds: [], message: 'The pinned time conflicts.' }],
   } })));
-  await screen.findByText('Change saved. Schedule needs review.');
-  expect(screen.getByText('The pinned time conflicts.')).toBeTruthy();
-  await user.click(screen.getByRole('button', { name: 'Retry schedule update' }));
+  const review = within(await screen.findByRole('region', { name: 'Schedule needs review' }));
+  expect(review.getByText('Change saved.')).toBeTruthy();
+  expect(review.getByText('The pinned time conflicts.')).toBeTruthy();
+  expect(review.getByRole('button', { name: 'Review dose checklist' })).toBeTruthy();
+  expect(review.getByText('Use Set dose time or Edit dose time in the dose checklist.')).toBeTruthy();
+  await user.click(review.getByRole('button', { name: 'Recalculate all remaining doses' }));
   expect(previews.map(({ version }) => version)).toEqual([2, 2]);
   await complete(1);
   await screen.findByText('Schedule updated · 1 dose moved');
-  expect(screen.queryByText('Change saved. Schedule needs review.')).toBeNull();
+  expect(screen.queryByRole('region', { name: 'Schedule needs review' })).toBeNull();
   expect(writes).toHaveBeenCalledOnce();
 });
 
@@ -543,7 +664,8 @@ it.each(['record', 'correct'])('automatically replans after a same-day Given %s'
       ownerDay: day, obligation: first, latestEventId: previous.id, effectiveEventId: previous.id, events: [previous],
     } : { ownerDay: day, obligation: first }));
     if (path === eventPath || path === '/api/events/event/corrections') {
-      day = { ...day, version: 2, scheduleStatus: 'needs-review', obligations: [given, pending] };
+      day = { ...day, version: 2, scheduleStatus: 'needs-review', obligations: [given, pending],
+        givenAtByObligation: { [given.id]: date + 'T' + actualTime + ':00-08:00' } };
       return Response.json({ event: recorded, obligation: given, ownerDayVersion: 2, scheduleStatusBeforeRecord: 'approved' });
     }
     if (path.endsWith('/schedule-preview')) return Response.json({ id: 'proposal', result });
@@ -572,6 +694,10 @@ it.each(['record', 'correct'])('automatically replans after a same-day Given %s'
   await timeline.findByText((_, element) => element?.textContent === (correcting ? '2:00 PM' : '1:30 PM'),
     { selector: '.timeline-slot-heading' });
   await screen.findByText('Schedule updated · 1 dose moved');
+  const badgeTime = correcting ? '12:00 PM' : '11:30 AM';
+  expect(timeline.getByText(badgeTime).closest('.status-tag')?.textContent).toBe('Given at ' + badgeTime);
+  expect(firstRow.getByText(badgeTime).closest('.status-tag')?.textContent).toBe('Given at ' + badgeTime);
+  expect(firstRow.getByText('Planned 8:00 AM')).toBeTruthy();
   expect(screen.queryByRole('dialog')).toBeNull();
   const writes = request.mock.calls.filter(([, options]) => options?.method === 'POST')
     .map(([path, options]) => ({ path, body: JSON.parse(String(options?.body)) }));
@@ -582,6 +708,21 @@ it.each(['record', 'correct'])('automatically replans after a same-day Given %s'
     { path: '/api/days/day/schedule-apply', body: { expectedVersion: 2, proposalId: 'proposal' } },
   ]);
   expect(writes[1]?.body).not.toHaveProperty('scheduleFrom');
+});
+
+it('shows the clinic date of a cross-day actual and keeps a legacy Given badge', async () => {
+  const day: DayPlan = { ...initialDay, scheduleStatus: 'approved', obligations: [
+    { ...dose, status: 'given', currentPlannedAt: date + 'T16:00:00Z' },
+    { ...dose, id: 'legacy', ordinal: 2, status: 'given', currentPlannedAt: date + 'T20:00:00Z' },
+  ], givenAtByObligation: { [dose.id]: '2026-11-25T08:00:00Z' } };
+  const { open } = setup(() => Response.json(null, { status: 404 }), () => day);
+  await open();
+  for (const region of ['Daily timeline', 'Dose checklist']) {
+    const view = within(await screen.findByRole('region', { name: region }));
+    expect(view.getByText('2026-11-25 12:00 AM -08:00').closest('.status-tag')?.textContent)
+      .toBe('Given at 2026-11-25 12:00 AM -08:00');
+    expect(view.getByText('Given', { exact: true })).toBeTruthy();
+  }
 });
 
 it.each(['infeasible', 'stale', 'error', 'unconfirmed', 'intervening edit'])('keeps a saved Given after an automatic schedule %s', async (failure) => {
@@ -613,16 +754,35 @@ it.each(['infeasible', 'stale', 'error', 'unconfirmed', 'intervening edit'])('ke
   await user.click(first.getByRole('button', { name: 'Given' }));
   const dialog = within(await screen.findByRole('dialog'));
   await user.click(await dialog.findByRole('button', { name: 'Save outcome' }));
-  const review = within(await screen.findByRole('region', { name: 'Schedule update' }));
-  expect(review.getByText('Change saved. Schedule needs review.')).toBeTruthy();
-  expect(review.getByRole('button', { name: 'Retry schedule update' })).toBeTruthy();
+  const review = within(await screen.findByRole('region', { name: 'Schedule needs review' }));
+  expect(review.getByText('Dose record saved.')).toBeTruthy();
+  expect(review.getByText('Previous scheduled times are still shown.')).toBeTruthy();
+  if (failure === 'infeasible') {
+    const timing = within(await screen.findByRole('region', { name: 'Timing conflicts' }));
+    expect(timing.getByText((_, node) => node?.textContent === 'Example tablet · Dose 2')).toBeTruthy();
+    expect(review.queryByText('Minimum spacing does not fit.')).toBeNull();
+    expect(review.queryByRole('button', { name: 'Retry schedule update' })).toBeNull();
+  } else {
+    expect(review.getByRole('button', { name: 'Retry schedule update' })).toBeTruthy();
+  }
   if (failure === 'intervening edit') {
     day = { ...day, version: 3 };
     await user.click(review.getByRole('button', { name: 'Retry schedule update' }));
     await screen.findByRole('button', { name: 'Recalculate all remaining doses' });
     expect(request.mock.calls.filter(([url]) => String(url).endsWith('/schedule-preview'))).toHaveLength(1);
   }
-  if (failure === 'infeasible') await review.findByText('Minimum spacing does not fit.');
+  if (failure === 'error') {
+    await user.click(review.getByText('Schedule options'));
+    expect(review.getByRole('button', { name: 'Generate schedule' })).toBeTruthy();
+    expect(review.getByRole('button', { name: 'Adjust remaining day' })).toBeTruthy();
+    await user.click(review.getByRole('button', { name: 'Retry schedule update' }));
+    await screen.findByRole('button', { name: 'Retry schedule update' });
+    const previews = request.mock.calls.filter(([url]) => String(url).endsWith('/schedule-preview'));
+    expect(previews.map(([, options]) => JSON.parse(String(options?.body)))).toMatchObject([
+      { expectedVersion: 2, administrationEventId: 'event' },
+      { expectedVersion: 2, administrationEventId: 'event' },
+    ]);
+  }
   expect(screen.queryByRole('dialog')).toBeNull();
   await first.findByText('Given', { exact: true });
   expect(list.getByText('Planned 12:00 PM')).toBeTruthy();

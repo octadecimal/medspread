@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import type { AssignedMeeting, DayEditResult, DayPlan, DayRefreshChange, DaySummaryObligation, DayWrite, IdempotentWrite, Patient, PatientDaySummary, RegimenMedication, RevisionConflict } from '@medspread/contracts';
 import { DataSource, type EntityManager, In, LessThanOrEqual } from 'typeorm';
-import { readReceivedAdministrationIds, readReceivedAdministrations } from '../administrations/administration.reads';
+import { readEffectiveGiven, readReceivedAdministrationIds, readReceivedAdministrations } from '../administrations/administration.reads';
 import { MedicationEntity } from '../catalog/catalog.entities';
 import { onConnection } from '../database/connection-queue';
 import { checkVersion, idempotentWrite, versionConflict } from '../database/versioned-write';
@@ -156,8 +156,13 @@ export async function readScheduleDay(manager: EntityManager, day: DayPlanEntity
 export async function readDay(manager: EntityManager, day: DayPlanEntity, patient: Patient): Promise<DayPlan> {
   const state = await dayState(manager, day);
   const { review } = await refreshChanges(manager, patient, day, state);
+  const schedule = await readScheduleDay(manager, day, state);
+  const given = schedule.obligations.some(({ status }) => status === 'given')
+    ? (await readEffectiveGiven(manager, day.patientId, day.id)).filter(({ occurredAt }) => occurredAt)
+    : [];
   return {
-    ...await readScheduleDay(manager, day, state),
+    ...schedule,
+    ...(given.length > 0 && { givenAtByObligation: Object.fromEntries(given.map(({ obligationId, occurredAt }) => [obligationId, occurredAt])) }),
     patientVersion: patient.version, needsRefresh: review !== null, refreshReview: review,
     scheduledCarryovers: [], scheduleCarryForward: [],
     receivedAdministrations: await readReceivedAdministrations(manager, day),

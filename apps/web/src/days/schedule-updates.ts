@@ -8,6 +8,7 @@ import { saveSchedule } from './day-store';
 type Recalculation = {
   day: Immutable<DayPlan>;
   administration?: { eventId: string; version: number };
+  savedChange?: string;
 };
 
 function scheduleChange(before: Immutable<DayPlan>, after: DayPlan) {
@@ -33,7 +34,10 @@ export function useScheduleUpdates(day: Immutable<DayPlan> | null, path: string,
   const pending = useRef<Recalculation>();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ message: string }>();
-  const [failure, setFailure] = useState<{ version: number; result?: ScheduleResult; message?: string; fullDayRetry?: boolean }>();
+  const [failure, setFailure] = useState<{
+    version: number; savedChange?: string; administrationScoped?: boolean;
+    result?: ScheduleResult; message?: string; fullDayRetry?: boolean;
+  }>();
 
   useLayoutEffect(() => {
     active.current = true;
@@ -72,6 +76,7 @@ export function useScheduleUpdates(day: Immutable<DayPlan> | null, path: string,
     const controller = begin();
     const { signal } = controller;
     const current = () => active.current && !signal.aborted;
+    const details = { savedChange: job.savedChange, administrationScoped: Boolean(job.administration) };
     let input = job.day;
     try {
       if (retry || job.administration) {
@@ -85,7 +90,7 @@ export function useScheduleUpdates(day: Immutable<DayPlan> | null, path: string,
         input = refreshed;
         if (job.administration && job.administration.version !== input.version) {
           pending.current = undefined;
-          setFailure({ version: input.version, fullDayRetry: true, message: 'The day changed since this dose was saved. Review the day before recalculating all remaining doses.' });
+          setFailure({ ...details, version: input.version, fullDayRetry: true, message: 'The day changed since this dose was saved. Review the day before recalculating all remaining doses.' });
           return;
         }
       }
@@ -96,7 +101,7 @@ export function useScheduleUpdates(day: Immutable<DayPlan> | null, path: string,
       input.id, input.version, administrationEventId ? { administrationEventId } : { remainingOnly: true }, expected);
       if (!expected()) return;
       if (!schedule?.updated) {
-        setFailure({ version: input.version, result: schedule?.result });
+        setFailure({ ...details, version: input.version, result: schedule?.result });
         return;
       }
       if (!publish(schedule.updated)) return;
@@ -106,7 +111,7 @@ export function useScheduleUpdates(day: Immutable<DayPlan> | null, path: string,
       if (message) setNotice({ message: 'Schedule updated · ' + message });
     } catch (error) {
       if (!current()) return;
-      setFailure({ version: Math.max(input.version, job.administration?.version ?? 0), message: errorMessage(error) });
+      setFailure({ ...details, version: Math.max(input.version, job.administration?.version ?? 0), message: errorMessage(error) });
       refresh();
     } finally {
       if (current()) {
@@ -119,14 +124,14 @@ export function useScheduleUpdates(day: Immutable<DayPlan> | null, path: string,
   function editSaved(updated: DayEditResult) {
     if (!publish(updated) || updated.scheduleStatus === 'draft') return;
     if (updated.scheduleTimingChanged || (operation.current && !pending.current?.administration)) {
-      void recalculate({ day: updated });
+      void recalculate({ day: updated, savedChange: 'Change saved.' });
     }
   }
 
   function administrationSaved(saved: AdministrationResult, replan: boolean) {
     const before = latest.current;
     if (!active.current || !replan || !before) return false;
-    void recalculate({ day: before, administration: { eventId: saved.event.id, version: saved.ownerDayVersion } });
+    void recalculate({ day: before, savedChange: 'Dose record saved.', administration: { eventId: saved.event.id, version: saved.ownerDayVersion } });
     return true;
   }
 
@@ -144,8 +149,12 @@ export function useScheduleUpdates(day: Immutable<DayPlan> | null, path: string,
   }
 
   function retry() {
+    if (!operation.current && pending.current) void recalculate(pending.current, true);
+  }
+
+  function recalculateRemaining() {
     if (!operation.current && latest.current) {
-      void recalculate(pending.current ?? { day: latest.current }, true);
+      void recalculate({ day: latest.current, savedChange: failure?.savedChange }, true);
     }
   }
 
@@ -155,5 +164,5 @@ export function useScheduleUpdates(day: Immutable<DayPlan> | null, path: string,
 
   const needsReview = failure && !(day?.scheduleStatus === 'approved' && day.version > failure.version)
     ? failure : undefined;
-  return { busy, notice, failure: needsReview, editSaved, administrationSaved, manualSaved, retry, isCurrent };
+  return { busy, notice, failure: needsReview, editSaved, administrationSaved, manualSaved, retry, recalculateRemaining, isCurrent };
 }
