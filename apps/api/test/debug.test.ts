@@ -106,13 +106,14 @@ it('seeds missing medications while preserving edited and archived entries acros
   await api.get('/api/medications').expect(200, archived);
 });
 
-it('seeds four meeting templates once and preserves edited and archived entries', async () => {
+it('seeds five meeting templates once and preserves edited and archived entries', async () => {
   const api = await open(true);
   await Promise.all([api.post('/api/debug/seed-meetings').expect(204), api.post('/api/debug/seed-meetings').expect(204)]);
   const { body: records } = await api.get('/api/meetings').expect(200);
   expect(records).toEqual([
     { id: expect.any(String), name: 'Afternoon Group 1', startTime: '13:00', durationMinutes: 60, archivedAt: null },
     { id: expect.any(String), name: 'Afternoon Group 2', startTime: '14:30', durationMinutes: 60, archivedAt: null },
+    { id: expect.any(String), name: 'Evening Group', startTime: '19:00', durationMinutes: 60, archivedAt: null },
     { id: expect.any(String), name: 'Morning Group 1', startTime: '09:00', durationMinutes: 60, archivedAt: null },
     { id: expect.any(String), name: 'Morning Group 2', startTime: '10:30', durationMinutes: 60, archivedAt: null },
   ]);
@@ -138,7 +139,7 @@ it('seeds the fictional patient and a schedulable draft for the clinic’s local
   const { body: day }: { body: DayPlan } = await api.get(dayPath).expect(200);
   expect(day).toMatchObject({ scheduleStatus: 'draft', medicationWindow: patient.medicationWindow });
   expect(day.meetings.map(({ rules }) => rules.name).sort()).toEqual([
-    'Afternoon Group 1', 'Afternoon Group 2', 'Morning Group 1', 'Morning Group 2',
+    'Afternoon Group 1', 'Afternoon Group 2', 'Evening Group', 'Morning Group 1', 'Morning Group 2',
   ]);
   expect(Object.fromEntries(day.medications.map(({ rules }) => [rules.name, rules.requiredCount]))).toEqual({
     Hydroxyzine: 4, 'Muscle Relaxer': 4, Valium: 2, Naltrexone: 1,
@@ -189,7 +190,7 @@ it('adds active catalog meetings to a previously seeded patient without overwrit
   const patientPath = '/api/patients/' + patient!.id;
   const defaults = (await api.get(patientPath + '/meetings/' + localDate).expect(200)).body.meetings;
   expect(defaults.map(({ rules }: { rules: AssignedMeeting['rules'] }) => rules.name).sort()).toEqual([
-    'Afternoon Group 1', 'Afternoon Group 2', 'Morning Group 1', 'New active group',
+    'Afternoon Group 1', 'Afternoon Group 2', 'Evening Group', 'Morning Group 1', 'New active group',
   ]);
   expect(defaults.find(({ rules }: { rules: AssignedMeeting['rules'] }) => rules.name === 'Morning Group 1')!.rules)
     .toMatchObject({ startTime: '09:15', durationMinutes: 45 });
@@ -198,7 +199,7 @@ it('adds active catalog meetings to a previously seeded patient without overwrit
   expect(before).toMatchObject({ needsRefresh: true });
   const refreshed = await api.put(dayPath).send({ ...key(), expectedVersion: before.version, kind: 'refresh', baselineToken: before.refreshReview.token })
     .expect(200);
-  expect(refreshed.body.meetings).toHaveLength(4);
+  expect(refreshed.body.meetings).toHaveLength(5);
   expect(refreshed.body.meetings.map(({ rules }: { rules: AssignedMeeting['rules'] }) => rules.name)).not.toContain('Morning Group 2');
 });
 

@@ -34,6 +34,7 @@ const seedMeetings: MeetingInput[] = [
   { name: 'Morning Group 2', startTime: '10:30', durationMinutes: 60 },
   { name: 'Afternoon Group 1', startTime: '13:00', durationMinutes: 60 },
   { name: 'Afternoon Group 2', startTime: '14:30', durationMinutes: 60 },
+  { name: 'Evening Group', startTime: '19:00', durationMinutes: 60 },
 ];
 const seedPatientKey = 'debug:seed-patient';
 
