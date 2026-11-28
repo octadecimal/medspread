@@ -327,6 +327,18 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
   await expect(dose(1).locator('.status-tag')).toHaveText('Given at 8:12 AM');
   await expect(timelineActual).toHaveCount(0);
 
+  const correctDose = dose(1).getByRole('button', { name: 'Correct' });
+  await expect.soft(correctDose).toHaveText('');
+  await expect.soft(correctDose.locator('svg')).toBeVisible();
+  await expect(dose(2).getByText('Pending', { exact: true })).toBeVisible();
+  for (const viewport of [{ width: 1280, height: 900 }, { width: 320, height: 844 }]) {
+    await page.setViewportSize(viewport);
+    const givenRow = (await dose(1).boundingBox())!;
+    const pendingRow = (await dose(2).boundingBox())!;
+    expect.soft(Math.abs(givenRow.height - pendingRow.height), 'row height difference at ' + viewport.width + 'px').toBeLessThanOrEqual(1);
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
+
   await dose(2).getByRole('button', { name: 'View record' }).click();
   await dialog.getByRole('button', { name: 'Record outcome' }).click();
   await dialog.getByLabel('Outcome').selectOption('delayed');
