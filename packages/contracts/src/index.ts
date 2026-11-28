@@ -405,7 +405,14 @@ export interface ScheduleResult {
   objective: { spreadSquaredMinutes: number; movementMinutes: number } | null;
 }
 
-export type SchedulePreviewInput = VersionedWrite & { scheduleFrom?: string; remainingOnly?: boolean; administrationEventId?: string };
+export interface ScheduleOverrides {
+  meeting?: { assignmentId: string; startTime: string };
+  pin?: { obligationId: string; pinnedAt: string };
+}
+
+export type SchedulePreviewInput = VersionedWrite & {
+  scheduleFrom?: string; remainingOnly?: boolean; administrationEventId?: string; overrides?: ScheduleOverrides;
+};
 export type ScheduleApplyInput = VersionedWrite & { proposalId: string };
 export type SchedulePinInput = VersionedWrite & { pinnedAt: string | null };
 
@@ -416,3 +423,6 @@ export interface ScheduleProposal {
   solverMs: number;
   result: ScheduleResult;
 }
+export const groupAttendanceStatuses = ['attended', 'missed', 'declined'] as const;
+export type * from './group-attendance';
+export type * from './patient-activity';

@@ -163,6 +163,25 @@
   .staff-requests .status-tag[data-status="sent"] { @apply bg-blue-100 text-blue-900; }
   .staff-requests .status-tag[data-status="in-progress"] { @apply bg-amber-100 text-amber-900; }
   .staff-requests .requests-list > li > :last-child button { min-height: 28px; padding: .25rem .5rem; font-size: .7222rem; }
+  .patient-activity { font-size: .875rem; line-height: 1.4; overflow-wrap: anywhere; }
+  .patient-activity > header { margin-bottom: .625rem; }
+  .patient-activity > header p { margin-top: .125rem; font-size: .8125rem; }
+  .patient-activity-list { display: grid; gap: .625rem; }
+  .patient-activity-entry {
+    display: grid;
+    gap: .375rem;
+    padding: .75rem;
+    border: 1px solid #dbe3ef;
+    border-radius: .5rem;
+    background: #fff;
+  }
+  .patient-activity-entry > :is(header, footer) { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem .75rem; }
+  .patient-activity-entry h3 { font-size: .95rem; font-weight: 650; }
+  .patient-activity-entry .status-tag { align-self: start; font-size: .75rem; font-weight: 650; }
+  .patient-activity-entry .status-tag[data-status="sent"] { @apply bg-blue-100 text-blue-900; }
+  .patient-activity-entry .status-tag[data-status="in-progress"] { @apply bg-amber-100 text-amber-900; }
+  .patient-activity-entry > footer { align-items: flex-end; font-size: .75rem; }
+  .patient-activity-note { @apply rounded-md bg-slate-50 px-2 py-1 whitespace-pre-wrap; }
   .page-heading { @apply mb-3 flex flex-wrap items-center justify-between gap-2; }
   .page-heading h1 { margin: 0; min-width: 0; overflow-wrap: anywhere; }
   .card { @apply mb-3 rounded-lg border border-slate-200 bg-white p-3; }

@@ -163,6 +163,8 @@ export function Today() {
         </p>}
       </div>
       <div className="actions">
+        {date && <Link className="nav-link" to={'/staff/rounds?date=' + date}>Medication rounds</Link>}
+        <Link className="nav-link" to={'/staff/groups' + (date ? '?date=' + date : '')}>Groups</Link>
         <Link className="nav-link" to="/staff/handoff">Shift handoff</Link>
         <button type="button" disabled={pending} onClick={refresh}>Refresh</button>
       </div>

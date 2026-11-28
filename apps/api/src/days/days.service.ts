@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import type { AssignedMeeting, DayEditResult, DayPlan, DayRefreshChange, DaySummaryObligation, DayWrite, IdempotentWrite, Patient, PatientDaySummary, RegimenMedication, RevisionConflict } from '@medspread/contracts';
 import { DataSource, type EntityManager, In, LessThanOrEqual } from 'typeorm';
+import { appendScheduleActivity } from '../activity/schedule-activity';
 import { readEffectiveGiven, readReceivedAdministrationIds, readReceivedAdministrations } from '../administrations/administration.reads';
 import { MedicationEntity } from '../catalog/catalog.entities';
 import { onConnection } from '../database/connection-queue';
@@ -17,6 +18,10 @@ import { ClinicSettingsEntity } from '../settings/clinic-settings.entity';
 import { DayMeetingEntity, DayMedicationEntity, DayPlanEntity, DoseObligationEntity, type StoredScheduleDay } from './day.entities';
 
 type DayKey = { patientId: string; date: string } | { id: string };
+const scheduleActivityActions = {
+  medication: 'medication-changed', meeting: 'group-changed', window: 'medication-window-changed',
+  refresh: 'inherited-settings-refreshed',
+} as const;
 type InheritedPatient = Pick<Patient, 'id' | 'medicationWindow'>;
 type InheritedDay = Pick<DayPlanEntity, 'date' | 'medicationWindow' | 'windowSource'>;
 
@@ -454,6 +459,7 @@ export class DaysService {
       day.version += 1;
       if (scheduleTimingChanged && day.scheduleStatus === 'approved') day.scheduleStatus = 'needs-review';
       await manager.save(DayPlanEntity, day);
+      await appendScheduleActivity(manager, day, scheduleActivityActions[input.kind]);
       changed(patientId);
       return { ...await readDay(manager, day, patient), scheduleTimingChanged };
     });

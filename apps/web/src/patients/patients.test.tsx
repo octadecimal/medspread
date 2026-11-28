@@ -338,6 +338,10 @@ it('preserves an ongoing meeting draft when the conflict reload fails', async ()
   await screen.findByRole('button', { name: 'Add medication' });
   expect(screen.queryByRole('button', { name: 'Create patient day' })).toBeNull();
   await user.keyboard('{End}');
+  expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Activity', selected: true }));
+  await user.keyboard('{ArrowLeft}');
+  expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Week', selected: true }));
+  await user.keyboard('{ArrowLeft}');
   expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Settings', selected: true }));
   await user.keyboard('{ArrowLeft}');
   expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Events', selected: true }));

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 
-export const patientTabs = ['Schedule', 'Medications', 'Meetings', 'Settings'] as const;
+export const patientTabs = ['Schedule', 'Medications', 'Meetings', 'Settings', 'Week', 'Activity'] as const;
 export type PatientTab = typeof patientTabs[number];
 export const patientTabLabel = (tab: PatientTab) => tab === 'Meetings' ? 'Events' : tab;
 

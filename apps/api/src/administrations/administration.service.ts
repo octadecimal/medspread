@@ -101,20 +101,20 @@ export class AdministrationService {
 
   record(id: string, input: RecordAdministrationInput) {
     return idempotentWrite(this.database, 'administration:record:' + id, input,
-      (manager, changed) => this.append(manager, id, input, changed));
+      (manager, changed) => this.appendInTransaction(manager, id, input, changed));
   }
 
   correct(id: string, input: CorrectAdministrationInput) {
     return idempotentWrite(this.database, 'administration:correct:' + id, input, async (manager, changed) => {
       const event = await manager.findOneBy(AdministrationEventEntity, { id });
       if (!event) throw new NotFoundException('Administration event not found.');
-      return this.append(manager, event.obligationId, input, changed, event.id);
+      return this.appendInTransaction(manager, event.obligationId, input, changed, event.id);
     });
   }
 
-  private async append(
+  async appendInTransaction(
     manager: EntityManager, id: string, input: RecordAdministrationInput | CorrectAdministrationInput,
-    changed: (patientId: string) => void, correctsId?: string,
+    changed: (patientId: string) => void, correctsId?: string, recordedAt?: string,
   ): Promise<AdministrationResult> {
     const { dose, assignment, owner } = await loadDose(manager, id);
     requireActivePatient(await findPatient(manager, owner.patientId));
@@ -162,10 +162,10 @@ export class AdministrationService {
 
     const event = manager.create(AdministrationEventEntity, {
       id: randomUUID(), obligationId: id, sequence: (head?.sequence ?? 0) + 1, kind: correctsId ? 'correction' : 'recorded',
-      status, occurredAt, receivingDate: date, plannedAt: dose.currentPlannedAt, recordedAt: iso(Date.now()),
+      status, occurredAt, receivingDate: date, plannedAt: dose.currentPlannedAt, recordedAt: recordedAt ?? iso(Date.now()),
       staffDisplayName: input.staffDisplayName ?? '', reason: input.reason || null, supersedesEventId: head?.id ?? null,
-      correctionMedicationName: correctsId ? dose.medication.rules.name : null,
-      correctionStrengthForm: correctsId ? dose.medication.rules.strengthForm : null,
+      correctionMedicationName: dose.medication.rules.name,
+      correctionStrengthForm: dose.medication.rules.strengthForm,
     });
     await manager.insert(AdministrationEventEntity, event);
     if (discrepancies.length) await manager.insert(AdministrationDiscrepancyEntity,

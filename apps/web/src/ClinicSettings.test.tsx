@@ -1,0 +1,47 @@
+import { cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
+import { afterEach, expect, it, vi } from 'vitest';
+import { ClinicSettings } from './ClinicSettings';
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+function mount(showDebug: boolean) {
+  const fetch = vi.fn<typeof globalThis.fetch>(async (input) => {
+    if (input === '/api/clinic-settings') {
+      return Response.json({ timezone: 'America/Los_Angeles', medicationWindow: { start: '06:00', end: '22:00' } });
+    }
+    if (input === '/api/debug/seed-demo-clinic' || input === '/api/debug/seed-overnight-handoff') {
+      return new Response(null, { status: 204 });
+    }
+    return Response.json([]);
+  });
+  vi.stubGlobal('fetch', fetch);
+  render(<MemoryRouter><ClinicSettings showDebug={showDebug} onDatabaseReset={vi.fn()} /></MemoryRouter>);
+  return fetch;
+}
+
+it('seeds the clinic and overnight handoff independently from Debug', async () => {
+  const fetch = mount(true);
+  const user = userEvent.setup();
+  const debug = within(screen.getByRole('region', { name: 'Debug' }));
+  const scenarios = within(debug.getByRole('group', { name: 'Demo scenarios' }));
+  await user.click(scenarios.getByRole('button', { name: 'Seed demo clinic' }));
+  expect((await debug.findByRole('status')).textContent).toBe('Demo clinic is ready for today.');
+  expect(fetch).toHaveBeenCalledWith('/api/debug/seed-demo-clinic', { method: 'POST' });
+  expect(fetch).not.toHaveBeenCalledWith('/api/debug/seed-overnight-handoff', { method: 'POST' });
+
+  await user.click(scenarios.getByRole('button', { name: 'Seed overnight handoff' }));
+  expect((await debug.findByRole('status')).textContent).toBe('Overnight handoff is ready.');
+  expect(fetch).toHaveBeenCalledWith('/api/debug/seed-overnight-handoff', { method: 'POST' });
+});
+
+it('hides both seeds when Debug is unavailable', async () => {
+  mount(false);
+  await screen.findByRole('button', { name: 'Save clinic settings' });
+  expect(screen.queryByRole('button', { name: 'Seed demo clinic' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Seed overnight handoff' })).toBeNull();
+});

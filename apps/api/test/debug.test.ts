@@ -36,7 +36,116 @@ it.each([[false, 'development'], [true, 'test']] as const)('keeps debug endpoint
   await api.post('/api/debug/seed-meetings').expect(404);
   await api.post('/api/debug/seed-patient').expect(404);
   await api.post('/api/debug/seed-staff').expect(404);
+  await api.post('/api/debug/seed-demo-clinic').expect(404);
+  await api.post('/api/debug/seed-overnight-handoff').expect(404);
   await api.delete('/api/debug/database').expect(404);
+});
+
+it('seeds the demo clinic for the clinic date and preserves changes across retries', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(testTime));
+  const api = await open(true);
+  const path = '/api/debug/seed-demo-clinic';
+  await request(app!.getHttpServer()).post(path).expect(401);
+  await api.post('/api/debug/seed-patient').expect(204);
+  const { body: [original] }: { body: Patient[] } = await api.get('/api/patients').expect(200);
+  const patientSession = request.agent(app!.getHttpServer());
+  await patientSession.post('/api/auth/login').send({ username: original!.username, password: 'test' }).expect(200);
+  await patientSession.post(path).expect(403);
+
+  await Promise.all([api.post(path).expect(204), api.post(path).expect(204)]);
+  const { body: patients }: { body: Patient[] } = await api.get('/api/patients').expect(200);
+  expect(patients).toHaveLength(4);
+  expect(patients).toContainEqual(original);
+  const [avery, morgan, casey] = ['Demo Avery Reed', 'Demo Morgan Ellis', 'Demo Casey Brooks']
+    .map((name) => patients.find((patient) => patient.name === name)!);
+  const { body: averyDay }: { body: DayPlan } = await api.get(`/api/patients/${avery!.id}/days/${localDate}`).expect(200);
+  expect(averyDay.meetings).toHaveLength(2);
+  expect(averyDay.obligations.some(({ status, currentPlannedAt }) => status === 'pending' && currentPlannedAt)).toBe(true);
+  const corrected = averyDay.obligations.find(({ status }) => status === 'refused')!;
+  await api.get(`/api/doses/${corrected.id}/events`).expect(200).expect(({ body }) => {
+    expect(body.events.map(({ kind, status }: { kind: string; status: string }) => [kind, status]))
+      .toEqual([['recorded', 'missed'], ['correction', 'refused']]);
+  });
+  const { body: lateDay }: { body: DayPlan } = await api.get(`/api/patients/${morgan!.id}/days/${localDate}`).expect(200);
+  const wakeAt = localDate + 'T19:30:00.000Z';
+  expect(lateDay).toMatchObject({ scheduleStatus: 'approved', scheduleFrom: null });
+  expect(lateDay.obligations.some(({ currentPlannedAt }) => currentPlannedAt && currentPlannedAt < wakeAt)).toBe(true);
+  await api.post(`/api/days/${lateDay.id}/schedule-preview`).send({ ...key(), expectedVersion: lateDay.version, scheduleFrom: wakeAt })
+    .expect(201).expect(({ body }) => {
+      expect(body.result.assignments).toHaveLength(lateDay.obligations.length);
+      expect(body.result.assignments.every(({ scheduledAt }: { scheduledAt: string }) => scheduledAt >= wakeAt)).toBe(true);
+    });
+
+  const { body: conflictDay }: { body: DayPlan } = await api.get(`/api/patients/${casey!.id}/days/${localDate}`).expect(200);
+  expect(conflictDay.scheduleStatus).toBe('needs-review');
+  await api.post(`/api/days/${conflictDay.id}/schedule-preview`)
+    .send({ ...key(), expectedVersion: conflictDay.version }).expect(201)
+    .expect(({ body }) => expect(body.result.status).toBe('infeasible'));
+
+  const { body: requests } = await api.get('/api/staff/requests/all').expect(200);
+  const openRequest = requests.find(({ meal }: { meal?: string }) => meal === 'Grilled Cheese');
+  const lateRequest = requests.find(({ patientName }: { patientName: string }) => patientName === morgan!.name);
+  expect(openRequest).toMatchObject({ patientName: avery!.name, status: 'sent' });
+  expect(lateRequest).toMatchObject({ status: 'sent', message: expect.stringContaining('11:30 AM') });
+  const patientPath = `/api/patients/${avery!.id}`;
+  await api.put(patientPath).send({
+    ...key(), expectedVersion: avery!.version, name: 'Edited demo patient', medicationWindow: avery!.medicationWindow,
+  }).expect(200);
+  await api.put(`/api/staff/requests/${openRequest.id}`).send({ status: 'in-progress' }).expect(200);
+  await api.post(path).expect(204);
+  await api.get(patientPath).expect(200).expect(({ body }) => expect(body.name).toBe('Edited demo patient'));
+  await api.get('/api/patients').expect(200).expect(({ body }) => expect(body).toHaveLength(4));
+  await api.get('/api/staff/requests/all').expect(200).expect(({ body }) => {
+    expect(body).toHaveLength(2);
+    expect(body).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: openRequest.id, status: 'in-progress' }), lateRequest,
+    ]));
+  });
+  await api.get(patientPath + '/days/' + localDate).expect(200).expect(({ body }) => expect(body.version).toBe(averyDay.version));
+});
+
+it('seeds a prior-day delay and a corrected administration received after midnight', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(testTime));
+  const api = await open(true);
+  const path = '/api/debug/seed-overnight-handoff';
+  await api.post(path).expect(204);
+  const { body: [patient] }: { body: Patient[] } = await api.get('/api/patients').expect(200);
+  const patientPath = `/api/patients/${patient!.id}`;
+  const yesterday = '2026-11-25';
+  const todayStart = localDate + 'T08:00:00.000Z';
+  const { body: owner }: { body: DayPlan } = await api.get(patientPath + '/days/' + yesterday).expect(200);
+  const dose = owner.obligations.find(({ status }) => status === 'given')!;
+  expect(dose.currentPlannedAt).toBe(localDate + 'T05:30:00.000Z');
+  const history = (await api.get(`/api/doses/${dose.id}/events`).expect(200)).body;
+  expect(history.events).toEqual([
+    expect.objectContaining({ kind: 'recorded', status: 'delayed', recordedAt: expect.stringMatching(/^2026-11-26T05:45:/) }),
+    expect.objectContaining({ kind: 'recorded', status: 'given', occurredAt: localDate + 'T08:15:00.000Z', receivingDate: localDate }),
+    expect.objectContaining({ kind: 'correction', status: 'given', occurredAt: localDate + 'T08:10:00.000Z', recordedAt: new Date(testTime).toISOString() }),
+  ]);
+  expect(history.events[2].supersedesEventId).toBe(history.events[1].id);
+  await api.get(patientPath + '/days/' + localDate).expect(200).expect(({ body }) => {
+    expect(body.receivedAdministrations).toEqual([expect.objectContaining({ obligationId: dose.id, ownerDayId: owner.id })]);
+  });
+  await api.get('/api/staff/handoff/corrections').query({ since: todayStart }).expect(200).expect(({ body }) => {
+    expect(body).toEqual([expect.objectContaining({ patientId: patient!.id, dayDate: yesterday, obligationId: dose.id })]);
+  });
+  await api.post(path).expect(204);
+  await api.get(`/api/doses/${dose.id}/events`).expect(200, history);
+});
+
+it('keeps the overnight receipt and correction on the DST change date before the preset times have elapsed', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-03-08T08:02:00Z'));
+  const api = await open(true);
+  await api.post('/api/debug/seed-overnight-handoff').expect(204);
+  await api.get('/api/staff/handoff/corrections').query({ since: '2026-03-08T08:00:00Z' }).expect(200).expect(({ body }) => {
+    expect(body).toEqual([expect.objectContaining({
+      dayDate: '2026-03-07', previousOccurredAt: '2026-03-08T08:02:00.000Z',
+      occurredAt: '2026-03-08T08:01:20.000Z', recordedAt: '2026-03-08T08:02:00.000Z',
+    })]);
+  });
 });
 
 it('keeps the six startup staff and existing accounts through repeated debug seeding', async () => {

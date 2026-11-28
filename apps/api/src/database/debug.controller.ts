@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { ConflictException, Controller, Delete, HttpCode, Inject, Post } from '@nestjs/common';
 import type { MedicationInput, MeetingInput } from '@medspread/contracts';
 import { DataSource, LessThanOrEqual, type EntityManager } from 'typeorm';
+import { AdministrationService } from '../administrations/administration.service';
 import { MedicationEntity, MeetingEntity } from '../catalog/catalog.entities';
 import { MedicationsService } from '../catalog/medications.service';
 import { clinicSettings, ensurePatientDay } from '../days/days.service';
@@ -12,6 +13,7 @@ import { addMeetingRevision, addRegimenRevision } from '../patients/patients.ser
 import { localDateAt } from '../scheduling/schedule-time';
 import { seedClinicSettings } from '../settings/clinic-settings.entity';
 import { onConnection } from './connection-queue';
+import { seedDemoScenario, type DemoScenario } from './demo-scenarios';
 import { seedDevelopmentStaff } from './seed-development-staff';
 import { MutationReceiptEntity } from './versioned-write';
 
@@ -43,6 +45,7 @@ export class DebugController {
   constructor(
     @Inject(DataSource) private readonly database: DataSource,
     @Inject(MedicationsService) private readonly medications: MedicationsService,
+    @Inject(AdministrationService) private readonly administration: AdministrationService,
   ) {}
 
   @Post('seed-medications')
@@ -116,6 +119,24 @@ export class DebugController {
       await ensurePatientDay(manager, patient, date, clinic);
       return patient.id;
     })).then((patientId) => { myDayChanges(this.database).next({ patientId }); });
+  }
+
+  @Post('seed-demo-clinic')
+  @HttpCode(204)
+  seedDemoClinic() {
+    return this.seedScenario('demo-clinic');
+  }
+
+  @Post('seed-overnight-handoff')
+  @HttpCode(204)
+  seedOvernightHandoff() {
+    return this.seedScenario('overnight-handoff');
+  }
+
+  private async seedScenario(scenario: DemoScenario) {
+    const patientIds = await onConnection(this.database, () => this.database.transaction((manager) =>
+      seedDemoScenario(manager, scenario, this.medications, this.administration)));
+    for (const patientId of patientIds) myDayChanges(this.database).next({ patientId });
   }
 
   @Delete('database')

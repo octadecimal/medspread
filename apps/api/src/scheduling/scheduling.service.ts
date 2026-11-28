@@ -1,13 +1,14 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import type {
-  DayEditResult, ScheduleApplyInput, ScheduleInput, SchedulePinInput, SchedulePreviewInput, ScheduleProposal,
+  DayEditResult, ScheduleApplyInput, ScheduleInput, ScheduleOverrides, SchedulePinInput, SchedulePreviewInput, ScheduleProposal,
 } from '@medspread/contracts';
 import { DataSource, type EntityManager, In } from 'typeorm';
+import { appendScheduleActivity } from '../activity/schedule-activity';
 import { MedicationEntity } from '../catalog/catalog.entities';
 import { onConnection } from '../database/connection-queue';
 import { checkVersion, idempotentWrite, readReceipt, versionConflict } from '../database/versioned-write';
-import { DayPlanEntity, DoseObligationEntity } from '../days/day.entities';
+import { DayMeetingEntity, DayPlanEntity, DoseObligationEntity } from '../days/day.entities';
 import { findDay, readDay, readScheduleDay } from '../days/days.service';
 import { findPatient, requireActivePatient } from '../patients/patients.service';
 import { badFields } from '../validation';
@@ -15,20 +16,56 @@ import { runScheduler } from './run-scheduler';
 import { ScheduleActuals } from './schedule-actuals';
 import { compareId, outstanding, selectedDoses } from './schedule-context';
 import { ScheduleProposalEntity } from './schedule-proposal.entity';
-import { buildCalendar, iso, localDateAt, within } from './schedule-time';
+import { buildCalendar, iso, localDateAt, localTimeAt, occurrences, within } from './schedule-time';
 
 function contextFingerprint(
   { day: { scheduleFrom: savedFrom, ...day }, actualAdministrations }: ScheduleInput,
-  scheduleFrom: string | null, administrationEventId: string | null,
+  scheduleFrom: string | null, administrationEventId: string | null, overrides: ScheduleOverrides | null,
 ) {
-  const source = savedFrom || scheduleFrom ? [day, actualAdministrations, savedFrom, scheduleFrom] : [day, actualAdministrations];
+  const source: unknown[] = savedFrom || scheduleFrom ? [day, actualAdministrations, savedFrom, scheduleFrom] : [day, actualAdministrations];
   // Earlier full-window proposals with same-day actuals could assign slots before those actuals.
   if (!scheduleFrom && actualAdministrations.some(({ occurredAt }) => localDateAt(Date.parse(occurredAt), day.timezone) === day.date)) {
     source.push('after-latest-actual');
   }
   if (administrationEventId) source.push(administrationEventId);
+  if (overrides) source.push(overrides);
   // Preserve fingerprints of full-day proposals created before the adjustment migration.
   return createHash('sha256').update(JSON.stringify(source)).digest('hex');
+}
+
+function proposalDay({ day }: ScheduleInput, scheduleFrom: string | null, overrides: ScheduleOverrides | null) {
+  if (scheduleFrom && localDateAt(Date.parse(scheduleFrom), day.timezone) !== day.date) {
+    badFields([{ field: 'scheduleFrom', message: 'Choose a time on this clinic day.' }]);
+  }
+  let { meetings, obligations } = day;
+  let moved;
+  if (overrides?.meeting) {
+    const { assignmentId, startTime } = overrides.meeting;
+    const meeting = meetings.find(({ id }) => id === assignmentId);
+    if (!meeting) badFields([{ field: 'overrides.meeting.assignmentId', message: 'Choose a group on this day.' }]);
+    if (!occurrences(day, startTime).length) {
+      badFields([{ field: 'overrides.meeting.startTime', message: 'Choose an existing local time for this group.' }]);
+    }
+    if (meeting.rules.startTime !== startTime) {
+      const changed = { ...meeting, source: 'day' as const, rules: { ...meeting.rules, startTime } };
+      meetings = meetings.map((entry) => entry.id === assignmentId ? changed : entry);
+      moved = changed;
+    }
+  }
+  if (overrides?.pin) {
+    const { obligationId, pinnedAt } = overrides.pin;
+    const dose = obligations.find(({ id }) => id === obligationId);
+    if (!dose || !outstanding(dose)) {
+      badFields([{ field: 'overrides.pin.obligationId', message: 'Choose an outstanding dose on this day.' }]);
+    }
+    const timestamp = Date.parse(pinnedAt);
+    const localTime = localTimeAt(timestamp, day.timezone);
+    if (!/:(00|30)$/.test(localTime) || !occurrences(day, localTime).some(({ epochMilliseconds }) => epochMilliseconds === timestamp)) {
+      badFields([{ field: 'overrides.pin.pinnedAt', message: 'Choose a half-hour slot on this clinic day.' }]);
+    }
+    obligations = obligations.map((entry) => entry.id === obligationId ? { ...entry, pinnedAt } : entry);
+  }
+  return { day: { ...day, scheduleFrom, meetings, obligations }, moved };
 }
 
 function medicationComponent(input: ScheduleInput, startingId: string) {
@@ -138,13 +175,12 @@ export class SchedulingService {
     if (initial.receipt) return initial.receipt;
     const { day, input, automatic } = initial.context!;
     const scheduleFrom = request.scheduleFrom ?? day.scheduleFrom;
-    if (scheduleFrom && localDateAt(Date.parse(scheduleFrom), day.timezone) !== day.date) {
-      badFields([{ field: 'scheduleFrom', message: 'Choose a time on this clinic day.' }]);
-    }
+    const overrides = request.overrides ?? null;
+    const proposed = proposalDay(input, scheduleFrom, overrides);
     const administrationEventId = request.administrationEventId ?? null;
-    const fingerprint = contextFingerprint(input, scheduleFrom, administrationEventId);
+    const fingerprint = contextFingerprint(input, scheduleFrom, administrationEventId, overrides);
     const solving = this.workerTail.then(() => runScheduler({
-      ...input, day: { ...input.day, scheduleFrom }, remainingOnly: request.remainingOnly,
+      ...input, day: proposed.day, remainingOnly: request.remainingOnly,
       ...(automatic && { medicationIds: automatic.medicationIds, remainingOnly: true }),
     }));
     this.workerTail = solving.catch(() => undefined);
@@ -154,13 +190,13 @@ export class SchedulingService {
       const currentAutomatic = administrationEventId
         ? await this.automaticReplan(manager, current.input, dayId, request.expectedVersion, administrationEventId)
         : null;
-      if (contextFingerprint(current.input, scheduleFrom, administrationEventId) !== fingerprint
+      if (contextFingerprint(current.input, scheduleFrom, administrationEventId, overrides) !== fingerprint
         || JSON.stringify(currentAutomatic) !== JSON.stringify(automatic)) {
         versionConflict(current.day.version, 'Scheduling context changed during the preview. Generate a new proposal.', 'schedule-context-changed');
       }
       const proposal = {
         id: randomUUID(), dayId, createdAt: iso(Date.now()), contextFingerprint: fingerprint, scheduleFrom,
-        administrationEventId, ...computed,
+        administrationEventId, overrides, ...computed,
       };
       await manager.insert(ScheduleProposalEntity, proposal);
       return proposalData(proposal);
@@ -176,7 +212,7 @@ export class SchedulingService {
       const automatic = proposal.administrationEventId
         ? await this.automaticReplan(manager, input, dayId, request.expectedVersion, proposal.administrationEventId)
         : null;
-      if (proposal.contextFingerprint !== contextFingerprint(input, proposal.scheduleFrom, proposal.administrationEventId)
+      if (proposal.contextFingerprint !== contextFingerprint(input, proposal.scheduleFrom, proposal.administrationEventId, proposal.overrides)
         || result.inputVersion !== day.version) {
         versionConflict(day.version, 'Scheduling context changed. Generate a new proposal.', 'schedule-context-changed');
       }
@@ -193,7 +229,8 @@ export class SchedulingService {
       if (expected.size || result.unresolved.length) {
         versionConflict(day.version, 'The outstanding obligations changed. Generate a new proposal.', 'schedule-context-changed');
       }
-      const doses = new Map(input.day.obligations.map((dose) => [dose.id, dose]));
+      const proposed = proposalDay(input, proposal.scheduleFrom, proposal.overrides);
+      const doses = new Map(proposed.day.obligations.map((dose) => [dose.id, dose]));
       const updates: DoseObligationEntity[] = [];
       for (const assignment of result.assignments) {
         const dose = doses.get(assignment.obligationId)!;
@@ -202,6 +239,9 @@ export class SchedulingService {
         updates.push(dose);
       }
       if (updates.length) await manager.save(DoseObligationEntity, updates, { chunk: 100 });
+      if (proposed.moved) {
+        await manager.update(DayMeetingEntity, proposed.moved.id, { rules: proposed.moved.rules, overridden: true });
+      }
       day.version += 1;
       const untouchedComplete = input.day.obligations.every((dose) => !outstanding(dose)
         || automatic?.medicationIds.includes(dose.medication.medicationId) || dose.currentPlannedAt !== null);
@@ -211,6 +251,7 @@ export class SchedulingService {
       await manager.update(DayPlanEntity, day.id, {
         version: day.version, scheduleStatus: day.scheduleStatus, scheduleFrom: day.scheduleFrom,
       });
+      await appendScheduleActivity(manager, day, 'schedule-applied');
       changed(day.patientId);
       return readDay(manager, day, patient);
     });
@@ -239,6 +280,7 @@ export class SchedulingService {
       day.version += 1;
       if (scheduleTimingChanged && day.scheduleStatus === 'approved') day.scheduleStatus = 'needs-review';
       await manager.update(DayPlanEntity, dayId, { version: day.version, scheduleStatus: day.scheduleStatus });
+      if (scheduleTimingChanged) await appendScheduleActivity(manager, day, request.pinnedAt === null ? 'dose-unpinned' : 'dose-pinned', doseId);
       changed(day.patientId);
       return { ...await readDay(manager, day, patient), scheduleTimingChanged };
     });

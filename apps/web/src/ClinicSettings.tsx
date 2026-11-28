@@ -24,6 +24,7 @@ export function ClinicSettings({ showDebug, onDatabaseReset }: { showDebug: bool
   const loadError = resource.failure.get();
   const settings = resource.data.get({ noproxy: true });
   const saveError = status.failure.get();
+  const controlsDisabled = status.saving.get() || debug.busy.get();
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -72,7 +73,7 @@ export function ClinicSettings({ showDebug, onDatabaseReset }: { showDebug: bool
         <LoadError message={loadError} retry={resource.retry} />
       ) : !settings || resource.loading.get() ? <p role="status">Loading clinic settings…</p> : (
         <form className="card editor" onSubmit={save} onChange={() => status.saved.set(false)}>
-          <fieldset disabled={status.saving.get() || debug.busy.get()}>
+          <fieldset disabled={controlsDisabled}>
             <div className="fields">
               <div className="wide">
                 <label className="max-w-[28rem]">
@@ -99,16 +100,30 @@ export function ClinicSettings({ showDebug, onDatabaseReset }: { showDebug: bool
       )}
       {showDebug && <section className="card" aria-labelledby="debug-heading">
         <h2 id="debug-heading">Debug</h2>
-        <fieldset className="actions" disabled={status.saving.get() || debug.busy.get()}>
-          <button type="button" onClick={() => void runDebug('seed-medications', 'POST', 'Medications seeded.')}>Seed medications</button>
-          <button type="button" onClick={() => void runDebug('seed-meetings', 'POST', 'Events seeded.')}>Seed events</button>
-          <button type="button" onClick={() => void runDebug('seed-patient', 'POST', 'Test patient and today’s day plan are ready.')}>Seed patient</button>
-          <button type="button" onClick={() => void runDebug('seed-staff', 'POST', 'Test staff accounts are ready.')}>Seed staff</button>
-          <button type="button" className="text-red-800" onClick={() => void runDebug('database', 'DELETE')}>Drop database</button>
+        <fieldset className="mt-2 space-y-3" disabled={controlsDisabled}>
+          <fieldset className="rounded-md border border-slate-200 bg-slate-50 px-3 pb-3">
+            <legend className="px-1">Demo scenarios</legend>
+            <div className="actions">
+              <button type="button" onClick={() => void runDebug('seed-demo-clinic', 'POST', 'Demo clinic is ready for today.')}>Seed demo clinic</button>
+              <button type="button" onClick={() => void runDebug('seed-overnight-handoff', 'POST', 'Overnight handoff is ready.')}>Seed overnight handoff</button>
+            </div>
+          </fieldset>
+          <fieldset>
+            <legend>Basic tools</legend>
+            <div className="actions">
+              <button type="button" onClick={() => void runDebug('seed-medications', 'POST', 'Medications seeded.')}>Seed medications</button>
+              <button type="button" onClick={() => void runDebug('seed-meetings', 'POST', 'Events seeded.')}>Seed events</button>
+              <button type="button" onClick={() => void runDebug('seed-patient', 'POST', 'Test patient and today’s day plan are ready.')}>Seed patient</button>
+              <button type="button" onClick={() => void runDebug('seed-staff', 'POST', 'Test staff accounts are ready.')}>Seed staff</button>
+            </div>
+          </fieldset>
         </fieldset>
         {debug.failure.get() && <p className="error" role="alert">{debug.failure.get()}</p>}
         {debug.message.get() && <p role="status">{debug.message.get()}</p>}
-        <DebugNotifications disabled={status.saving.get() || debug.busy.get()} />
+        <DebugNotifications disabled={controlsDisabled} />
+        <div className="mt-3 border-t border-slate-200 pt-3">
+          <button type="button" className="text-red-800" disabled={controlsDisabled} onClick={() => void runDebug('database', 'DELETE')}>Drop database</button>
+        </div>
       </section>}
     </>
   );

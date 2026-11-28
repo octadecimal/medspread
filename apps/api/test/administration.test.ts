@@ -13,7 +13,7 @@ import { OptionalAdministrationDetails1795564800004 } from '../src/database/migr
 import { ScheduleProposals1795564800002 } from '../src/database/migrations/ScheduleProposals';
 import { ZeroRequiredMedicationCount1795564800005 } from '../src/database/migrations/ZeroRequiredMedicationCount';
 import { createApp } from '../src/main';
-import { rollBackTo } from './roll-back-to';
+import { omitSnapshotsFromLegacyFixture, rollBackTo } from './roll-back-to';
 import { staffSession } from './staff-session';
 
 // Give file-backed ledger workflows room for SQLite writes, HTTP requests and worker startup on hosted Windows.
@@ -95,6 +95,22 @@ const given = (day: DayPlan, occurredAt: string) => {
 };
 const outcome = (day: DayPlan, status: string) => ({ ...write(day), ...staff, ...reason, status });
 const context = (...days: DayPlan[]) => ({ expectedReceivingDays: days.map(({ date, version }) => ({ date, version })) });
+
+it('includes the effective given time separately from the planned time in the staff patient day', async () => {
+  const { path, day: draft } = await setup({ ...medicationInput, fixedTimes: ['08:00', '09:00'] });
+  const day = await apply(draft);
+  const dose = day.obligations.find(({ currentPlannedAt }) => currentPlannedAt === date + 'T08:00:00.000Z')!;
+  const recorded = (await api.post(events(dose.id)).send(given(day, date + 'T08:15:00Z')).expect(201)).body;
+  await api.post(corrections(recorded.event.id))
+    .send(given(await current(day), date + 'T08:20:00Z')).expect(201);
+
+  const { body } = await api.get(path + '/days/' + date).expect(200);
+  expect(body.obligations).toContainEqual(expect.objectContaining({
+    id: dose.id, status: 'given', currentPlannedAt: date + 'T08:00:00.000Z',
+  }));
+  expect(body.givenAtByObligation).toEqual({ [dose.id]: date + 'T08:20:00.000Z' });
+  expect(body.receivedAdministrations).toEqual([]);
+});
 
 it('records and corrects outcomes without staff names or reasons, even when a discrepancy is stored', async () => {
   const { day: draft } = await setup(medicationInput, undefined, 'UTC', date + 'T12:00:00Z');
@@ -517,7 +533,10 @@ it('keeps approved and historical planned times through the ledger migration and
   await api.put(path + '/days/' + next).send({
     ...write(nextDay), kind: 'window', value: { start: '08:30', end: '10:00' },
   }).expect(200);
-  await rollBackTo(app.get(DataSource), ScheduleProposals1795564800002.name);
+  const legacyConnection = app.get(DataSource);
+  // The legacy fixture predates schedule activity.
+  await legacyConnection.query('DELETE FROM patient_schedule_activity');
+  await rollBackTo(legacyConnection, ScheduleProposals1795564800002.name);
   await app.close();
   await open();
   const upgraded = await current(day);
@@ -568,6 +587,8 @@ it('preserves a correction chain and discrepancies when upgrading the populated 
   const givenEvent = (await api.post(dosePath).send({ ...given(approved, date + 'T07:45:00Z'), ...reason }).expect(201)).body.event;
   expect(givenEvent.discrepancies).toContainEqual(expect.objectContaining({ ruleId: 'clinic-window' }));
   const previousConnection = app.get(DataSource);
+  await previousConnection.query('DELETE FROM patient_schedule_activity');
+  await omitSnapshotsFromLegacyFixture(previousConnection);
   await rollBackTo(previousConnection, MealReplacementRequests1795564800012.name);
   const correctionId = randomUUID();
   await previousConnection.query(`
@@ -582,6 +603,12 @@ it('preserves a correction chain and discrepancies when upgrading the populated 
   expect(before.events[1]).toMatchObject({ id: correctionId, supersedesEventId: givenEvent.id });
   await api.get('/api/staff/handoff/corrections').query({ since: date + 'T00:00:00Z' }).expect(200)
     .expect(({ body }) => expect(body).toMatchObject([{ id: correctionId, medicationName: null, strengthForm: null }]));
+  await api.get('/api/patients/' + day.patientId + '/activity').expect(200).expect(({ body }) => {
+    expect(body.entries).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: givenEvent.id, medicationName: null }),
+      expect.objectContaining({ id: correctionId, medicationName: null }),
+    ]));
+  });
   await rollBackTo(previousConnection, AdministrationLedger1795564800003.name);
 
   await app.close();
@@ -615,6 +642,7 @@ it('preserves a correction chain and discrepancies when upgrading the populated 
   `, [randomUUID(), givenEvent.id])).rejects.toThrow('Invalid administration predecessor');
   await api.post(events(second!.id)).send({ ...write(await current(day)), status: 'refused' }).expect(201)
     .expect(({ body }) => expect(body.event).toMatchObject({ staffDisplayName: '', reason: null }));
+  await omitSnapshotsFromLegacyFixture(connection);
   await rollBackTo(connection, OptionalAdministrationDetails1795564800004.name);
   await expect(connection.undoLastMigration()).rejects.toThrow('CHECK constraint failed');
   await connection.runMigrations();
@@ -669,6 +697,7 @@ it('reads correction history across midnight by recorded time with staff-only ac
   await patientSession.get(endpoint).query(query).expect(403);
 
   const connection = app.get(DataSource);
+  await connection.query('DELETE FROM patient_schedule_activity');
   await rollBackTo(connection, CorrectionMedicationSnapshot1795564800013.name);
   await expect(connection.undoLastMigration()).rejects.toThrow('Correction medication snapshots cannot be represented');
   await connection.runMigrations();

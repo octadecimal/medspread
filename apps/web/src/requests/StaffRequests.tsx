@@ -1,10 +1,11 @@
 import { useHookstate } from '@hookstate/core';
 import { Temporal } from '@js-temporal/polyfill';
 import type { CareRequest, MealReplacementInput, ReplacementMeal } from '@medspread/contracts';
-import { Link, useSearchParams } from 'react-router';
+import { useEffect } from 'react';
+import { Link, useLocation, useSearchParams } from 'react-router';
 import { apiRequest, jsonRequest } from '../api';
 import { errorMessage } from '../catalog/resource';
-import { RequestList } from './RequestList';
+import { RequestList, requestRowId } from './RequestList';
 import { useRequests } from './request-resource';
 
 const tabs = ['Messages', 'Meal replacements'] as const;
@@ -43,6 +44,7 @@ function MealPrep({ requests }: { requests: readonly CareRequest[] }) {
 
 export function StaffRequests({ dashboard = false }: { dashboard?: boolean }) {
   const inbox = useRequests(dashboard ? '/staff/requests' : '/staff/requests/all');
+  const { hash, key } = useLocation();
   const [search, setSearch] = useSearchParams();
   const active = search.get('tab') === 'meals' ? 1 : 0;
   const setActive = (index: number) => setSearch(index === 1 ? { tab: 'meals' } : {}, { replace: true });
@@ -51,6 +53,10 @@ export function StaffRequests({ dashboard = false }: { dashboard?: boolean }) {
   const waiting = dashboard ? requests?.filter(({ status }) => status === 'sent').length : 0;
   const visible = dashboard ? requests?.filter(({ status }) => status !== 'completed').slice(0, 3)
     : requests?.filter((request) => ('meal' in request) === (active === 1));
+  const focused = !dashboard && visible?.find(({ id }) => '#' + encodeURIComponent(requestRowId(id)) === hash)?.id;
+  useEffect(() => {
+    if (focused) document.getElementById(requestRowId(focused))?.focus();
+  }, [focused, key]);
 
   async function advance(request: CareRequest) {
     if (update.busy.get() || request.status === 'completed') return;

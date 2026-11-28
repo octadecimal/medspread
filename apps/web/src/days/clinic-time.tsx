@@ -35,8 +35,8 @@ export function plannedTime(instant: string, date: string, timezone: string) {
   return clinicOccurrences(date + 'T' + time, timezone).length > 1 ? label + ' ' + local.offset : label;
 }
 
-export function ClinicTimeField({ label, timezone, initial, date, dateLabel = 'Given date', step = date ? 1800 : 0.001 }: {
-  label: string; timezone: string; initial?: string | null; date?: string; dateLabel?: string; step?: number;
+export function ClinicTimeField({ label, timezone, initial, date, dateLabel = 'Given date', step = date ? 1800 : 0.001, name = 'clinicTimestamp' }: {
+  label: string; timezone: string; initial?: string | null; date?: string; dateLabel?: string; step?: number; name?: string;
 }) {
   const start = initial ? zonedAt(initial, timezone) : null;
   const [value, setValue] = useState(() => start?.toPlainTime().toString(step < 60
@@ -61,6 +61,6 @@ export function ClinicTimeField({ label, timezone, initial, date, dateLabel = 'G
       </select>
     </label>}
     {chosen && <p className="muted">UTC offset {chosen.offset}</p>}
-    <input type="hidden" name="clinicTimestamp" value={chosen?.toString({ timeZoneName: 'never', fractionalSecondDigits: chosen.millisecond ? 3 : 0 }) ?? ''} />
+  <input type="hidden" name={name} value={chosen?.toString({ timeZoneName: 'never', fractionalSecondDigits: chosen.millisecond ? 3 : 0 }) ?? ''} />
   </>;
 }

@@ -1,7 +1,7 @@
 import type { Immutable } from '@hookstate/core';
 import { Temporal } from '@js-temporal/polyfill';
 import type { ClinicSettings, DaySummary, Patient, PatientDaySummary } from '@medspread/contracts';
-import { memo, useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
+import { memo, useEffect, useId, useMemo, useRef, useState, type ComponentProps, type FormEvent } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
 import { Breadcrumb } from '../Breadcrumb';
 import { LoadError, useResource } from '../catalog/resource';
@@ -10,7 +10,13 @@ import { clinicDate, useRecordWrite } from '../days/day-store';
 import { summarizeDoses } from '../days/dose-summary';
 import { formatWindow } from '../time';
 import { RouteError } from '../RouteError';
-import { patientTabs, PatientTabs, patientTabLabel, patientUrl, type PatientTab } from './patient-tabs';
+import { PatientPanel, patientTabs, PatientTabs, patientTabLabel, patientUrl, type PatientTab } from './patient-tabs';
+import { PatientActivity } from './PatientActivity';
+import { PatientWeek } from './PatientWeek';
+
+const firstDay = Temporal.PlainDate.from('0001-01-01');
+const lastDay = Temporal.PlainDate.from('9999-12-31');
+const lastWeekStart = lastDay.subtract({ days: 6 });
 
 function validDate(date: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date.startsWith('0000')) return false;
@@ -139,6 +145,27 @@ function PatientForm({ patient, reload, onSaved, onCancel }: {
   );
 }
 
+function PatientWorkspaces({ weekStart, timezone, ...workspace }: ComponentProps<typeof DayWorkspace> & { weekStart: string; timezone: string }) {
+  const { active, patient } = workspace;
+  const showingWeek = active === 'Week';
+  const showingHistory = active === 'Activity';
+  const showingDay = !showingWeek && !showingHistory;
+  const [visitedDay, setVisitedDay] = useState(showingDay);
+  if (showingDay && !visitedDay) setVisitedDay(true);
+  return <>
+    {visitedDay ? <div hidden={!showingDay}><DayWorkspace {...workspace} /></div>
+      : patientTabs.filter((tab) => tab !== 'Week' && tab !== 'Activity').map((tab) =>
+        <PatientPanel key={tab} tab={tab} active={active}>{null}</PatientPanel>)}
+    <PatientPanel tab="Week" active={active}>
+      {showingWeek && (weekStart ? <PatientWeek patientId={patient.id} start={weekStart} />
+        : <p className="card muted">Select a date to view the patient week.</p>)}
+    </PatientPanel>
+    <PatientPanel tab="Activity" active={active}>
+      {showingHistory && <PatientActivity patientId={patient.id} timezone={timezone} />}
+    </PatientPanel>
+  </>;
+}
+
 function PatientDetails({ patient, active, routeDate, missingTab, reload, onSaved, clinic, onDayChanged }: {
   patient: Patient;
   active: PatientTab;
@@ -156,13 +183,16 @@ function PatientDetails({ patient, active, routeDate, missingTab, reload, onSave
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => { heading.current?.focus(); }, []);
   const date = routeDate ?? (clinic ? clinicDate(clinic.timezone, new Date()) : '');
-  const canStep = validDate(date);
-  const day = canStep ? Temporal.PlainDate.from(date) : null;
-  const firstDay = Temporal.PlainDate.from('0001-01-01');
-  const lastDay = Temporal.PlainDate.from('9999-12-31');
-  function moveDay(amount: -1 | 1) {
-    if (!day || (amount < 0 && day.equals(firstDay)) || (amount > 0 && day.equals(lastDay))) return;
-    const next = day.add({ days: amount });
+  const day = validDate(date) ? Temporal.PlainDate.from(date) : null;
+  const showingWeek = active === 'Week';
+  const unit = showingWeek ? 'week' : 'day';
+  const limit = showingWeek ? lastWeekStart : lastDay;
+  const start = day && Temporal.PlainDate.compare(day, limit) > 0 ? limit : day;
+  function moveDate(direction: -1 | 1) {
+    if (!start) return;
+    const target = start.add({ days: direction * (showingWeek ? 7 : 1) });
+    const next = Temporal.PlainDate.compare(target, firstDay) < 0 ? firstDay
+      : Temporal.PlainDate.compare(target, limit) > 0 ? limit : target;
     void navigate(patientUrl(patient.id, active, next.toString()));
   }
   const defaults = <>
@@ -197,22 +227,23 @@ function PatientDetails({ patient, active, routeDate, missingTab, reload, onSave
         {patient.username && <p className="muted [overflow-wrap:anywhere]">Username {patient.username}</p>}
         {patient.archivedAt && <p className="muted">Archived</p>}
       </div>
-      <div className="actions items-end">
-        <button type="button" aria-label="Previous day" disabled={!day || day.equals(firstDay)} onClick={() => moveDay(-1)}>Previous</button>
+      {active !== 'Activity' && <div className="actions items-end">
+        <button type="button" aria-label={'Previous ' + unit} disabled={!start || start.equals(firstDay)} onClick={() => moveDate(-1)}>Previous</button>
         <label>Patient day<input type="date" min="0001-01-01" max="9999-12-31" value={date} onChange={(event) => {
           const next = event.target.value;
           if (next !== date && validDate(next)) void navigate(patientUrl(patient.id, active, next));
         }} /></label>
-        <button type="button" aria-label="Next day" disabled={!day || day.equals(lastDay)} onClick={() => moveDay(1)}>Next</button>
+        <button type="button" aria-label={'Next ' + unit} disabled={!start || start.equals(limit)} onClick={() => moveDate(1)}>Next</button>
         <button type="button" disabled={!clinic} onClick={() => {
           if (clinic) void navigate(patientUrl(patient.id, active, clinicDate(clinic.timezone, new Date())));
         }}>Today</button>
-      </div>
+      </div>}
     </div>
     <PatientTabs active={active} select={(next) => {
       if (next !== active) void navigate(patientUrl(patient.id, next, date));
     }} />
-    <DayWorkspace key={date} patient={patient} date={date} active={active} canCreate={Boolean(clinic)}
+    <PatientWorkspaces key={date} patient={patient} date={date} active={active} canCreate={Boolean(clinic)} weekStart={start?.toString() ?? ''}
+      timezone={clinic?.timezone ?? 'UTC'}
       patientSettings={defaults} onPatientChanged={reload} onDayChanged={onDayChanged} />
   </>;
 }

@@ -1,5 +1,9 @@
 import type { DataSourceOptions } from 'typeorm';
+import { PatientScheduleActivityEntity } from '../activity/schedule-activity';
+import { PatientScheduleActivity1795564800016 } from './migrations/PatientScheduleActivity';
 import { AdministrationDiscrepancyEntity, AdministrationEventEntity } from '../administrations/administration.entities';
+import { GroupAttendanceEntity } from '../attendance/group-attendance.entity';
+import { GroupAttendance1795564800014 } from './migrations/GroupAttendance';
 import { AdministrationLedger1795564800003 } from './migrations/AdministrationLedger';
 import { DayScheduleFrom1795564800006 } from './migrations/DayScheduleFrom';
 import { MedicationWindowTiming1795564800008 } from './migrations/MedicationWindowTiming';
@@ -24,6 +28,7 @@ import { SplitReminderPreferences1795564800011 } from './migrations/SplitReminde
 import { CareRequests1795564800010 } from './migrations/CareRequests';
 import { MealReplacementRequests1795564800012 } from './migrations/MealReplacementRequests';
 import { CorrectionMedicationSnapshot1795564800013 } from './migrations/CorrectionMedicationSnapshot';
+import { ScheduleOverrides1795564800015 } from './migrations/ScheduleOverrides';
 import { CareRequestEntity, StaffMemberEntity } from '../requests/request.entities';
 
 export function databaseOptions(database: string): DataSourceOptions {
@@ -42,6 +47,8 @@ export function databaseOptions(database: string): DataSourceOptions {
       DayPlanEntity, DayMedicationEntity, DayMeetingEntity, DoseObligationEntity, MutationReceiptEntity, ScheduleProposalEntity,
       AdministrationEventEntity, AdministrationDiscrepancyEntity, StaffMemberEntity, CareRequestEntity,
       NotificationDeliveryEntity, NotificationDeviceEntity, NotificationPreferenceEntity,
+      GroupAttendanceEntity,
+      PatientScheduleActivityEntity,
     ],
     migrations: [
       Initial1795564800000, PatientDays1795564800001, ScheduleProposals1795564800002,
@@ -55,6 +62,9 @@ export function databaseOptions(database: string): DataSourceOptions {
       SplitReminderPreferences1795564800011,
       MealReplacementRequests1795564800012,
       CorrectionMedicationSnapshot1795564800013,
+      GroupAttendance1795564800014,
+      ScheduleOverrides1795564800015,
+      PatientScheduleActivity1795564800016,
     ],
   };
 }

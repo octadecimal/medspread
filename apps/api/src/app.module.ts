@@ -2,8 +2,11 @@ import type { RuntimeConfig } from '@medspread/contracts';
 import { Controller, Get, Header, Inject, Module, type DynamicModule } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { PatientActivityController } from './activity/patient-activity.controller';
 import { AdministrationController } from './administrations/administration.controller';
 import { ALLOW_FUTURE_ADMINISTRATIONS, AdministrationService } from './administrations/administration.service';
+import { GroupAttendanceController } from './attendance/group-attendance.controller';
+import { GroupAttendanceService } from './attendance/group-attendance.service';
 import { AuthController } from './auth/auth.controller';
 import { AuthGuard, Public } from './auth/auth.guard';
 import { AuthService, DEV_AUTH } from './auth/auth.service';
@@ -57,11 +60,14 @@ class RuntimeConfigController {
     HealthController, RuntimeConfigController, ClinicSettingsController, MedicationsController, MeetingsController,
     PatientsController, DaysController, AdministrationController, AuthController, MyDayController, NotificationsController,
     PatientRequestsController, StaffController,
+    GroupAttendanceController,
+    PatientActivityController,
   ],
   providers: [
     ClinicSettingsService, MedicationsService, MeetingsService, PatientsService, DaysService, AdministrationService,
     AuthService, MyDayService, NotificationsService, RequestsService, { provide: APP_GUARD, useClass: AuthGuard },
     { provide: PUSH_TRANSPORT, useFactory: firebasePushTransport },
+    GroupAttendanceService,
   ],
 })
 export class AppModule {

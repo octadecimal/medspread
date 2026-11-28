@@ -1,0 +1,88 @@
+import type { PatientActivityEntry, PatientActivityPage, ScheduleActivityAction } from '@medspread/contracts';
+import { Link, useSearchParams } from 'react-router';
+import { LoadError, useResource } from '../catalog/resource';
+import { clinicTimestamp } from '../days/clinic-time';
+import { doseHeadingId, statusLabels } from '../days/dose-checklist';
+import { requestRowId, requestStatusLabels } from '../requests/RequestList';
+import { patientUrl } from './patient-tabs';
+
+const scheduleLabels: Record<ScheduleActivityAction, string> = {
+  'medication-changed': 'Medication settings saved',
+  'group-changed': 'Event settings saved',
+  'medication-window-changed': 'Medication window saved',
+  'inherited-settings-refreshed': 'Inherited settings refreshed',
+  'schedule-applied': 'Schedule applied',
+  'dose-pinned': 'Dose time pinned',
+  'dose-unpinned': 'Dose time unpinned',
+};
+function ActivityRow({ entry, patientId, timezone }: { entry: PatientActivityEntry; patientId: string; timezone: string }) {
+  const dose = entry.kind === 'administration';
+  const schedule = entry.kind === 'schedule';
+  const request = entry.kind === 'meal-request' || entry.kind === 'message-request';
+  const zone = dose ? entry.timezone : timezone;
+  const title = dose ? (entry.eventKind === 'correction' ? 'Corrected outcome' : 'Recorded outcome')
+    : schedule ? scheduleLabels[entry.action]
+      : entry.kind === 'meal-request' ? 'Meal replacement requested' : 'Message request sent';
+  const link = dose || schedule
+    ? patientUrl(patientId, 'Schedule', entry.dayDate) + (entry.obligationId ? '#' + encodeURIComponent(doseHeadingId(entry.obligationId)) : '')
+    : '/staff/requests' + (entry.kind === 'meal-request' ? '?tab=meals' : '') + '#' + encodeURIComponent(requestRowId(entry.id));
+  return <li className="patient-activity-entry">
+    <header>
+      <h3>{title}</h3>
+      {(dose || request) && <span className="status-tag" data-status={entry.status}>
+        {dose ? statusLabels[entry.status] : <><span className="sr-only">Current status · </span>{requestStatusLabels[entry.status]}</>}
+      </span>}
+    </header>
+    {dose && <p>{[entry.medicationName, 'Dose ' + entry.ordinal].filter(Boolean).join(' · ')}</p>}
+    {schedule && <p>Patient day <time dateTime={entry.dayDate}>{entry.dayDate}</time></p>}
+    {entry.kind === 'meal-request' && <>
+      <p>{entry.meal} · <time dateTime={entry.mealDate}>{entry.mealDate}</time></p>
+      {entry.notes && <p className="patient-activity-note">{entry.notes}</p>}
+    </>}
+    {entry.kind === 'message-request' && <p className="patient-activity-note">{entry.message}</p>}
+    <footer>
+      <div className="muted">
+        {dose && entry.occurredAt && <p>Actual time <time dateTime={entry.occurredAt}>{clinicTimestamp(entry.occurredAt, zone, true)}</time></p>}
+        <p>{request ? 'Requested' : 'Recorded'} <time dateTime={entry.recordedAt}>{clinicTimestamp(entry.recordedAt, zone, true)}</time>
+          {dose && entry.staffDisplayName && ' · ' + entry.staffDisplayName}</p>
+      </div>
+      <Link className="text-blue-800 underline" to={link}>
+        {dose || (schedule && entry.obligationId) ? 'Open dose record' : schedule ? 'Open patient schedule' : 'Open request'}
+      </Link>
+    </footer>
+  </li>;
+}
+
+export function PatientActivity({ patientId, timezone }: { patientId: string; timezone: string }) {
+  const [search, setSearch] = useSearchParams();
+  const requestedPage = Number(search.get('page') ?? 1);
+  const page = Number.isSafeInteger(requestedPage) && requestedPage >= 1 && requestedPage <= 1_000_000 ? requestedPage : 1;
+  const path = '/patients/' + encodeURIComponent(patientId) + '/activity?page=' + page;
+  const resource = useResource<PatientActivityPage | null>(path, null);
+  const loading = resource.loading.get() || resource.requestPath.get() !== path;
+  const failure = resource.failure.get();
+  const data = resource.data.get({ noproxy: true });
+
+  function go(next: number) {
+    const query = new URLSearchParams(search);
+    if (next === 1) query.delete('page');
+    else query.set('page', String(next));
+    setSearch(query);
+  }
+
+  return <section className="patient-activity" aria-labelledby="activity-heading">
+    <header>
+      <h2 id="activity-heading">Patient activity</h2>
+      <p className="muted">Older schedule history is unavailable. Schedule changes appear here once recorded.</p>
+    </header>
+    {loading ? <p role="status">Loading activity…</p> : failure ? <LoadError message={failure} retry={resource.retry} /> : data && <>
+      {data.entries.length ? <ol className="patient-activity-list" aria-label="Activity entries">
+        {data.entries.map((entry) => <ActivityRow key={entry.kind + '-' + entry.id} entry={entry} patientId={patientId} timezone={timezone} />)}
+      </ol> : <p className="muted">No activity on this page.</p>}
+      {(page > 1 || data.hasMore) && <div className="actions mt-3">
+        <button type="button" disabled={page === 1} onClick={() => go(page - 1)}>Newer entries</button>
+        <button type="button" disabled={!data.hasMore} onClick={() => go(page + 1)}>Older entries</button>
+      </div>}
+    </>}
+  </section>;
+}

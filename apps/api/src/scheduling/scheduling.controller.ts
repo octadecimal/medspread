@@ -1,14 +1,18 @@
 import { Body, Controller, HttpCode, Inject, Param, Post, Put } from '@nestjs/common';
 import { z } from 'zod';
 import { versionedInput } from '../patients/patient.validation';
-import { exactInstant, idSchema, parseBody } from '../validation';
+import { exactInstant, idSchema, localTime, parseBody } from '../validation';
 import { SchedulingService } from './scheduling.service';
 
 const applyInput = versionedInput.extend({ proposalId: idSchema });
 const previewInput = versionedInput.extend({
   scheduleFrom: exactInstant.optional(), remainingOnly: z.boolean().optional(), administrationEventId: idSchema.optional(),
-}).refine((request) => !request.administrationEventId || request.scheduleFrom === undefined,
-  { message: 'A dose-triggered update uses the existing day start.' });
+  overrides: z.strictObject({
+    meeting: z.strictObject({ assignmentId: idSchema, startTime: localTime }).optional(),
+    pin: z.strictObject({ obligationId: idSchema, pinnedAt: exactInstant }).optional(),
+  }).refine(({ meeting, pin }) => Boolean(meeting || pin), { message: 'Choose a group move or a dose pin.' }).optional(),
+}).refine((request) => !request.administrationEventId || (request.scheduleFrom === undefined && request.overrides === undefined),
+  { message: 'A dose-triggered update uses the saved day settings.' });
 const pinInput = versionedInput.extend({
   pinnedAt: z.iso.datetime({ offset: true }).transform((time) => new Date(time).toISOString()).nullable(),
 });

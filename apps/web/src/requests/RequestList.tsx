@@ -2,25 +2,26 @@ import type { CareRequest, RequestStatus } from '@medspread/contracts';
 import { Temporal } from '@js-temporal/polyfill';
 import type { ReactNode } from 'react';
 
-const statusLabels: Record<RequestStatus, string> = {
+export const requestStatusLabels: Record<RequestStatus, string> = {
   sent: 'Sent',
   'in-progress': 'In progress',
   completed: 'Completed',
 };
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+export const requestRowId = (id: string) => 'request-' + id;
 
 export function RequestList({ requests, action, label = 'Request history' }: {
   requests: readonly CareRequest[]; action?: (request: CareRequest) => ReactNode; label?: string;
 }) {
   return <ul className="daily-list requests-list" aria-label={label}>
     {requests.map((request) => (
-      <li key={request.id}>
+      <li key={request.id} id={action ? requestRowId(request.id) : undefined} tabIndex={action ? -1 : undefined}>
         <div className="flex flex-wrap items-start justify-between gap-2">
           {action ? <strong>{request.patientName}</strong> : 'meal' in request ? <strong>Meal replacement</strong> : <div>
             <strong>{request.recipient.name}</strong>
             <p className="muted">{request.recipient.jobTitle}</p>
           </div>}
-          <span className="status-tag" data-status={request.status}>{statusLabels[request.status]}</span>
+          <span className="status-tag" data-status={request.status}>{requestStatusLabels[request.status]}</span>
         </div>
         {'meal' in request ? <>
           <p><strong>{request.meal}</strong> <time dateTime={request.mealDate}>

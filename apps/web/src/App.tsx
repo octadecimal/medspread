@@ -2,6 +2,7 @@ import type { AuthAccount, RuntimeConfig } from '@medspread/contracts';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useMatch, useNavigate } from 'react-router';
 import { apiRequest, holdSessionRequests, sessionExpired } from './api';
+import { Groups } from './attendance/Groups';
 import { ClinicSettings } from './ClinicSettings';
 import { Medications } from './catalog/Medications';
 import { Meetings } from './catalog/Meetings';
@@ -13,6 +14,7 @@ import { Patients } from './patients/Patients';
 import { PatientRequests } from './requests/PatientRequests';
 import { StaffDirectory } from './requests/StaffDirectory';
 import { StaffRequests } from './requests/StaffRequests';
+import { MedicationRounds } from './rounds/MedicationRounds';
 import { RouteError } from './RouteError';
 import { ShiftHandoff } from './ShiftHandoff';
 import { SignIn } from './SignIn';
@@ -242,6 +244,8 @@ function StaffApp({ accountControls, error, onDatabaseReset }: AppShellProps & {
           <Route path="/" element={<><Today /><StaffRequests dashboard /></>} />
           <Route path="/staff/requests" element={<><h1>Requests</h1><StaffRequests /></>} />
           <Route path="/staff/handoff" element={<ShiftHandoff />} />
+          <Route path="/staff/rounds" element={<MedicationRounds />} />
+          <Route path="/staff/groups" element={<Groups />} />
           <Route path="/requests" element={<Navigate replace to="/" />} />
           <Route path="/patients/:patientId?/:tab?" element={<Patients />} />
           <Route path="/medications" element={<Medications />} />

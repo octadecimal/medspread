@@ -9,7 +9,7 @@ import { ZeroRequiredMedicationCount1795564800005 } from '../src/database/migrat
 import { seedDevelopmentStaff } from '../src/database/seed-development-staff';
 import { DaysService, findDay, readScheduleDay } from '../src/days/days.service';
 import { createApp } from '../src/main';
-import { rollBackTo } from './roll-back-to';
+import { omitSnapshotsFromLegacyFixture, rollBackTo } from './roll-back-to';
 import { staffSession } from './staff-session';
 import { ScheduleActuals } from '../src/scheduling/schedule-actuals';
 import { SchedulingService } from '../src/scheduling/scheduling.service';
@@ -67,6 +67,89 @@ async function approve(day: DayPlan): Promise<DayPlan> {
   expect(approved.scheduleStatus).toBe('approved');
   return approved;
 }
+
+async function withWhatIfMeeting() {
+  const { day, path } = await setup(undefined, { start: '08:00', end: '12:00' });
+  const rules = { name: 'Demo group', startTime: '09:00', durationMinutes: 30 };
+  const { body: { id: meetingId } } = await api.post('/api/meetings').send(rules).expect(201);
+  const { body: assigned }: { body: DayPlan } = await api.put(path + '/days/' + date)
+    .send({ ...write(day.version), kind: 'meeting', scope: 'future', meetingId, expectedPatientVersion: day.patientVersion })
+    .expect(200);
+  return { day: await approve(assigned), path, rules };
+}
+
+it('previews a resume, group move, and dose pin without touching the day, then commits the reviewed changes together', async () => {
+  const { day, path, rules } = await withWhatIfMeeting();
+  const [meeting] = day.meetings;
+  const dose = day.obligations[0]!;
+  const proposal = await preview(day, {
+    ...write(day.version), scheduleFrom: date + 'T08:45:00Z',
+    overrides: {
+      meeting: { assignmentId: meeting!.id, startTime: '10:00' },
+      pin: { obligationId: dose.id, pinnedAt: date + 'T10:30:00+01:00' },
+    },
+  });
+  expect(proposal.result.assignments).toContainEqual(expect.objectContaining({
+    obligationId: dose.id, scheduledAt: date + 'T09:30:00.000Z', previousAt: dose.currentPlannedAt,
+  }));
+  await api.get(url(day)).expect(200, day);
+  const apply = { ...write(day.version), proposalId: proposal.id };
+  const { body: updated }: { body: DayPlan } = await api.post(url(day) + '/schedule-apply').send(apply).expect(200);
+  expect(updated).toMatchObject({
+    version: day.version + 1, patientVersion: day.patientVersion, scheduleFrom: date + 'T08:45:00.000Z',
+    meetings: [{ ...meeting, source: 'day', rules: { ...rules, startTime: '10:00' } }],
+  });
+  expect(updated.obligations.find(({ id }) => id === dose.id)).toMatchObject({
+    pinnedAt: date + 'T09:30:00.000Z', currentPlannedAt: date + 'T09:30:00.000Z', originalScheduledAt: dose.originalScheduledAt,
+  });
+  await api.post(url(day) + '/schedule-apply').send(apply).expect(200, updated);
+  await api.get(path + '/meetings/' + date).expect(200)
+    .expect(({ body }) => expect(body.meetings[0].rules).toEqual(rules));
+});
+
+it('explains conflicting edits without saving any and rejects a feasible preview after the day changes', async () => {
+  const { day, path } = await withWhatIfMeeting();
+  const pin = { obligationId: day.obligations[0]!.id, pinnedAt: date + 'T10:00:00Z' };
+  const meeting = { assignmentId: day.meetings[0]!.id, startTime: '10:00' };
+  const proposal = await preview(day, { ...write(day.version), overrides: { meeting, pin } });
+  expect(proposal.result).toMatchObject({
+    status: 'infeasible', unresolved: expect.arrayContaining([pin.obligationId]),
+    conflicts: expect.arrayContaining([expect.objectContaining({ ruleId: 'meeting' })]),
+  });
+  await api.post(url(day) + '/schedule-apply').send({ ...write(day.version), proposalId: proposal.id }).expect(409);
+  await api.get(url(day)).expect(200, day);
+
+  const good = await preview(day, { ...write(day.version), overrides: { pin } });
+  const { body: { scheduleTimingChanged, ...updated } }: { body: DayEditResult } = await api.put(path + '/days/' + date).send({
+    ...write(day.version), kind: 'window', value: { start: '08:00', end: '11:30' },
+  }).expect(200);
+  expect(scheduleTimingChanged).toBe(true);
+  await api.post(url(day) + '/schedule-apply').send({ ...write(day.version), proposalId: good.id }).expect(409);
+  await api.get(url(day)).expect(200, updated);
+});
+
+it('rejects out-of-day pins and rolls back a combined apply when its final write fails', async () => {
+  const { day } = await withWhatIfMeeting();
+  const obligationId = day.obligations[0]!.id;
+  const overrides = {
+    meeting: { assignmentId: day.meetings[0]!.id, startTime: '10:00' },
+    pin: { obligationId, pinnedAt: date + 'T09:30:00Z' },
+  };
+  await api.post(url(day) + '/schedule-preview').send({
+    ...write(day.version), overrides: { ...overrides, pin: { obligationId, pinnedAt: '2099-01-01T09:30:00Z' } },
+  }).expect(400);
+  const proposal = await preview(day, { ...write(day.version), overrides });
+  expect(proposal.result.status).toBe('optimal');
+  const apply = { ...write(day.version), proposalId: proposal.id };
+  const database = app.get(DataSource);
+  await database.query(`CREATE TRIGGER fail_proposal_apply BEFORE UPDATE ON day_plan
+    BEGIN SELECT RAISE(ABORT, 'Test apply failure'); END`);
+  app.useLogger(false);
+  await api.post(url(day) + '/schedule-apply').send(apply).expect(500);
+  await api.get(url(day)).expect(200, day);
+  await database.query('DROP TRIGGER fail_proposal_apply');
+  await api.post(url(day) + '/schedule-apply').send(apply).expect(200);
+});
 
 it('preserves approval for display-only edits and identifies changes to schedule timing', async () => {
   const { day, path } = await setup();
@@ -412,6 +495,9 @@ it('preserves catalog rules and day history across the zero-count migration', as
   const plannedDay = (await api.get(url(day)).expect(200)).body;
   const database = app.get(DataSource);
 
+  // The legacy fixture predates schedule activity.
+  await database.query('DELETE FROM patient_schedule_activity');
+  await omitSnapshotsFromLegacyFixture(database);
   await rollBackTo(database, OptionalAdministrationDetails1795564800004.name);
   expect(await database.query('SELECT name FROM medication WHERE id = ?', [first.medicationId])).toEqual([{ name: saved.name }]);
   await database.runMigrations();
