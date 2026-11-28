@@ -12,7 +12,8 @@ export function applySavedTextSize() {
   } catch {
     // Storage can be disabled by browser settings.
   }
-  document.documentElement.dataset.textSize = saved === 'small' || saved === 'large' ? saved : 'medium';
+  const savedSize = sizes.find(([value]) => value === saved)?.[0];
+  document.documentElement.dataset.textSize = savedSize ?? (window.matchMedia('(pointer: coarse)').matches ? 'medium' : 'small');
 }
 
 export function TextSizePreferences() {

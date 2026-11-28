@@ -1,6 +1,29 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 
+test.describe('touch phone in landscape', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 960, height: 390 } });
+
+  test('defaults to Medium and keeps a saved Small setting', async ({ page }) => {
+    await expect(await page.request.post('/api/auth/login', {
+      data: { username: 'test.case.manager', password: 'test' },
+    })).toBeOK();
+
+    await page.goto('/settings');
+    const size = page.getByRole('group', { name: 'Text size', exact: true });
+    const small = size.getByRole('radio', { name: 'Small', exact: true });
+    const medium = size.getByRole('radio', { name: 'Medium', exact: true });
+    const root = page.locator('html');
+    await expect(medium).toBeChecked();
+    await expect(root).toHaveCSS('font-size', '18px');
+
+    await small.check();
+    await page.reload();
+    await expect(small).toBeChecked();
+    await expect(root).toHaveCSS('font-size', '16px');
+  });
+});
+
 test('text size updates immediately and stays on the device across reloads and accounts', async ({ page }) => {
   async function signIn(username: string) {
     await expect(await page.request.post('/api/auth/login', { data: { username, password: 'test' } })).toBeOK();
@@ -44,6 +67,12 @@ test('text size updates immediately and stays on the device across reloads and a
     }
     expect(await header.evaluate((element) => element.scrollWidth)).toBe(width);
   }
+  await expect(small).toBeChecked();
+  await expect(root).toHaveCSS('font-size', '16px');
+  await expectStaffHeader(847, false);
+  await expectStaffHeader(848, true);
+  await small.press('ArrowRight');
+  await page.reload();
   await expect(medium).toBeChecked();
   await expect(root).toHaveCSS('font-size', '18px');
   await expectStaffHeader(953, false);
@@ -51,8 +80,6 @@ test('text size updates immediately and stays on the device across reloads and a
   await medium.press('ArrowLeft');
   await expect(small).toBeChecked();
   await expect(root).toHaveCSS('font-size', '16px');
-  await expectStaffHeader(847, false);
-  await expectStaffHeader(848, true);
   await large.check();
   await expect(root).toHaveCSS('font-size', '20px');
 
