@@ -24,7 +24,7 @@ function MealPrep({ requests }: { requests: readonly CareRequest[] }) {
     byDate.set(mealDate, dishes);
   }
 
-  return <section className="mb-3 rounded-md border border-slate-200 bg-slate-50 p-3" aria-labelledby="meal-prep-heading">
+  return <section className="staff-meal-prep mb-3 rounded-md border border-slate-200 bg-slate-50 p-3" aria-labelledby="meal-prep-heading">
     <h2 id="meal-prep-heading">Meal prep</h2>
     {byDate.size ? [...byDate].sort(([a], [b]) => a.localeCompare(b)).map(([date, dishes]) => <div key={date} className="mt-3">
       <h3><time dateTime={date}>{Temporal.PlainDate.from(date).toLocaleString(undefined, { dateStyle: 'medium' })}</time></h3>
@@ -82,7 +82,7 @@ export function StaffRequests({ dashboard = false }: { dashboard?: boolean }) {
     </>}
   </>;
 
-  return <section className="card" aria-label={dashboard ? 'Assigned requests' : 'Staff requests'}>
+  return <section className={dashboard ? 'card' : 'staff-requests'} aria-label={dashboard ? 'Assigned requests' : 'Staff requests'}>
     <div className="page-heading">
       {dashboard ? <h2>My requests</h2> : <div className="tabs" role="tablist" aria-label="Request types">
         {tabs.map((tab, index) => <button key={tab} id={tabId(index)} type="button" role="tab"
@@ -101,10 +101,13 @@ export function StaffRequests({ dashboard = false }: { dashboard?: boolean }) {
             document.getElementById(tabId(next))?.focus();
           }}>{tab}</button>)}
       </div>}
-      <button type="button" className="ml-auto" disabled={inbox.loading.get() || !!update.busy.get()} onClick={() => {
+      <button type="button" className={dashboard ? 'ml-auto' : 'staff-requests-refresh'} disabled={inbox.loading.get() || !!update.busy.get()} onClick={() => {
         update.set({ busy: '', failure: '', confirmation: '' });
         inbox.retry();
-      }}>Refresh requests</button>
+      }}>{!dashboard && <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M20 11a8 8 0 1 0 2.3 5.7" />
+        <path d="M20 4v7h-7" />
+      </svg>}Refresh requests</button>
     </div>
     {update.failure.get() && <p className="error" role="alert">{update.failure.get()}</p>}
     {update.confirmation.get() && <p role="status">{update.confirmation.get()}</p>}

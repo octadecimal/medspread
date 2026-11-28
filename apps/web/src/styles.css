@@ -110,6 +110,51 @@
   .request-composer, .requests-list { overflow-wrap: anywhere; }
   .request-composer textarea { font-size: max(16px, 1rem); }
   .requests-list li { display: grid; gap: .45rem; }
+  .staff-requests { margin-bottom: .75rem; }
+  .staff-requests .page-heading { margin-bottom: .75rem; }
+  .staff-requests .tabs { flex: 1 1 auto; gap: 0; border-bottom: 1px solid #e2e8f0; }
+  .staff-requests .tabs button {
+    min-height: 32px;
+    padding: .375rem .5rem;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    color: #475872;
+    font-size: .7778rem;
+    font-weight: 600;
+  }
+  .staff-requests .tabs button:hover:enabled { background: #f8fafc; }
+  .staff-requests .tabs button[aria-selected="true"] { border-bottom-color: #185abd; background: transparent; color: #15243b; }
+  .staff-requests-refresh {
+    display: inline-flex;
+    align-items: center;
+    gap: .35rem;
+    min-height: 32px;
+    padding: .375rem .5rem;
+    border-color: transparent;
+    background: transparent;
+    color: #475872;
+    font-size: .7778rem;
+    font-weight: 600;
+  }
+  .staff-requests-refresh:hover:enabled { background: #f8fafc; color: #15243b; }
+  .staff-requests-refresh svg { width: 1rem; height: 1rem; flex: none; }
+  .staff-meal-prep { padding: 1rem; }
+  .staff-requests .requests-list { display: grid; gap: .625rem; }
+  .staff-requests .daily-list > li {
+    gap: .5rem;
+    padding: 1rem;
+    border: 1px solid #dbe3ef;
+    border-radius: .5rem;
+    background: #fff;
+  }
+  .staff-requests .requests-list > li > :first-child strong { font-size: .7778rem; font-weight: 700; }
+  .staff-requests .requests-list > li > :nth-child(2) { font-size: 1.0556rem; line-height: 1.35; }
+  .staff-requests .requests-list .muted { font-size: .7222rem; }
+  .staff-requests .status-tag { font-size: .7222rem; font-weight: 650; }
+  .staff-requests .status-tag[data-status="sent"] { @apply bg-blue-100 text-blue-900; }
+  .staff-requests .status-tag[data-status="in-progress"] { @apply bg-amber-100 text-amber-900; }
+  .staff-requests .requests-list > li > :last-child button { min-height: 28px; padding: .25rem .5rem; font-size: .7222rem; }
   .page-heading { @apply mb-3 flex flex-wrap items-center justify-between gap-2; }
   .page-heading h1 { margin: 0; min-width: 0; overflow-wrap: anywhere; }
   .card { @apply mb-3 rounded-lg border border-slate-200 bg-white p-3; }

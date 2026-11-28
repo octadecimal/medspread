@@ -42,12 +42,17 @@ test('open patient history, staff dashboard and staff list update across session
       await patient.getByRole('combobox', { name: 'Staff member' }).selectOption({ label: 'Live Requests Nurse (Nurse)' });
       await patient.getByRole('textbox', { name: 'Message' }).fill(message);
     };
-    const message = 'A request for the live inbox';
+    const message = 'A request for the live inbox with a deliberately long unbroken detail: ' + 'followup'.repeat(24);
     await compose(message);
     await patient.getByRole('button', { name: 'Send request' }).click();
     await expect(dashboard.getByText('1 request waiting for review.')).toBeVisible();
     await expect(dashboard.getByText(message)).toBeVisible();
     await expect(inbox.getByText(message)).toBeVisible();
+    const inboxRow = inbox.getByRole('list', { name: 'Assigned requests' }).getByRole('listitem').filter({ hasText: message });
+    await expect(inboxRow).toHaveCSS('border-radius', '9px');
+    await inbox.setViewportSize({ width: 320, height: 670 });
+    expect(await inbox.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+    await inbox.setViewportSize({ width: 1280, height: 720 });
     await page.goto('/staff/requests?tab=messages');
     await expect(page.getByRole('tab', { name: 'Messages' })).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByRole('tabpanel', { name: 'Messages' }).getByText('No requests addressed to you yet.')).toBeVisible();

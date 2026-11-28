@@ -56,3 +56,14 @@ it('rolls up open meal replacements by requested date and dish and updates after
   fireEvent.click(screen.getByRole('button', { name: 'Refresh requests' }));
   expect(await within(prep).findByText('No open meal replacement requests.')).toBeTruthy();
 });
+
+it('uses the full staff inbox layout without changing the dashboard card', async () => {
+  vi.stubGlobal('EventSource', undefined);
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => Response.json([])));
+
+  const { rerender } = render(<MemoryRouter><StaffRequests /></MemoryRouter>);
+  expect((await screen.findByRole('region', { name: 'Staff requests' })).className).toBe('staff-requests');
+
+  rerender(<MemoryRouter><StaffRequests dashboard /></MemoryRouter>);
+  expect((await screen.findByRole('region', { name: 'Assigned requests' })).className).toBe('card');
+});
