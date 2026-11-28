@@ -9,6 +9,7 @@ export class StaffMemberEntity implements StaffMember {
   @Column('text') username!: string;
   @Column('text') name!: string;
   @Column('text', { name: 'job_title' }) jobTitle!: string;
+  @Column('text', { name: 'password_hash', nullable: true, select: false }) passwordHash?: string | null;
 }
 
 @Entity('visitation_request')

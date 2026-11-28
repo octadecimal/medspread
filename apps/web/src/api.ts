@@ -24,7 +24,7 @@ export class ApiError extends Error {
 }
 
 export async function apiRequest<T>(path: string, options?: RequestInit, timeoutMs?: number): Promise<T> {
-  if (path.startsWith('/auth/')) return requestWithDeadline<T>(path, options, timeoutMs);
+  if (path.startsWith('/auth/') && !path.startsWith('/auth/password')) return requestWithDeadline<T>(path, options, timeoutMs);
   const identity = sessionIdentity;
   const read = !options?.method || options.method === 'GET';
   const verifyIdentity = () => {
@@ -53,7 +53,8 @@ export async function apiRequest<T>(path: string, options?: RequestInit, timeout
 
 async function requestWithDeadline<T>(path: string, options?: RequestInit, timeoutMs?: number): Promise<T> {
   const hasDeadline = path === '/auth/session' || path === '/auth/accounts' || path === '/auth/login'
-    || path.startsWith('/me/requests') || path === '/me/request-recipients' || path === '/staff' || path.startsWith('/staff/requests');
+    || path.startsWith('/auth/password') || path.startsWith('/me/requests') || path === '/me/request-recipients'
+    || path === '/staff' || path.startsWith('/staff/requests');
   const budget = timeoutMs ?? (hasDeadline ? 10_000 : undefined);
   if (budget === undefined) return request<T>(path, options);
 

@@ -11,6 +11,7 @@ import * as patientPasswords from '../src/auth/patient-password';
 import { createApp } from '../src/main';
 import { databaseOptions } from '../src/database/data-source';
 import { PatientPasswords1795564800017 } from '../src/database/migrations/PatientPasswords';
+import { StaffPasswords1795564800022 } from '../src/database/migrations/StaffPasswords';
 import { rollBackTo } from './roll-back-to';
 import { seedDevelopmentStaff } from '../src/database/seed-development-staff';
 
@@ -392,4 +393,140 @@ it('requires hosted configuration and a separate admin credential for hosted deb
   vi.stubEnv('MEDSPREAD_HOSTED_DEV_PASSWORD_FILE', await passwordFile(fixturePassword));
   vi.stubEnv('MEDSPREAD_HOSTED_DEV_ADMIN_PASSWORD_FILE', undefined);
   expect(() => AppModule.forDatabase(':memory:')).toThrow('MEDSPREAD_HOSTED_DEBUG');
+});
+
+it('changes a patient password, keeping only the current session and its notification device', async () => {
+  const staff = await open();
+  await login(staff, doctor.username).expect(200);
+  const { body: { id, username } } = await staff.post('/api/patients')
+    .send({ ...key(), name: 'Password Patient', password: 'patient-before', medicationWindow: null }).expect(201);
+  const current = request.agent(app.getHttpServer());
+  const other = request.agent(app.getHttpServer());
+  const password = { currentPassword: 'patient-before', newPassword: 'patient-after' };
+  await current.put('/api/auth/password').send(password).expect(401);
+  await login(current, username, password.currentPassword).expect(200);
+  await login(other, username, password.currentPassword).expect(200);
+  await current.post('/api/me/notifications/device').send({ token: 'current-device' }).expect(204);
+  await other.post('/api/me/notifications/device').send({ token: 'other-device' }).expect(204);
+  const db = app.get(DataSource);
+  await db.query('INSERT INTO notification_device (token, patient_id, session_key) VALUES (?, ?, ?)', ['previous-process-device', id, 'previous-session']);
+  await current.get('/api/auth/password/accounts').expect(403);
+  await current.put('/api/auth/password/reset').send({ username, newPassword: password.newPassword }).expect(403);
+  await current.put('/api/auth/password').set('Origin', 'https://example.invalid').send(password).expect(403);
+  await current.put('/api/auth/password').send({ ...password, currentPassword: 'wrong' }).expect(400);
+  await current.put('/api/auth/password').send({ ...password, newPassword: 'short' }).expect(400);
+  await current.put('/api/auth/password').send({ ...password, newPassword: 'x'.repeat(1025) }).expect(400);
+  await current.put('/api/auth/password').send({ ...password, username: doctor.username }).expect(400);
+  await other.get('/api/me/notifications').expect(200);
+  await current.put('/api/auth/password').send(password).expect(204);
+  await current.get('/api/me/notifications').expect(200);
+  await other.get('/api/me/notifications').expect(401);
+  expect(await db.query('SELECT token FROM notification_device')).toEqual([{ token: 'current-device' }]);
+  await login(other, username, password.currentPassword).expect(401);
+  await login(other, username, password.newPassword).expect(200);
+});
+
+it('requires a typed local password for staff after they change it without exposing hashes', async () => {
+  const staff = await open();
+  const another = request.agent(app.getHttpServer());
+  await login(staff, doctor.username).expect(200);
+  await login(another, doctor.username).expect(200);
+  await staff.put('/api/auth/password').send({ currentPassword: 'test', newPassword: 'staff-after' }).expect(204);
+  await staff.get('/api/auth/session').expect(200, doctor);
+  await another.get('/api/patients').expect(401);
+  await login(another, doctor.username).expect(401);
+  await login(another, doctor.username, 'staff-after').expect(200, doctor);
+  await another.get('/api/auth/accounts').expect(200,
+    seededStaff.map((account) => account === doctor ? { ...doctor, requiresPassword: true } : account));
+  await staff.get('/api/staff').expect(200).expect(({ body }) => expect(body).toContainEqual({
+    id: expect.any(String), username: doctor.username, name: doctor.name, jobTitle: doctor.jobTitle,
+  }));
+  const db = app.get(DataSource);
+  await rollBackTo(db, StaffPasswords1795564800022.name);
+  await expect(db.undoLastMigration()).rejects.toThrow('Staff passwords cannot be represented');
+});
+
+it('lets only the hosted admin reset active accounts and persists its own rotated password across restart', async () => {
+  const host = 'demo.example.invalid';
+  const adminBefore = 'admin-before';
+  const demoFile = await passwordFile(fixturePassword);
+  const adminFile = await passwordFile(adminBefore, 'admin-password');
+  const database = join(passwordFolder!, 'rotation.sqlite');
+  const api = await open('development', database, hostedOrigin, demoFile, adminFile);
+  const cookie = async (username: string, password: string) =>
+    (await login(api, username, password).set('Host', host).expect(200)).get('Set-Cookie')![0]!.split(';')[0]!;
+  const staffCookie = await cookie(doctor.username, fixturePassword);
+  const adminCookie = await cookie('admin', adminBefore);
+  const addPatient = async (name: string) => (await api.post('/api/patients').set('Host', host).set('Cookie', staffCookie)
+    .send({ ...key(), name, password: 'patient-before', medicationWindow: null }).expect(201)).body as Patient;
+  const patient = await addPatient('Patient Account');
+  const archived = await addPatient('Archived Account');
+  await api.post('/api/patients/' + archived.id + '/archive').set('Host', host).set('Cookie', staffCookie)
+    .send({ ...key(), expectedVersion: archived.version }).expect(200);
+  const patientCookie = await cookie(patient.username, 'patient-before');
+  await api.post('/api/me/notifications/device').set('Host', host).set('Cookie', patientCookie).send({ token: 'reset-device' }).expect(204);
+  const accounts = '/api/auth/password/accounts';
+  const list = (session: string) => api.get(accounts).set('Host', host).set('Cookie', session);
+  await api.get(accounts).set('Host', host).expect(401);
+  await list(staffCookie).expect(403);
+  await list(patientCookie).expect(403);
+  await list(adminCookie).expect('Cache-Control', 'no-store').expect(200,
+    [...seededStaff, { username: patient.username, name: patient.name, role: 'patient' }]);
+  const reset = (session: string, username: string, newPassword = 'replacement-password') =>
+    api.put('/api/auth/password/reset').set('Host', host).set('Cookie', session).send({ username, newPassword });
+  await reset(staffCookie, patient.username).expect(403);
+  await reset(adminCookie, patient.username, 'short').expect(400);
+  await reset(adminCookie, archived.username).expect(404);
+  await reset(adminCookie, 'admin').expect(400);
+  await reset(adminCookie, '_hosted_admin').expect(404);
+  await reset(adminCookie, doctor.username).expect(204);
+  await reset(adminCookie, patient.username).expect(204);
+  await api.get('/api/patients').set('Host', host).set('Cookie', staffCookie).expect(401);
+  await api.get('/api/me/notifications').set('Host', host).set('Cookie', patientCookie).expect(401);
+  expect(await app.get(DataSource).query('SELECT token FROM notification_device')).toEqual([]);
+  await api.get('/api/patients').set('Host', host).set('Cookie', adminCookie).expect(200);
+  await login(api, doctor.username, fixturePassword).set('Host', host).expect(401);
+  await login(api, patient.username, 'patient-before').set('Host', host).expect(401);
+  await login(api, doctor.username, 'replacement-password').set('Host', host).expect(200);
+  await login(api, patient.username, 'replacement-password').set('Host', host).expect(200);
+  await api.put('/api/auth/password').set('Host', host).set('Cookie', adminCookie)
+    .send({ currentPassword: adminBefore, newPassword: 'admin-after' }).expect(204);
+  await list(adminCookie).expect(200);
+  await app.close();
+  const restarted = await open('development', database, hostedOrigin, demoFile, adminFile);
+  await login(restarted, 'admin', adminBefore).set('Host', host).expect(401);
+  await login(restarted, 'admin', 'admin-after').set('Host', host).expect(200);
+  await login(restarted, doctor.username, 'replacement-password').set('Host', host).expect(200);
+  await app.close();
+  const local = await open('development', database);
+  await login(local, 'admin', 'admin-after').expect(401);
+});
+
+it('rejects sign-in when the password changes during credential verification', async () => {
+  const staff = await open();
+  await login(staff, doctor.username).expect(200);
+  const { body: { username } } = await staff.post('/api/patients')
+    .send({ ...key(), name: 'Concurrent Sign In', password: 'password-before', medicationWindow: null }).expect(201);
+  const patient = request.agent(app.getHttpServer());
+  await login(patient, username, 'password-before').expect(200);
+  const started = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  const verify = patientPasswords.verifyPatientPassword;
+  const intercepted = vi.spyOn(patientPasswords, 'verifyPatientPassword').mockImplementationOnce(async (...args) => {
+    started.resolve();
+    await resume.promise;
+    return verify(...args);
+  });
+  const signingIn = login(request.agent(app.getHttpServer()), username, 'password-before').then((response) => response);
+  try {
+    await started.promise;
+    await patient.put('/api/auth/password').send({ currentPassword: 'password-before', newPassword: 'password-after' }).expect(204);
+  } finally {
+    resume.resolve();
+    await signingIn;
+    intercepted.mockRestore();
+  }
+  const response = await signingIn;
+  expect(response.status).toBe(401);
+  expect(response.get('Set-Cookie')).toBeUndefined();
 });

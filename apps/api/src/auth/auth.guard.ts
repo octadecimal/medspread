@@ -7,13 +7,15 @@ import { Reflector } from '@nestjs/core';
 import { ADMIN_USERNAME } from '../patients/patient-username';
 import { AuthService, type AuthRequest } from './auth.service';
 
-const Access = Reflector.createDecorator<'public' | 'session' | 'development' | 'debug' | 'patient' | 'staff'>();
+const Access = Reflector.createDecorator<'public' | 'session' | 'development' | 'debug' | 'patient' | 'staff' | 'signed-in' | 'admin'>();
 export const Public = () => Access('public');
 export const SessionLookup = () => Access('session');
 export const DevelopmentOnly = () => Access('development');
 export const DebugOnly = () => Access('debug');
 export const PatientOnly = () => Access('patient');
 export const StaffOnly = () => Access('staff');
+export const SignedIn = () => Access('signed-in');
+export const AdminOnly = () => Access('admin');
 export const PatientId = createParamDecorator((_data: unknown, context: ExecutionContext) =>
   context.switchToHttp().getRequest<AuthRequest>().identity?.patientId,
 );
@@ -54,8 +56,11 @@ export class AuthGuard implements CanActivate {
     }
     const identity = await this.auth.identify(request);
     if (!identity) throw new UnauthorizedException();
-    if (access === 'debug' && hostedOrigin && identity.account.username !== ADMIN_USERNAME) throw new ForbiddenException();
-    if (identity.account.role !== (access === 'debug' ? 'staff' : access ?? 'staff')) throw new ForbiddenException();
+    if (access === 'admin' || (access === 'debug' && hostedOrigin)) {
+      if (identity.account.role !== 'staff' || identity.account.username !== ADMIN_USERNAME) throw new ForbiddenException();
+    } else if (access !== 'signed-in' && identity.account.role !== (access === 'patient' ? 'patient' : 'staff')) {
+      throw new ForbiddenException();
+    }
     if (!hostedOrigin && request.method !== 'GET' && request.method !== 'HEAD') requireLocalOrigin(request);
     request.identity = identity;
     http.getResponse<ServerResponse>().setHeader('Cache-Control', 'no-store');

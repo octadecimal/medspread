@@ -8,6 +8,7 @@ import { expect, it, vi } from 'vitest';
 import { databaseOptions } from '../src/database/data-source';
 import { MealReplacementRequests1795564800012 } from '../src/database/migrations/MealReplacementRequests';
 import { VisitationBatches1795564800020 } from '../src/database/migrations/VisitationBatches';
+import { VisitorRejections1795564800021 } from '../src/database/migrations/VisitorRejections';
 import { VisitorRequests1795564800019 } from '../src/database/migrations/VisitorRequests';
 import { createApp } from '../src/main';
 import { rollBackTo } from './roll-back-to';
@@ -355,6 +356,7 @@ it('submits a batch atomically and keeps approval on each visitor', async () => 
         expect.objectContaining({ id: jamie.id, status: 'rejected' }),
       ]);
     });
+    await rollBackTo(db, VisitorRejections1795564800021.name);
     await expect(db.undoLastMigration()).rejects.toThrow('Rejected visitors cannot be represented');
     expect(await db.query('PRAGMA foreign_key_check')).toEqual([]);
   } finally {

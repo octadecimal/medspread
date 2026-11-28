@@ -11,6 +11,7 @@ import { errorMessage, LoadError, useResource } from './catalog/resource';
 import { MyDay } from './MyDay';
 import { clearDeliveredNotifications, useNativeNotifications, type DayNotificationTap } from './native-notifications';
 import { NotificationPreferences, useNotificationPreferences } from './NotificationPreferences';
+import { PasswordSettings } from './PasswordSettings';
 import { Patients } from './patients/Patients';
 import { PatientRequests } from './requests/PatientRequests';
 import { StaffDirectory } from './requests/StaffDirectory';
@@ -145,7 +146,8 @@ export function App() {
       {account.role === 'patient'
         ? <PatientApp key={account.username} username={account.username}
             accountControls={accountControls} error={error} checkingSession={checking} />
-        : <StaffApp key={account.username} accountControls={accountControls} error={error} onDatabaseReset={clearSession} />}
+        : <StaffApp key={account.username} admin={account.username === 'admin'}
+            accountControls={accountControls} error={error} onDatabaseReset={clearSession} />}
     </div>}
   </>;
 }
@@ -227,6 +229,7 @@ function PatientApp({ accountControls, error, username, checkingSession }: AppSh
         <Route path="/settings" element={<>
           <h1>Settings</h1>
           <TextSizePreferences />
+          <PasswordSettings />
           <NotificationPreferences device={notificationDevice} preferences={preferences} />
         </>} />
         <Route path="*" element={<Navigate replace to="/" />} />
@@ -235,7 +238,7 @@ function PatientApp({ accountControls, error, username, checkingSession }: AppSh
   </>;
 }
 
-function StaffApp({ accountControls, error, onDatabaseReset }: AppShellProps & { onDatabaseReset: () => void }) {
+function StaffApp({ admin, accountControls, error, onDatabaseReset }: AppShellProps & { admin: boolean; onDatabaseReset: () => void }) {
   const config = useResource<RuntimeConfig | null>('/runtime-config', null);
   const runtime = config.data.get();
   const main = useRef<HTMLElement>(null);
@@ -313,7 +316,9 @@ function StaffApp({ accountControls, error, onDatabaseReset }: AppShellProps & {
           <Route path="/meetings" element={<Meetings />} />
           <Route path="/settings" element={<ClinicSettings
             showDebug={runtime?.debugTools === true && (import.meta.env.DEV || runtime.hostedDebug === true)}
-            showDebugNotifications={runtime?.hostedDebug !== true} onDatabaseReset={onDatabaseReset} />} />
+            showDebugNotifications={runtime?.hostedDebug !== true} onDatabaseReset={onDatabaseReset}>
+            <PasswordSettings admin={admin} />
+          </ClinicSettings>} />
           <Route path="/settings/staff" element={<StaffDirectory />} />
           <Route path="*" element={<RouteError message="Page not found." />} />
         </Routes>

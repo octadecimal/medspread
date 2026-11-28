@@ -1,6 +1,6 @@
 import { useHookstate } from '@hookstate/core';
 import type { ClinicSettings as Settings } from '@medspread/contracts';
-import { memo, type FormEvent } from 'react';
+import { memo, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { ApiError, apiRequest, jsonRequest } from './api';
 import { errorMessage, LoadError, useResource } from './catalog/resource';
@@ -17,7 +17,9 @@ const TimezoneOptions = memo(function TimezoneOptions({ timezone }: { timezone: 
   </datalist>;
 });
 
-export function ClinicSettings({ showDebug, showDebugNotifications, onDatabaseReset }: { showDebug: boolean; showDebugNotifications: boolean; onDatabaseReset: () => void }) {
+export function ClinicSettings({ showDebug, showDebugNotifications, onDatabaseReset, children }: {
+  showDebug: boolean; showDebugNotifications: boolean; onDatabaseReset: () => void; children?: ReactNode;
+}) {
   const resource = useResource<Settings | null>('/clinic-settings', null);
   const status = useHookstate({ saving: false, saved: false, stale: false, failure: '' });
   const debug = useHookstate({ busy: false, message: '', failure: '' });
@@ -98,6 +100,7 @@ export function ClinicSettings({ showDebug, showDebugNotifications, onDatabaseRe
           </fieldset>
         </form>
       )}
+      {children}
       {showDebug && <section className="card" aria-labelledby="debug-heading">
         <h2 id="debug-heading">Debug</h2>
         <fieldset className="mt-2 divide-y divide-slate-200" disabled={controlsDisabled}>

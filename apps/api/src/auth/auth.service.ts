@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypt
 import { readFileSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { AuthAccount, AuthAccountChoice } from '@medspread/contracts';
-import { Inject, Injectable, UnauthorizedException, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, NotFoundException, UnauthorizedException, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import type { Subscription } from 'rxjs';
 import { DataSource, IsNull, Not, type EntityManager } from 'typeorm';
 import { onConnection } from '../database/connection-queue';
@@ -12,7 +12,7 @@ import { NotificationDeviceEntity } from '../notifications/notification.entities
 import { ADMIN_USERNAME } from '../patients/patient-username';
 import { PatientEntity } from '../patients/patient.entities';
 import { StaffMemberEntity } from '../requests/request.entities';
-import { verifyPatientPassword } from './patient-password';
+import { hashPatientPassword, verifyPatientPassword } from './patient-password';
 
 export const DEV_AUTH = Symbol('DEV_AUTH');
 export const HOSTED_DEV_ORIGIN = Symbol('HOSTED_DEV_ORIGIN');
@@ -46,6 +46,9 @@ export function readHostedPasswordHash(file: string | undefined, setting = 'MEDS
 type Session = { patientId: string | null; staffId: string | null; expiresAt: number; lifetime: AbortController; deviceSessionKey: string };
 type Identity = Pick<Session, 'patientId' | 'staffId'> & { account: AuthAccount; session: Session };
 export type AuthRequest = IncomingMessage & { identity?: Identity };
+type Credential = { account: AuthAccount; id: string; passwordHash?: string | null };
+const patientCredentials = { id: true, username: true, name: true, passwordHash: true } as const;
+const staffCredentials = { ...patientCredentials, jobTitle: true } as const;
 
 function patientAccount({ username, name }: Pick<PatientEntity, 'username' | 'name'>): AuthAccount {
   return { username, name, role: 'patient' };
@@ -105,16 +108,21 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
     for (const token of this.sessions.keys()) this.revokeToken(token);
   }
 
-  async accounts(): Promise<AuthAccountChoice[]> {
+  async accounts(includePasswordStatus = true): Promise<AuthAccountChoice[]> {
     return onConnection(this.database, async () => {
       const order = { name: 'ASC', username: 'ASC' } as const;
-      const patients = await this.database.manager.find(PatientEntity, {
-        select: { username: true, name: true, passwordHash: true }, where: { archivedAt: IsNull() }, order,
+      const { manager } = this.database;
+      const patients = await manager.find(PatientEntity, {
+        select: { username: true, name: true, passwordHash: includePasswordStatus }, where: { archivedAt: IsNull() }, order,
       });
-      const staff = await this.database.manager.find(StaffMemberEntity, { where: { username: Not(hostedAdminStaffUsername) }, order });
-      return [...staff.map(staffAccount), ...patients.map((patient) => ({
-        ...patientAccount(patient), ...(patient.passwordHash ? { requiresPassword: true as const } : {}),
-      }))];
+      const staff = await manager.find(StaffMemberEntity, {
+        select: { username: true, name: true, jobTitle: true, passwordHash: includePasswordStatus },
+        where: { username: Not(hostedAdminStaffUsername) }, order,
+      });
+      return [
+        ...staff.map((member) => ({ ...staffAccount(member), ...(member.passwordHash ? { requiresPassword: true as const } : {}) })),
+        ...patients.map((patient) => ({ ...patientAccount(patient), ...(patient.passwordHash ? { requiresPassword: true as const } : {}) })),
+      ];
     });
   }
 
@@ -138,39 +146,115 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
   }
 
   async signIn(username: string, password: string, request: AuthRequest, response: ServerResponse, notificationDeviceToken?: string): Promise<AuthAccount> {
-    const admin = username === ADMIN_USERNAME;
-    const expectedHash = admin ? this.hostedAdminPasswordHash : this.hostedPasswordHash;
-    const patient = admin ? null : await onConnection(this.database, () => this.database.manager.findOne(PatientEntity, {
-      select: { id: true, username: true, name: true, passwordHash: true }, where: { username, archivedAt: IsNull() },
-    }));
-    const staff = patient || username === hostedAdminStaffUsername
-      ? null : await this.findStaff({ username: admin ? hostedAdminStaffUsername : username });
-    const account = patient ? patientAccount(patient) : staff ? staffAccount(staff) : null;
-    const patientHash = patient?.passwordHash;
-    const validPassword = patientHash != null
-      ? await verifyPatientPassword(password, patientHash)
-      : expectedHash ? timingSafeEqual(expectedHash, passwordHash(password)) : !admin && password === 'test';
-    if (!account || !validPassword) {
-      if (this.hostedOrigin && patientHash == null) await verifyPatientPassword(password, dummyPatientPasswordHash);
+    const { manager } = this.database;
+    const credential = await onConnection(this.database, () => this.credential(username));
+    const validPassword = await this.verifyPassword(username, password, credential?.passwordHash);
+    if (!credential || !validPassword) {
+      if (this.hostedOrigin && credential?.passwordHash == null) await verifyPatientPassword(password, dummyPatientPasswordHash);
       throw new UnauthorizedException('Invalid credentials.');
     }
-    await this.revoke(request, notificationDeviceToken);
-    const now = performance.now();
-    for (const [token, { expiresAt }] of this.sessions) {
-      if (expiresAt <= now) this.revokeToken(token);
-    }
-    const token = randomBytes(32).toString('hex');
-    this.sessions.set(token, {
-      patientId: patient?.id ?? null, staffId: staff?.id ?? null,
-      expiresAt: now + sessionLifetime * 1000, lifetime: new AbortController(),
-      deviceSessionKey: deviceSessionKey(token),
+    return onConnection(this.database, async () => {
+      // Recheck after scrypt so an overlapping password change cannot issue a stale session.
+      const current = await this.credential(username);
+      if (!current || current.id !== credential.id || current.passwordHash !== credential.passwordHash) {
+        throw new UnauthorizedException('Invalid credentials.');
+      }
+      await this.revoke(manager, request, notificationDeviceToken);
+      const now = performance.now();
+      for (const [token, { expiresAt }] of this.sessions) {
+        if (expiresAt <= now) this.revokeToken(token);
+      }
+      const token = randomBytes(32).toString('hex');
+      this.sessions.set(token, {
+        patientId: current.account.role === 'patient' ? current.id : null,
+        staffId: current.account.role === 'staff' ? current.id : null,
+        expiresAt: now + sessionLifetime * 1000, lifetime: new AbortController(),
+        deviceSessionKey: deviceSessionKey(token),
+      });
+      this.setSessionCookie(request, response, token, sessionLifetime);
+      return current.account;
     });
-    this.setSessionCookie(request, response, token, sessionLifetime);
-    return account;
+  }
+
+  async changePassword(request: AuthRequest, currentPassword: string, newPassword: string) {
+    const identity = this.requireActiveSession(request);
+    const { username } = identity.account;
+    const credential = await onConnection(this.database, () => this.credential(username));
+    if (!credential || credential.id !== (identity.patientId ?? identity.staffId)) throw new UnauthorizedException();
+    if (!await this.verifyPassword(username, currentPassword, credential.passwordHash)) {
+      throw new BadRequestException('Current password is incorrect.');
+    }
+    const hash = await hashPatientPassword(newPassword);
+    await onConnection(this.database, async () => {
+      this.requireActiveSession(request);
+      const current = await this.credential(username);
+      if (!current || current.id !== credential.id) throw new UnauthorizedException();
+      if (current.passwordHash !== credential.passwordHash) throw new BadRequestException('Current password is incorrect.');
+      await this.savePassword(current, hash, identity.session);
+    });
+  }
+
+  async resetPassword(request: AuthRequest, username: string, newPassword: string) {
+    if (username === ADMIN_USERNAME) throw new BadRequestException('Use Change password for your account.');
+    const hash = await hashPatientPassword(newPassword);
+    await onConnection(this.database, async () => {
+      this.requireActiveSession(request);
+      const credential = await this.credential(username);
+      if (!credential) throw new NotFoundException('Account is unavailable.');
+      await this.savePassword(credential, hash);
+    });
+  }
+
+  private async savePassword({ account, id }: Credential, passwordHash: string, keep?: Session) {
+    await this.database.transaction(async (manager) => {
+      if (account.role === 'staff') {
+        await manager.update(StaffMemberEntity, id, { passwordHash });
+      } else {
+        await manager.update(PatientEntity, id, { passwordHash });
+        await manager.delete(NotificationDeviceEntity, {
+          patientId: id, ...(keep ? { sessionKey: Not(keep.deviceSessionKey) } : {}),
+        });
+      }
+    });
+    for (const [token, session] of this.sessions) {
+      if (session !== keep && (account.role === 'patient' ? session.patientId : session.staffId) === id) {
+        this.revokeToken(token);
+      }
+    }
+  }
+
+  private requireActiveSession(request: AuthRequest) {
+    const token = sessionToken(request);
+    const identity = request.identity;
+    if (!token || !identity || this.sessions.get(token) !== identity.session || !this.isActive(token, identity.session)) {
+      throw new UnauthorizedException();
+    }
+    return identity;
+  }
+
+  private async credential(username: string): Promise<Credential | null> {
+    const admin = username === ADMIN_USERNAME;
+    if (username === hostedAdminStaffUsername || (admin && !this.hostedAdminPasswordHash)) return null;
+    const { manager } = this.database;
+    const patient = admin ? null : await manager.findOne(PatientEntity, {
+      select: patientCredentials, where: { username, archivedAt: IsNull() },
+    });
+    if (patient) return { account: patientAccount(patient), id: patient.id, passwordHash: patient.passwordHash };
+    const staff = await manager.findOne(StaffMemberEntity, {
+      select: staffCredentials, where: { username: admin ? hostedAdminStaffUsername : username },
+    });
+    return staff && { account: staffAccount(staff), id: staff.id, passwordHash: staff.passwordHash };
+  }
+
+  private async verifyPassword(username: string, password: string, storedHash: string | null | undefined) {
+    if (storedHash != null) return verifyPatientPassword(password, storedHash);
+    const admin = username === ADMIN_USERNAME;
+    const expectedHash = admin ? this.hostedAdminPasswordHash : this.hostedPasswordHash;
+    return expectedHash ? timingSafeEqual(expectedHash, passwordHash(password)) : !admin && password === 'test';
   }
 
   async signOut(request: AuthRequest, response: ServerResponse) {
-    await this.revoke(request);
+    await onConnection(this.database, () => this.revoke(this.database.manager, request));
     this.setSessionCookie(request, response, '', 0);
   }
 
@@ -179,14 +263,14 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
     response.setHeader('Set-Cookie', `${cookieName}=${token}; Max-Age=${maxAge}; Path=/api; HttpOnly; SameSite=Strict${secure}`);
   }
 
-  private async revoke(request: AuthRequest, notificationDeviceToken?: string) {
+  private async revoke(manager: EntityManager, request: AuthRequest, notificationDeviceToken?: string) {
     const token = sessionToken(request);
     if (token) this.revokeToken(token);
     if (!token && !notificationDeviceToken) return;
-    await onConnection(this.database, () => this.database.manager.createQueryBuilder()
+    await manager.createQueryBuilder()
       .delete().from(NotificationDeviceEntity).where('session_key = :sessionKey OR token = :deviceToken', {
         sessionKey: token ? deviceSessionKey(token) : null, deviceToken: notificationDeviceToken ?? null,
-      }).execute());
+      }).execute();
   }
 
   private isActive(token: string, session: Session) {

@@ -477,3 +477,80 @@ it('omits Development mode from the staff header even when testing mode is enabl
   await act(async () => { render(<MemoryRouter initialEntries={['/patients']}><App /></MemoryRouter>); });
   expect(within(screen.getByRole('banner')).queryByText('Development mode')).toBeNull();
 });
+
+it.each([patient, staff])('lets a signed-in $role change their own password from Settings', async (account) => {
+  const change = vi.fn();
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (path, options) => {
+    if (path === '/api/auth/session') return Response.json(account);
+    if (path === '/api/auth/password') {
+      change(options?.method, JSON.parse(String(options?.body)));
+      return new Response(null, { status: 204 });
+    }
+    return Response.json(null);
+  }));
+  render(<MemoryRouter initialEntries={['/settings']}><App /></MemoryRouter>);
+  const section = within(await screen.findByRole('region', { name: 'Change password' }));
+  const current = section.getByLabelText<HTMLInputElement>('Current password');
+  const replacement = section.getByLabelText<HTMLInputElement>('New password');
+  const confirm = section.getByLabelText<HTMLInputElement>('Confirm new password');
+  const user = userEvent.setup();
+  await user.type(current, 'old-password');
+  await user.type(replacement, 'new-password');
+  await user.type(confirm, 'wrong-password');
+  const submit = section.getByRole('button', { name: 'Change password' });
+  await user.click(submit);
+  expect((await section.findByRole('alert')).textContent).toContain('Passwords do not match.');
+  expect(change).not.toHaveBeenCalled();
+  await user.clear(confirm);
+  await user.type(confirm, 'new-password');
+  await user.click(submit);
+  expect((await section.findByRole('status')).textContent).toContain('Password changed.');
+  expect(change).toHaveBeenCalledExactlyOnceWith('PUT', { currentPassword: 'old-password', newPassword: 'new-password' });
+  expect([current.value, replacement.value, confirm.value]).toEqual(['', '', '']);
+  expect(screen.queryByRole('region', { name: 'Reset an account password' })).toBeNull();
+});
+
+it('lets the admin select an account and reset its password from Settings', async () => {
+  const reset = vi.fn();
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (path, options) => {
+    if (path === '/api/auth/session') return Response.json({ role: 'staff', username: 'admin', name: 'Admin', jobTitle: 'Administrator' });
+    if (path === '/api/auth/password/accounts') return Response.json([staff, patient]);
+    if (path === '/api/auth/password/reset') {
+      reset(options?.method, JSON.parse(String(options?.body)));
+      return new Response(null, { status: 204 });
+    }
+    return Response.json(null);
+  }));
+  render(<MemoryRouter initialEntries={['/settings']}><App /></MemoryRouter>);
+  const section = within(await screen.findByRole('region', { name: 'Reset an account password' }));
+  const account = await section.findByRole('combobox', { name: 'Account' });
+  const user = userEvent.setup();
+  await user.selectOptions(account, patient.username);
+  await user.type(section.getByLabelText('New password'), 'reset-password');
+  await user.type(section.getByLabelText('Confirm new password'), 'reset-password');
+  await user.click(section.getByRole('button', { name: 'Reset password' }));
+  expect((await section.findByRole('status')).textContent).toContain('Password reset.');
+  expect(reset).toHaveBeenCalledExactlyOnceWith('PUT', { username: patient.username, newPassword: 'reset-password' });
+});
+
+it('requires the saved staff password in the local account picker', async () => {
+  const login = vi.fn();
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (path, options) => {
+    if (path === '/api/auth/session') return Response.json(null);
+    if (path === '/api/auth/accounts') return Response.json([{ ...staff, requiresPassword: true }]);
+    if (path === '/api/auth/login') {
+      login(JSON.parse(String(options?.body)));
+      return Response.json(staff);
+    }
+    return Response.json(null);
+  }));
+  render(<MemoryRouter initialEntries={['/settings']}><App /></MemoryRouter>);
+  const password = await screen.findByLabelText('Password');
+  const submit = screen.getByRole<HTMLButtonElement>('button', { name: 'Sign in' });
+  expect(submit.disabled).toBe(true);
+  const user = userEvent.setup();
+  await user.type(password, 'staff-password');
+  await user.click(submit);
+  await screen.findByRole('heading', { name: 'Clinic settings' });
+  expect(login).toHaveBeenCalledExactlyOnceWith({ username: staff.username, password: 'staff-password' });
+});

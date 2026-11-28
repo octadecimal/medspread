@@ -73,6 +73,9 @@ export type AuthAccount = {
 
 export type AuthAccountChoice = AuthAccount & { requiresPassword?: true };
 
+export const newPasswordMinLength = 8;
+export const newPasswordMaxLength = 1024;
+
 export interface RequestRecipient {
   id: string;
   name: string;
