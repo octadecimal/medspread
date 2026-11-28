@@ -36,13 +36,13 @@ it('rerenders the Hookstate-backed meeting list after adding, editing and archiv
   stubCatalogFetch(requests);
 
   render(<MemoryRouter initialEntries={['/patients']}><App /></MemoryRouter>);
-  await user.click(await screen.findByRole('link', { name: 'Meetings' }));
-  await screen.findByText('No meetings yet.');
-  await user.click(screen.getByRole('button', { name: 'Add meeting' }));
+  await user.click(await screen.findByRole('link', { name: 'Events' }));
+  await screen.findByText('No events yet.');
+  await user.click(screen.getByRole('button', { name: 'Add event' }));
   await user.type(screen.getByLabelText('Name'), meeting.name);
   enterTime('Start time', '9', '17', 'AM');
   await user.type(screen.getByLabelText('Duration (minutes)'), String(meeting.durationMinutes));
-  await user.click(screen.getByRole('button', { name: 'Save meeting' }));
+  await user.click(screen.getByRole('button', { name: 'Save event' }));
 
   await screen.findByText(meeting.name);
   expect(JSON.parse(requests.mock.calls[1]![1]!.body as string)).toEqual({
@@ -50,11 +50,11 @@ it('rerenders the Hookstate-backed meeting list after adding, editing and archiv
   });
 
   await user.click(screen.getByRole('button', { name: 'Edit Example meeting' }));
-  expect(screen.getByRole('heading', { name: 'Meetings', level: 1 })).toBeTruthy();
-  expect(screen.getByRole('region', { name: 'Meetings' }).textContent).toContain(meeting.name);
+  expect(screen.getByRole('heading', { name: 'Events', level: 1 })).toBeTruthy();
+  expect(screen.getByRole('region', { name: 'Events' }).textContent).toContain(meeting.name);
   await user.clear(screen.getByLabelText('Name'));
   await user.type(screen.getByLabelText('Name'), 'Revised example meeting');
-  await user.click(screen.getByRole('button', { name: 'Save meeting' }));
+  await user.click(screen.getByRole('button', { name: 'Save event' }));
   await screen.findByText('Revised example meeting');
   expect(screen.queryByText(meeting.name)).toBeNull();
 
@@ -73,10 +73,10 @@ it('rerenders the Hookstate-backed meeting list after adding, editing and archiv
   await user.tab();
   expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Confirm archive' }));
   await user.keyboard('{Enter}');
-  await screen.findByText('No active meetings.');
-  expect(within(screen.getByRole('region', { name: 'Archived meetings' })).getByText('Revised example meeting')).toBeTruthy();
+  await screen.findByText('No active events.');
+  expect(within(screen.getByRole('region', { name: 'Archived events' })).getByText('Revised example meeting')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Edit Revised example meeting' })).toBeNull();
-  expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Archived meetings' }));
+  expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Archived events' }));
   expect(requests).toHaveBeenNthCalledWith(4, '/api/meetings/test', { method: 'DELETE' });
   expect(requests).toHaveBeenCalledTimes(4);
 });
@@ -94,10 +94,10 @@ it('keeps a stale catalog draft visible until staff reload the updated record', 
   await user.click(await screen.findByRole('button', { name: 'Edit Example meeting' }));
   const name = screen.getByLabelText<HTMLInputElement>('Name');
   await user.type(name, ' draft');
-  await user.click(screen.getByRole('button', { name: 'Save meeting' }));
+  await user.click(screen.getByRole('button', { name: 'Save event' }));
   await screen.findByRole('alert');
   expect(name.value).toBe('Example meeting draft');
-  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Save meeting' }).disabled).toBe(true);
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Save event' }).disabled).toBe(true);
   expect(JSON.parse(requests.mock.calls[1]![1]!.body as string).expected).toEqual({
     name: original.name, startTime: original.startTime, durationMinutes: original.durationMinutes,
   });
@@ -176,13 +176,13 @@ it('orders meetings by start time on load and after editing', async () => {
   await screen.findByText(early.name);
   const names = (region: string) => within(screen.getByRole('region', { name: region }))
     .getAllByRole('listitem').map((item) => item.querySelector('strong')?.textContent);
-  expect(names('Meetings')).toEqual(['B same', 'Z early', 'A late']);
-  expect(names('Archived meetings')).toEqual(['Z archived early', 'A archived late']);
+  expect(names('Events')).toEqual(['B same', 'Z early', 'A late']);
+  expect(names('Archived events')).toEqual(['Z archived early', 'A archived late']);
 
   await user.click(screen.getByRole('button', { name: 'Edit A late' }));
   enterTime('Start time', '7', '00', 'AM');
-  await user.click(screen.getByRole('button', { name: 'Save meeting' }));
-  await waitFor(() => expect(names('Meetings')).toEqual(['A late', 'B same', 'Z early']));
+  await user.click(screen.getByRole('button', { name: 'Save event' }));
+  await waitFor(() => expect(names('Events')).toEqual(['A late', 'B same', 'Z early']));
 });
 
 it('shows a breadcrumb for existing medication edits and keeps drafts when returning to Basics', async () => {

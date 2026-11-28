@@ -92,7 +92,7 @@ export async function resolveMeeting(
   const { meetingId, value } = input;
   const catalog = await manager.findOneBy(MeetingEntity, { id: meetingId });
   if (!catalog || (catalog.archivedAt && !current && value !== null)) {
-    badFields([{ field: 'meetingId', message: catalog ? 'Choose an active meeting.' : 'Meeting does not exist.' }]);
+    badFields([{ field: 'meetingId', message: catalog ? 'Choose an active event.' : 'Event does not exist.' }]);
   }
   if (value === null) return null;
   const { name, startTime, durationMinutes } = catalog;

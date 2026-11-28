@@ -12,7 +12,7 @@ const explanations = {
   'clinic-window': 'No half-hour times are available in this day’s time window.',
   'past-slot': 'Slots before the resume time or latest recorded dose cannot be used.',
   'medication-window': 'These doses cannot meet the medication’s allowed window rules.',
-  meeting: 'A meeting blocks the slot or its local start cannot be resolved.',
+  meeting: 'An event blocks the slot or its local start cannot be resolved.',
   'fixed-time': 'The required fixed times cannot fit this schedule.',
   'pinned-time': 'A pinned time conflicts with the other rules.',
   'minimum-interval': 'The doses cannot fit with the minimum spacing entered.',
@@ -112,7 +112,7 @@ function solve(
   const calendar = buildCalendar(input, earliest);
   if (selected.length && calendar.meetingGaps.length) {
     context.set('meeting', { ruleId: 'meeting', medicationIds: [], obligationIds: [],
-      message: 'These meetings have a nonexistent local start time: ' + calendar.meetingGaps.sort(compareId).join(', ') + '.' });
+      message: 'These events have a nonexistent local start time: ' + calendar.meetingGaps.sort(compareId).join(', ') + '.' });
   }
   const anchorsByMed = Map.groupBy(anchors, ({ dose }) => dose.medication.medicationId);
   const ownGroups = Map.groupBy(allDoses.filter(({ dose }) => dose.status !== 'cancelled'),

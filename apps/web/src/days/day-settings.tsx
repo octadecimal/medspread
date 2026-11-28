@@ -8,7 +8,7 @@ import type {
 } from '@medspread/contracts';
 import { MedicationRuleFields, patientWindowTimingLabel, readMedication } from '../catalog/Medications';
 import { LoadError, useResource } from '../catalog/resource';
-import { PatientPanel, patientUrl, type PatientTab } from '../patients/patient-tabs';
+import { PatientPanel, patientTabLabel, patientUrl, type PatientTab } from '../patients/patient-tabs';
 import { formatTime, formatWindow, TimeField } from '../time';
 import { useDay, useRecordWrite } from './day-store';
 import { doseHeadingId } from './dose-checklist';
@@ -84,9 +84,9 @@ function MeetingFields({ editor, choices }: {
   return (
     <>
       {initial ? <input type="hidden" name="sourceId" value={id} /> : (
-        <label>Catalog meeting
+        <label>Catalog event
           <select name="sourceId" required value={id} onChange={(event) => setId(event.target.value)}>
-            <option value="">Choose a meeting</option>
+            <option value="">Choose an event</option>
             {choices.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}
           </select>
         </label>
@@ -204,8 +204,9 @@ function EditForm({ editor, day, revision, medications, meetings, reload, save, 
     : original.meetings.map((entry) => entry.meetingId);
   const activeRows = catalogRows.filter((row) => !row.archivedAt);
   const choices = activeRows.filter((row) => !assignedIds.includes(row.id));
+  const noun = editor.kind === 'meeting' ? 'event' : editor.kind;
   const action = editor.kind === 'refresh' ? 'Refresh inherited settings'
-    : 'remove' in editor && editor.remove ? 'Remove ' + editor.kind : 'Save ' + editor.kind;
+    : 'remove' in editor && editor.remove ? 'Remove ' + noun : 'Save ' + noun;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -223,12 +224,12 @@ function EditForm({ editor, day, revision, medications, meetings, reload, save, 
     </div>;
   }
   if (assigning && choices.length === 0) {
-    const plural = editor.kind === 'medication' ? 'medications' : 'meetings';
+    const plural = editor.kind === 'medication' ? 'medications' : 'events';
     return <div className={embedded ? undefined : 'card'}>
-      {!embedded && <h3>Assign meeting</h3>}
+      {!embedded && <h3>Assign event</h3>}
       {activeRows.length ? <p>All active {plural} are already assigned.</p> : <>
         <p>There are no active {plural} in the catalog.</p>
-        <Link className="font-semibold text-blue-800 underline" to={catalogPath}>Open {editor.kind} catalog</Link>
+        <Link className="font-semibold text-blue-800 underline" to={catalogPath}>Open {noun} catalog</Link>
       </>}
       <div className="actions">
         <button type="button" onClick={close}>Cancel</button>
@@ -344,10 +345,10 @@ export function DaySettings({ section, day, revision, medications, meetings, arc
       </section>}
       {section === 'Meetings' && <section className="card">
         <div className="page-heading">
-          <h3 ref={meetingHeading} tabIndex={-1}>{day ? 'Day meetings' : 'Ongoing meetings from this date'}</h3>
-          {!archived && <button type="button" onClick={() => setEditor({ kind: 'meeting' })}>Assign meeting</button>}
+          <h3 ref={meetingHeading} tabIndex={-1}>{day ? 'Day events' : 'Ongoing events from this date'}</h3>
+          {!archived && <button type="button" onClick={() => setEditor({ kind: 'meeting' })}>Assign event</button>}
         </div>
-        {meetings.length === 0 && <p className="muted">No meetings assigned.</p>}
+        {meetings.length === 0 && <p className="muted">No events assigned.</p>}
         <ul className="catalog-list">
           {meetings.map((entry) => <li key={entry.meetingId}>
             <div>
@@ -491,7 +492,7 @@ export function DayWorkspace({ patient, date, canCreate, active, patientSettings
         review={section === 'Meetings' && active === section && review === 'meetings' ? review
           : section === 'Medications' && active === section && review && review !== 'meetings' && review.kind === 'medication' ? review : undefined} />}
       {!date && selectDate}
-      {date && !settings && !dayError && !ongoing.failure && <p role="status">Loading {section.toLowerCase()}...</p>}
+      {date && !settings && !dayError && !ongoing.failure && <p role="status">Loading {patientTabLabel(section).toLowerCase()}...</p>}
     </PatientPanel>;
   }
 

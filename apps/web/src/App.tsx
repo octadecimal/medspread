@@ -230,7 +230,7 @@ function StaffApp({ accountControls, error, onDatabaseReset }: AppShellProps & {
           <nav className="tabs staff-header-tabs" aria-label="Main navigation">
             <NavLink className="nav-link" to="/staff/requests">Requests</NavLink>
             {pages.map((label) => (
-              <NavLink key={label} className="nav-link" to={'/' + label.toLowerCase()}>{label}</NavLink>
+              <NavLink key={label} className="nav-link" to={'/' + label.toLowerCase()}>{label === 'Meetings' ? 'Events' : label}</NavLink>
             ))}
           </nav>
           {accountControls}

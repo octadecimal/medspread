@@ -57,7 +57,7 @@ it('defaults to staff and signs a patient into only their own day', async () => 
   await user.selectOptions(account, patient.username);
   await user.click(screen.getByRole('button', { name: 'Sign in' }));
   await screen.findByRole('heading', { name: 'My Day' });
-  const next = within(await screen.findByRole('region', { name: 'Next Meeting' }));
+  const next = within(await screen.findByRole('region', { name: 'Next Event' }));
   expect(next.getByText('Care meeting')).toBeTruthy();
   expect(next.getByText(/12:00 PM/)).toBeTruthy();
   const schedule = within(screen.getByRole('region', { name: 'Today’s schedule' }));
@@ -68,7 +68,7 @@ it('defaults to staff and signs a patient into only their own day', async () => 
   expect(screen.queryByRole('navigation', { name: 'Main navigation' })).toBeNull();
   expect(fetch.mock.calls.map(([path]) => path)).not.toContain('/api/clinic-settings');
   await user.click(screen.getByRole('button', { name: 'Refresh' }));
-  await screen.findByRole('region', { name: 'Next Meeting' });
+  await screen.findByRole('region', { name: 'Next Event' });
   expect(fetch.mock.calls.filter(([path]) => path === '/api/me/day')).toHaveLength(2);
   await user.click(screen.getByRole('button', { name: 'Sign out' }));
   await screen.findByRole('combobox', { name: 'Account' });
@@ -322,8 +322,8 @@ it('runs the Settings debug actions and signs staff out after a confirmed reset'
   await user.click(debug.getByRole('button', { name: 'Seed medications' }));
   await debug.findByText('Medications seeded.');
   expect(fetch).toHaveBeenCalledWith('/api/debug/seed-medications', { method: 'POST' });
-  await user.click(debug.getByRole('button', { name: 'Seed meetings' }));
-  await debug.findByText('Meetings seeded.');
+  await user.click(debug.getByRole('button', { name: 'Seed events' }));
+  await debug.findByText('Events seeded.');
   expect(fetch).toHaveBeenCalledWith('/api/debug/seed-meetings', { method: 'POST' });
   await user.click(debug.getByRole('button', { name: 'Seed patient' }));
   await debug.findByText('Test patient and today’s day plan are ready.');

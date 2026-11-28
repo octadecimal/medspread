@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 
 export const patientTabs = ['Schedule', 'Medications', 'Meetings', 'Settings'] as const;
 export type PatientTab = typeof patientTabs[number];
+export const patientTabLabel = (tab: PatientTab) => tab === 'Meetings' ? 'Events' : tab;
 
 export function patientUrl(id: string, tab: PatientTab, date = '') {
   return '/patients/' + encodeURIComponent(id) + '/' + tab.toLowerCase() + (date ? '?date=' + date : '');
@@ -26,7 +27,7 @@ export function PatientTabs({ active, select }: { active: PatientTab; select: (t
         event.preventDefault();
         select(next);
         document.getElementById(tabId(next))?.focus();
-      }}>{tab}</button>)}
+      }}>{patientTabLabel(tab)}</button>)}
   </div>;
 }
 

@@ -17,8 +17,8 @@ export function Meetings() {
   return (
     <Catalog<Meeting, MeetingInput>
       path="/meetings"
-      title="Meetings"
-      noun="meeting"
+      title="Events"
+      noun="event"
       compare={compareMeetings}
       summarize={(row) => meetingWindow(row.startTime, row.durationMinutes)}
       readForm={(form) => ({

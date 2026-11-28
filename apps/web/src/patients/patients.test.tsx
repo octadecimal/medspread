@@ -340,23 +340,23 @@ it('preserves an ongoing meeting draft when the conflict reload fails', async ()
   await user.keyboard('{End}');
   expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Settings', selected: true }));
   await user.keyboard('{ArrowLeft}');
-  expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Meetings', selected: true }));
+  expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Events', selected: true }));
   await user.click(await screen.findByRole('button', { name: 'Edit Therapy' }));
   await user.clear(screen.getByLabelText('Name'));
   await user.type(screen.getByLabelText('Name'), 'Draft therapy');
-  await user.click(screen.getByRole('button', { name: 'Save meeting' }));
+  await user.click(screen.getByRole('button', { name: 'Save event' }));
   await screen.findByText('Reload unavailable.');
   await user.click(screen.getByRole('tab', { name: 'Schedule' }));
-  expect(screen.queryByRole('button', { name: 'Save meeting' })).toBeNull();
-  await user.click(screen.getByRole('tab', { name: 'Meetings' }));
+  expect(screen.queryByRole('button', { name: 'Save event' })).toBeNull();
+  await user.click(screen.getByRole('tab', { name: 'Events' }));
   expect(screen.getByText('Reload unavailable.')).toBeTruthy();
   expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Draft therapy');
-  expect((screen.getByRole('button', { name: 'Save meeting' }) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole('button', { name: 'Save event' }) as HTMLButtonElement).disabled).toBe(true);
   failReload = false;
   await user.click(screen.getByRole('button', { name: 'Retry' }));
   await waitFor(() => expect(screen.queryByText('Reload unavailable.')).toBeNull());
   expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Draft therapy');
-  expect((screen.getByRole('button', { name: 'Save meeting' }) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole('button', { name: 'Save event' }) as HTMLButtonElement).disabled).toBe(true);
 });
 
 it('updates the patient breadcrumb across tabs and restores list focus when clinic settings are unavailable', async () => {

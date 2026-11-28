@@ -282,7 +282,8 @@ it('validates overrides and rejects new archived assignments while preserving pa
   await api.put(url).send({ ...write(1), kind: 'medication', medicationId: extra.id }).expect(400);
   await api.put(path + '/meetings/' + later).send({ ...write(3), meetingId: catalogMeeting.id,
     value: null }).expect(200);
-  await api.put(path + '/meetings/2026-12-04').send({ ...write(4), meetingId: catalogMeeting.id }).expect(400);
+  expect((await api.put(path + '/meetings/2026-12-04').send({ ...write(4), meetingId: catalogMeeting.id }).expect(400)).body.errors)
+    .toContainEqual({ field: 'meetingId', message: 'Choose an active event.' });
   await api.put(path).send({ ...write(4), name: 'Revised patient', medicationWindow: null }).expect(200);
   expect(await createDay(days + later)).toMatchObject({ medicationWindow: settings.medicationWindow, windowSource: 'clinic' });
   await api.post(path + '/archive').send(write(5)).expect(200);

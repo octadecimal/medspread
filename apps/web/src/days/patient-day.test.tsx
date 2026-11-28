@@ -117,11 +117,12 @@ it('uses the current clinic default and patient override wording in the refresh 
 
 it.each([
   { section: 'Medications', kind: 'medication', trigger: 'Add medication', row: { id: medication.medicationId, ...medication.rules } },
-  { section: 'Meetings', kind: 'meeting', trigger: 'Assign meeting', row: { id: 'meeting', name: 'Therapy', startTime: '09:00', durationMinutes: 30 } },
+  { section: 'Meetings', kind: 'event', trigger: 'Assign event', row: { id: 'meeting', name: 'Therapy', startTime: '09:00', durationMinutes: 30 } },
 ] as const)('explains empty $section choices and keeps unavailable assignments from saving', async ({ section, kind, trigger, row }) => {
   const user = userEvent.setup();
   const save = vi.fn();
   const catalogUrl = '/' + section.toLowerCase();
+  const plural = kind === 'event' ? 'events' : 'medications';
   let finishCatalog!: (response: Response) => void;
   const catalog = vi.fn<typeof fetch>()
     .mockImplementationOnce(() => new Promise((resolve) => { finishCatalog = resolve; }))
@@ -140,13 +141,13 @@ it.each([
   expect(screen.queryByRole('link', { name: 'Open ' + kind + ' catalog' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Save ' + kind })).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Retry' }));
-  await screen.findByText('There are no active ' + section.toLowerCase() + ' in the catalog.');
+  await screen.findByText('There are no active ' + plural + ' in the catalog.');
   expect(screen.getByRole('link', { name: 'Open ' + kind + ' catalog' }).getAttribute('href')).toBe(catalogUrl);
   expect(screen.queryByRole('button', { name: 'Save ' + kind })).toBeNull();
 
   await user.click(screen.getByRole('button', { name: 'Cancel' }));
   await user.click(screen.getByRole('button', { name: trigger }));
-  await screen.findByText('All active ' + section.toLowerCase() + ' are already assigned.');
+  await screen.findByText('All active ' + plural + ' are already assigned.');
   expect(screen.queryByRole('link', { name: 'Open ' + kind + ' catalog' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Save ' + kind })).toBeNull();
   expect(save).not.toHaveBeenCalled();
@@ -361,7 +362,7 @@ it('blocks infeasible results and requires another generate after a stale respon
   expect(results.queryByRole('button', { name: 'Retry schedule update' })).toBeNull();
   expect(request.mock.calls.some(([path]) => String(path).endsWith('/schedule-apply'))).toBe(false);
   await user.click(conflicts.getByRole('button', { name: 'Review timing' }));
-  expect(document.activeElement).toBe(await screen.findByRole('heading', { name: 'Day meetings' }));
+  expect(document.activeElement).toBe(await screen.findByRole('heading', { name: 'Day events' }));
   await user.click(screen.getByRole('tab', { name: 'Schedule' }));
   feasible = true;
   await user.click(screen.getByRole('button', { name: 'Generate schedule' }));

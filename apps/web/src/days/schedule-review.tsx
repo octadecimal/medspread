@@ -93,7 +93,7 @@ function ScheduleIssues({ day, conflicts, review }: {
       if (medication) affected.set(id, medication.rules.name);
     }
     if (!affected.size) {
-      if (issue.ruleId === 'meeting') affected.set('#meetings', 'Day meetings');
+      if (issue.ruleId === 'meeting') affected.set('#meetings', 'Day events');
       else if (issue.ruleId === 'pinned-time') affected.set('#checklist', 'Dose checklist');
       else affected.set('#settings', 'Daily settings');
     }
@@ -103,7 +103,7 @@ function ScheduleIssues({ day, conflicts, review }: {
       for (const { ordinal } of groupDoses) group.ordinals.add(ordinal);
       const related = [...affected].filter(([otherId]) => id !== otherId).map(([, otherName]) => otherName);
       group.messages.add(related.length ? `${issue.message} Also involves ${related.join(', ')}.` : issue.message);
-      if (issue.ruleId === 'meeting') group.actions.set('Review day meetings', 'meetings');
+      if (issue.ruleId === 'meeting') group.actions.set('Review day events', 'meetings');
       else if (issue.ruleId === 'pinned-time') {
         const dose = pinReviewDose(groupDoses);
         if (dose) group.actions.set(`Review dose ${dose.ordinal} time`, { doseId: dose.id });

@@ -12,7 +12,7 @@ const messages: Record<AdministrationDiscrepancyRule, string> = {
   'medication-window': 'The occurrence is outside the assigned medication windows.',
   'fixed-time': 'The occurrence does not cover the required fixed time for this dose.',
   'pinned-time': 'The occurrence differs from the exact pinned time.',
-  meeting: 'The occurrence falls during a scheduled meeting.',
+  meeting: 'The occurrence falls during a scheduled event.',
   'minimum-interval': 'The elapsed time between same-medication doses is below the minimum.',
   'maximum-interval': 'The elapsed time between successive same-medication doses exceeds the maximum.',
   'pair-separation': 'The occurrence is closer to another medication than the stricter pair separation allows.',

@@ -8,7 +8,7 @@ import { MeetingEntity } from './catalog.entities';
 
 async function findMeeting(manager: EntityManager, id: string) {
   const meeting = await manager.findOneBy(MeetingEntity, { id });
-  if (!meeting) throw new NotFoundException('Meeting not found.');
+  if (!meeting) throw new NotFoundException('Event not found.');
   return meeting;
 }
 
@@ -42,7 +42,7 @@ export class MeetingsService {
       const { affected } = await manager.update(MeetingEntity, { id, archivedAt: IsNull() }, input);
       if (!affected) {
         await findMeeting(manager, id);
-        throw new ConflictException('Archived meetings cannot be edited.');
+        throw new ConflictException('Archived events cannot be edited.');
       }
       return { id, ...input, archivedAt: null };
     });

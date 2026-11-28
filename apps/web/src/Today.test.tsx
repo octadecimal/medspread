@@ -76,7 +76,7 @@ it('lands on Today and returns there with the keyboard using the brand link', as
   await screen.findByRole('heading', { name: 'Today', level: 1 });
   await screen.findByText('No active patients.');
   const nav = within(screen.getByRole('navigation', { name: 'Main navigation' }));
-  expect(nav.getAllByRole('link').map((link) => link.textContent)).toEqual(['Requests', 'Patients', 'Medications', 'Meetings', 'Settings']);
+  expect(nav.getAllByRole('link').map((link) => link.textContent)).toEqual(['Requests', 'Patients', 'Medications', 'Events', 'Settings']);
   await user.click(nav.getByRole('link', { name: 'Patients' }));
   expect(screen.getByRole('heading', { name: 'Patients', level: 1 })).toBeTruthy();
   const brand = screen.getByRole('link', { name: 'medspread' });

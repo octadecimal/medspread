@@ -55,7 +55,7 @@ export const Timeline = memo(function Timeline({ day, highlighted }: { day: Immu
           <div className="timeline-slot-heading"><strong>{formatTime(rules.startTime)}</strong></div>
           <div className="timeline-dose-row">
             <span className="timeline-medication">{rules.name}</span>
-            <span className="timeline-dose-number muted">Meeting · {rules.durationMinutes} min
+            <span className="timeline-dose-number muted">Event · {rules.durationMinutes} min
               {occurrences.length > 1 && ' · UTC offset ' + start?.offset}
               {!start && ' · Nonexistent local start'}</span>
           </div>
@@ -67,7 +67,7 @@ export const Timeline = memo(function Timeline({ day, highlighted }: { day: Immu
     <a className="nav-link dose-checklist-jump" href="#dose-checklist-heading">Jump to dose checklist</a>
     <section ref={timeline} className="card timeline" aria-labelledby="timeline-heading">
       <h2 id="timeline-heading">Daily timeline</h2>
-      {!entries.length && <p className="muted">No doses or meetings on this day.</p>}
+      {!entries.length && <p className="muted">No doses or events on this day.</p>}
       <ol className="daily-list">
         {entries.map(({ key, className, content }) => <li key={key} className={className}>{content}</li>)}
       </ol>

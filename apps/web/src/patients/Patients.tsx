@@ -10,7 +10,7 @@ import { clinicDate, useRecordWrite } from '../days/day-store';
 import { summarizeDoses } from '../days/dose-summary';
 import { formatWindow } from '../time';
 import { RouteError } from '../RouteError';
-import { patientTabs, PatientTabs, patientUrl, type PatientTab } from './patient-tabs';
+import { patientTabs, PatientTabs, patientTabLabel, patientUrl, type PatientTab } from './patient-tabs';
 
 function validDate(date: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date.startsWith('0000')) return false;
@@ -289,7 +289,7 @@ export function Patients() {
   if (routeError) return <RouteError message={routeError} />;
   if (patientId) return <>
     {selected && active ? <Breadcrumb parent={<Link to="/patients">Patients</Link>}
-      record={<Link to={patientUrl(selected.id, 'Schedule', routeDate ?? today)}>{selected.name}</Link>} current={active} />
+      record={<Link to={patientUrl(selected.id, 'Schedule', routeDate ?? today)}>{selected.name}</Link>} current={patientTabLabel(active)} />
       : <Link className="nav-link mb-3" to="/patients">Back to patients</Link>}
     {patientError}
     {selected && active ? <>

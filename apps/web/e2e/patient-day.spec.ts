@@ -80,23 +80,23 @@ test('updates an existing schedule after pin, unpin and timing edits', async ({ 
   await button('Use automatic scheduling').click();
   await expect(first.getByText('Planned 8:00 AM')).toBeVisible();
 
-  await tab('Meetings').click();
+  await tab('Events').click();
   await button('Edit Automatic update meeting').click();
   await page.getByLabel('Name', { exact: true }).fill('Renamed meeting');
   const previewRequests: string[] = [];
   page.on('request', (request) => {
     if (request.url().endsWith('/schedule-preview')) previewRequests.push(request.url());
   });
-  await button('Save meeting').click();
+  await button('Save event').click();
   await expect(button('Edit Renamed meeting')).toBeVisible();
   expect(previewRequests).toHaveLength(0);
   await tab('Schedule').click();
   await expect(page.getByText('Schedule ready')).toBeVisible();
 
-  await tab('Meetings').click();
+  await tab('Events').click();
   await button('Edit Renamed meeting').click();
   await enterTime(page, 'Start time', '8', '0', 'AM');
-  await button('Save meeting').click();
+  await button('Save event').click();
   await tab('Schedule').click();
   await expect(first.getByText('Planned 8:30 AM')).toBeVisible();
   expect(previewRequests).toHaveLength(1);
@@ -154,12 +154,12 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
   await expect(page.getByText('Training medication', { exact: true })).toBeVisible();
   await expect(page.getByText('4 required daily · 4 maximum', { exact: true })).toBeVisible();
 
-  await page.getByRole('link', { name: 'Meetings', exact: true }).click();
-  await button('Add meeting').click();
+  await page.getByRole('link', { name: 'Events', exact: true }).click();
+  await button('Add event').click();
   await page.getByLabel('Name', { exact: true }).fill('Care team check-in');
   await enterTime(page, 'Start time', '12', '10', 'PM');
   await page.getByLabel('Duration (minutes)').fill('50');
-  await button('Save meeting').click();
+  await button('Save event').click();
   await expect(page.getByText('Care team check-in', { exact: true })).toBeVisible();
 
   await page.getByRole('link', { name: 'Patients', exact: true }).click();
@@ -217,11 +217,11 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
   await medications.getByLabel('Dose instructions').fill('Draft instructions');
   await medications.getByRole('tab', { name: 'Timing' }).click();
   await expect(medications.getByLabel('Minimum interval (minutes)')).toHaveValue('120');
-  await tab('Meetings').click();
+  await tab('Events').click();
   await expect(button('Edit Training medication')).toHaveCount(0);
-  await button('Assign meeting').click();
-  const meetings = page.getByRole('tabpanel', { name: 'Meetings' });
-  await meetings.getByLabel('Catalog meeting').selectOption({ label: 'Care team check-in' });
+  await button('Assign event').click();
+  const meetings = page.getByRole('tabpanel', { name: 'Events' });
+  await meetings.getByLabel('Catalog event').selectOption({ label: 'Care team check-in' });
   await tab('Medications').click();
   await expect(medications.getByRole('tab', { name: 'Timing', selected: true })).toBeVisible();
   await medications.getByLabel('Maximum interval (minutes)').fill('10');
@@ -236,17 +236,17 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
   await medications.getByRole('button', { name: 'Cancel' }).click();
   await expect(button('Edit Training medication')).toBeVisible();
   await expect(medications.getByRole('heading', { name: 'Day regimen' })).toBeFocused();
-  await tab('Meetings').click();
+  await tab('Events').click();
   await expect(meetings.getByLabel('Start time hour')).toHaveValue('12');
   await expect(meetings.getByLabel('Start time AM/PM')).toHaveValue('PM');
   await page.getByRole('radio', { name: 'Also use for future days' }).check();
-  await button('Save meeting').click();
+  await button('Save event').click();
   await tab('Schedule').click();
   await expect(checklist.getByRole('listitem')).toHaveCount(4);
   await expect(meeting.getByText('12:10 PM', { exact: true })).toBeVisible();
   const meetingName = meeting.getByText('Care team check-in', { exact: true });
   await expect(meetingName).toBeVisible();
-  await expect(meeting.getByText('Meeting · 50 min', { exact: true })).toBeVisible();
+  await expect(meeting.getByText('Event · 50 min', { exact: true })).toBeVisible();
   const medicationBackground = await medicationSlots.first().evaluate((slot) => getComputedStyle(slot).backgroundColor);
   await expect(meeting).not.toHaveCSS('background-color', medicationBackground);
   await expect(meeting).toHaveCSS('border-left-width', '0px');

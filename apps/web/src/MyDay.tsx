@@ -20,7 +20,7 @@ function itemContent(item: MyDayItem, day: PatientDay) {
     name: item.name, status, details,
     scheduledTime: item.scheduledAt ? time(item.scheduledAt) : 'Unscheduled',
     givenTime: occurredAt ? plannedTime(occurredAt, medication?.ownerDate ?? day.date, day.timezone) : null,
-    description: item.kind === 'meeting' ? `Meeting · ${item.durationMinutes} min` : ['Medication', details].filter(Boolean).join(' · '),
+    description: item.kind === 'meeting' ? `Event · ${item.durationMinutes} min` : ['Medication', details].filter(Boolean).join(' · '),
   };
 }
 
@@ -211,13 +211,13 @@ export function MyDay({ dayTap, onDayTapHandled }: { dayTap?: DayNotificationTap
     {day && <>
       {day.scheduleStatus === 'unavailable' ? <p className="card muted">Your schedule is not available yet.</p>
         : <div className="mb-3 grid gap-3 sm:grid-cols-2">
-          {([['medication', 'Next Medication'], ['meeting', 'Next Meeting']] as const).map(([kind, title]) => {
+          {([['medication', 'Next Medication'], ['meeting', 'Next Event']] as const).map(([kind, title]) => {
             const item = next[kind];
             const id = `my-day-next-${kind}`;
             return <section key={kind} aria-labelledby={id} className="card mb-0 border-blue-200 bg-blue-50">
               <h2 id={id} className="mb-1 text-xs font-medium text-slate-600">{title}</h2>
               {item ? <DayItem item={item} day={day} featured />
-                : <p className="muted">{kind === 'medication' && closedWindow ? 'Medication window closed.' : `No upcoming ${kind} today.`}</p>}
+                : <p className="muted">{kind === 'medication' && closedWindow ? 'Medication window closed.' : `No upcoming ${kind === 'meeting' ? 'event' : kind} today.`}</p>}
             </section>;
           })}
         </div>}

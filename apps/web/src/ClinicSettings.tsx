@@ -47,7 +47,7 @@ export function ClinicSettings({ showDebug, onDatabaseReset }: { showDebug: bool
   async function runDebug(path: string, method: 'POST' | 'DELETE', message = '') {
     if (debug.busy.get() || status.saving.get()) return;
     if (method === 'DELETE' && !window.confirm(
-      'Permanently delete all data in the development database? This includes medications, meetings, patients, schedules, dose and administration history, staff members, and requests. Clinic settings and test staff accounts will be restored. You will be signed out.',
+      'Permanently delete all data in the development database? This includes medications, events, patients, schedules, dose and administration history, staff members, and requests. Clinic settings and test staff accounts will be restored. You will be signed out.',
     )) return;
     debug.merge({ busy: true, message: '', failure: '' });
     try {
@@ -101,7 +101,7 @@ export function ClinicSettings({ showDebug, onDatabaseReset }: { showDebug: bool
         <h2 id="debug-heading">Debug</h2>
         <fieldset className="actions" disabled={status.saving.get() || debug.busy.get()}>
           <button type="button" onClick={() => void runDebug('seed-medications', 'POST', 'Medications seeded.')}>Seed medications</button>
-          <button type="button" onClick={() => void runDebug('seed-meetings', 'POST', 'Meetings seeded.')}>Seed meetings</button>
+          <button type="button" onClick={() => void runDebug('seed-meetings', 'POST', 'Events seeded.')}>Seed events</button>
           <button type="button" onClick={() => void runDebug('seed-patient', 'POST', 'Test patient and today’s day plan are ready.')}>Seed patient</button>
           <button type="button" onClick={() => void runDebug('seed-staff', 'POST', 'Test staff accounts are ready.')}>Seed staff</button>
           <button type="button" className="text-red-800" onClick={() => void runDebug('database', 'DELETE')}>Drop database</button>

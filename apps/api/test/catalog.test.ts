@@ -200,7 +200,8 @@ describe('catalog and clinic configuration', () => {
     expect(archivedTarget.archivedAt).toEqual(expect.any(String));
     await api.delete('/api/medications/' + target.id).expect(204);
     await api.get('/api/medications/' + target.id).expect(200, archivedTarget);
-    await api.put('/api/meetings/' + addedMeeting.id).send(meeting).expect(409);
+    expect((await api.put('/api/meetings/' + addedMeeting.id).send(meeting).expect(409)).body.message)
+      .toBe('Archived events cannot be edited.');
     await api.put('/api/medications/' + target.id).send(medication).expect(409);
     const revisedSource = (await api.put('/api/medications/' + source.id)
       .send({ ...medication, name: 'Example A revised', separations }).expect(200)).body;
@@ -294,6 +295,7 @@ describe('catalog and clinic configuration', () => {
       .toEqual(expect.arrayContaining(['name', 'startTime', 'durationMinutes', 'unknown']));
     await api.get('/api/clinic-settings').expect(200, defaultSettings);
     await api.get('/api/meetings').expect(200, []);
-    await api.get('/api/meetings/0ca6f353-bd2b-4763-a1aa-bb632f00ebd7').expect(404);
+    expect((await api.get('/api/meetings/0ca6f353-bd2b-4763-a1aa-bb632f00ebd7').expect(404)).body.message)
+      .toBe('Event not found.');
   });
 });

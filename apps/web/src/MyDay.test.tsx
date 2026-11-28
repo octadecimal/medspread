@@ -40,10 +40,10 @@ it.each([
   vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(Response.json(day)));
   await act(async () => { render(<MyDay />); });
   expect(screen.getAllByRole('heading', { level: 2 }).map(({ textContent }) => textContent)).toEqual([
-    'Next Medication', 'Next Meeting', 'Today’s schedule',
+    'Next Medication', 'Next Event', 'Today’s schedule',
   ]);
   const nextMedication = within(screen.getByRole('region', { name: 'Next Medication' }));
-  const nextMeeting = within(screen.getByRole('region', { name: 'Next Meeting' }));
+  const nextMeeting = within(screen.getByRole('region', { name: 'Next Event' }));
   expect(nextMedication.getAllByRole('heading', { level: 3 }).map(({ textContent }) => textContent)).toEqual(['Upcoming dose']);
   expect(nextMeeting.getAllByRole('heading', { level: 3 }).map(({ textContent }) => textContent)).toEqual(['Care team meeting']);
   const meetingTime = meetingAt === '15:05' ? '3:05 PM' : '3:10 PM';
@@ -106,7 +106,7 @@ it.each(['pending', 'delayed'] as const)('keeps an overdue %s dose next until re
   await act(async () => { render(<MyDay />); });
   const nextMedication = within(screen.getByRole('region', { name: 'Next Medication' }));
   expect(nextMedication.getByRole('heading', { name: 'Overdue dose' })).toBeTruthy();
-  expect(within(screen.getByRole('region', { name: 'Next Meeting' })).getByRole('heading', { name: 'Upcoming meeting' })).toBeTruthy();
+  expect(within(screen.getByRole('region', { name: 'Next Event' })).getByRole('heading', { name: 'Upcoming meeting' })).toBeTruthy();
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Refresh' })); });
   expect(nextMedication.getByRole('heading', { name: 'Later dose' })).toBeTruthy();
 });
@@ -150,12 +150,12 @@ it('updates elapsed slots and replaces the open clinic day at midnight', async (
   });
   vi.stubGlobal('fetch', request);
   await act(async () => { render(<MyDay />); });
-  const next = () => within(screen.getByRole('region', { name: 'Next Meeting' }));
+  const next = () => within(screen.getByRole('region', { name: 'Next Event' }));
   expect(next().getByText('Last meeting')).toBeTruthy();
   const nextMedication = within(screen.getByRole('region', { name: 'Next Medication' }));
   expect(nextMedication.getByText('No upcoming medication today.')).toBeTruthy();
   await act(async () => vi.advanceTimersByTimeAsync(60_000));
-  expect(next().getByText('No upcoming meeting today.')).toBeTruthy();
+  expect(next().getByText('No upcoming event today.')).toBeTruthy();
   expect(screen.getByText('Last meeting')).toBeTruthy();
   await act(async () => vi.advanceTimersByTimeAsync(15_000));
   expect(next().getByText('New day meeting')).toBeTruthy();
