@@ -372,6 +372,10 @@ it('restricts hosted database debug tools to the opted-in admin and restores acc
     .expect({ allowFutureAdministrations: false, debugTools: true, hostedDebug: true });
   await api.post('/api/debug/seed-patient').set('Host', host).set('Cookie', staffCookie).expect(403);
   await api.post('/api/debug/seed-patient').set('Host', host).set('Cookie', adminCookie).expect(204);
+  await api.post('/api/debug/seed-austin-rob-chad').set('Host', host).set('Cookie', staffCookie).expect(403);
+  await api.post('/api/debug/seed-austin-rob-chad').set('Host', host).set('Cookie', adminCookie).expect(204);
+  await login(api, 'austin', fixturePassword).set('Host', host).expect(401);
+  await login(api, 'austin', 'test').set('Host', host).expect(200, { username: 'austin', name: 'Austin', role: 'patient' });
   await api.get('/api/debug/notifications/recipients').set('Host', host).set('Cookie', adminCookie).expect(404);
   await api.delete('/api/debug/database').set('Host', host).set('Cookie', adminCookie).expect(204);
   await api.get('/api/patients').set('Host', host).set('Cookie', adminCookie).expect(401);

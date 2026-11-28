@@ -50,10 +50,20 @@ it('seeds Dylan Heyes directly from Patient seeds', async () => {
   expect(fetch.mock.calls.map(([path]) => path)).not.toContain('/api/patients');
 });
 
+it('seeds Austin, Rob, and Chad together from Patient seeds', async () => {
+  const fetch = mount(true);
+  const user = userEvent.setup();
+  const group = within(screen.getByRole('group', { name: 'Patient seeds' }));
+  await user.click(group.getByRole('button', { name: 'Seed Austin, Rob, and Chad' }));
+  await screen.findByText('Austin, Rob, and Chad are ready.');
+  expect(fetch).toHaveBeenCalledWith('/api/debug/seed-austin-rob-chad', { method: 'POST' });
+});
+
 it('hides the seeds when Debug is unavailable', async () => {
   mount(false);
   await screen.findByRole('button', { name: 'Save clinic settings' });
   expect(screen.queryByRole('button', { name: 'Seed demo clinic' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Seed overnight handoff' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Seed Dylan Heyes' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Seed Austin, Rob, and Chad' })).toBeNull();
 });

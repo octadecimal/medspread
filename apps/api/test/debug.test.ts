@@ -36,6 +36,7 @@ it.each([[false, 'development'], [true, 'test']] as const)('keeps debug endpoint
   await api.post('/api/debug/seed-meetings').expect(404);
   await api.post('/api/debug/seed-patient').expect(404);
   await api.post('/api/debug/seed-dylan-heyes').expect(404);
+  await api.post('/api/debug/seed-austin-rob-chad').expect(404);
   await api.post('/api/debug/seed-staff').expect(404);
   await api.post('/api/debug/seed-demo-clinic').expect(404);
   await api.post('/api/debug/seed-overnight-handoff').expect(404);
@@ -96,6 +97,91 @@ it('keeps an existing active Dylan Heyes untouched', async () => {
   await api.post('/api/debug/seed-dylan-heyes').expect(204);
   await api.get('/api/patients').expect(200).expect(({ body }) => expect(body).toEqual([existing]));
   await api.get('/api/medications').expect(200).expect(({ body }) => expect(body).toEqual([]));
+});
+
+it('seeds Austin, Rob, and Chad with their draft days and login credentials, preserving edits on repeat', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(testTime));
+  const api = await open(true);
+  const path = '/api/debug/seed-austin-rob-chad';
+  const server = app!.getHttpServer();
+  await api.put('/api/clinic-settings').send(settings).expect(200);
+  await request(server).post(path).expect(401);
+  await Promise.all([api.post(path).expect(204), api.post(path).expect(204)]);
+
+  const { body: patients }: { body: Patient[] } = await api.get('/api/patients').expect(200);
+  expect(patients.map(({ name, username }) => [name, username])).toEqual([
+    ['Austin', 'austin'], ['Chad', 'chad'], ['Rob', 'rob'],
+  ]);
+  const [austin, rob, chad] = ['austin', 'rob', 'chad'].map((username) => patients.find((patient) => patient.username === username)!);
+  for (const { username } of patients) {
+    const patientApi = request.agent(server);
+    await patientApi.post('/api/auth/login').send({ username, password: 'test' }).expect(200)
+      .expect(({ body }) => expect(body).toMatchObject({ username, role: 'patient' }));
+    await patientApi.post(path).expect(403);
+  }
+
+  const dayFor = async (patient: Patient) => (await api.get('/api/patients/' + patient.id + '/days/' + localDate).expect(200)).body as DayPlan;
+  const [austinDay, robDay, chadDay] = await Promise.all([dayFor(austin!), dayFor(rob!), dayFor(chad!)]);
+  for (const day of [austinDay, robDay]) {
+    expect(day).toMatchObject({ scheduleStatus: 'draft', medicationWindow: { start: '06:00', end: '22:00' }, windowSource: 'patient' });
+  }
+  const regimen = (day: DayPlan) => Object.fromEntries(day.medications.map(({ rules }) => [rules.name, rules]));
+  const fourDaily = { requiredCount: 4, dailyMaximum: 4, minIntervalMinutes: 240 };
+  expect(regimen(austinDay)).toEqual({
+    Hydroxyzine: expect.objectContaining(fourDaily),
+    'Muscle Relaxer': expect.objectContaining(fourDaily),
+    Mediprol: expect.objectContaining({ requiredCount: 2, dailyMaximum: 2, allowedWindows: [
+      { start: '08:00', end: '10:00' }, { start: '20:00', end: '22:00' },
+    ] }),
+  });
+  expect(regimen(robDay)).toEqual({
+    Lucinipro: expect.objectContaining({ requiredCount: 1, dailyMaximum: 1, allowedWindows: [
+      { start: '06:00', end: '08:00' },
+    ] }),
+  });
+  const { body: proposal }: { body: ScheduleProposal } = await api.post('/api/days/' + austinDay.id + '/schedule-preview')
+    .send({ ...key(), expectedVersion: austinDay.version }).expect(201);
+  expect(proposal.result.assignments).toHaveLength(10);
+  const mediprol = austinDay.medications.find(({ rules }) => rules.name === 'Mediprol')!;
+  const mediprolTimes = proposal.result.assignments.filter(({ medicationId }) => medicationId === mediprol.medicationId)
+    .map(({ localTime }) => localTime).sort();
+  expect(mediprolTimes).toHaveLength(2);
+  expect(mediprolTimes[0]! >= '08:00' && mediprolTimes[0]! <= '10:00').toBe(true);
+  expect(mediprolTimes[1]! >= '20:00' && mediprolTimes[1]! <= '22:00').toBe(true);
+
+  await api.post('/api/debug/seed-dylan-heyes').expect(204);
+  const { body: existing }: { body: Patient[] } = await api.get('/api/patients').expect(200);
+  const dylan = existing.find(({ username }) => username === 'dylan.heyes')!;
+  const dylanDay = await dayFor(dylan);
+  expect(chad!.medicationWindow).toEqual(dylan.medicationWindow);
+  expect(chadDay).toMatchObject({ scheduleStatus: 'draft', medicationWindow: dylanDay.medicationWindow });
+  expect(regimen(chadDay)).toEqual(regimen(dylanDay));
+  expect(chadDay.meetings.map(({ rules }) => rules).sort((a, b) => a.name.localeCompare(b.name)))
+    .toEqual(dylanDay.meetings.map(({ rules }) => rules).sort((a, b) => a.name.localeCompare(b.name)));
+
+  const patientPath = '/api/patients/' + austin!.id;
+  const { body: edited }: { body: Patient } = await api.put(patientPath)
+    .send({ ...key(), expectedVersion: austin!.version, name: 'Edited Austin', medicationWindow: null }).expect(200);
+  await api.post(path).expect(204);
+  await api.get(patientPath).expect(200).expect(({ body }) => {
+    expect(body).toMatchObject({ name: 'Edited Austin', medicationWindow: null, version: edited.version });
+  });
+  await request(server).post('/api/auth/login').send({ username: 'austin', password: 'test' }).expect(200);
+  await api.get('/api/patients').expect(200).expect(({ body }) => expect(body).toHaveLength(4));
+});
+
+it('preserves an existing account when a patient seed username is taken', async () => {
+  const api = await open(true);
+  const { body: existing }: { body: Patient } = await api.post('/api/patients')
+    .send({ password: 'existing-secret', ...key(), name: 'Austin', medicationWindow: null }).expect(201);
+  const path = '/api/debug/seed-austin-rob-chad';
+  await api.post(path).expect(204);
+  await api.post(path).expect(204);
+  const { body: patients }: { body: Patient[] } = await api.get('/api/patients').expect(200);
+  expect(patients.map(({ username }) => username).sort()).toEqual(['austin', 'austin2', 'chad', 'rob']);
+  expect(patients).toContainEqual(existing);
+  await request(app!.getHttpServer()).post('/api/auth/login').send({ username: 'austin', password: 'test' }).expect(401);
 });
 
 it('seeds the demo clinic for the clinic date and preserves changes across retries', async () => {
@@ -256,8 +342,16 @@ it('seeds missing medications while preserving edited and archived entries acros
   await api.post('/api/debug/seed-medications').expect(204);
   const { body: records }: { body: Medication[] } = await api.get('/api/medications').expect(200);
   const valium = records.find(({ name }) => name === 'Valium')!;
-  expect(records).toHaveLength(4);
+  expect(records).toHaveLength(6);
   expect(records).toContainEqual(existing);
+  expect(records).toEqual(expect.arrayContaining([
+    expect.objectContaining({ name: 'Mediprol', requiredCount: 2, dailyMaximum: 2, allowedWindows: [
+      { start: '08:00', end: '10:00' }, { start: '20:00', end: '22:00' },
+    ] }),
+    expect.objectContaining({ name: 'Lucinipro', requiredCount: 1, dailyMaximum: 1, allowedWindows: [
+      { start: '06:00', end: '08:00' },
+    ] }),
+  ]));
   expect(valium).toMatchObject({ requiredCount: 0, windowTimingPreference: 'prefer-start', allowedWindows: [
     { start: '06:00', end: '08:00' }, { start: '11:00', end: '13:00' },
     { start: '16:00', end: '18:00' }, { start: '20:00', end: '22:00' },

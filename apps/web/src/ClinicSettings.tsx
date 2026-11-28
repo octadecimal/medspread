@@ -106,6 +106,7 @@ export function ClinicSettings({ showDebug, showDebugNotifications, onDatabaseRe
             <div className="flex flex-wrap gap-2">
               <button type="button" onClick={() => void runDebug('seed-patient', 'POST', 'Test patient and today’s day plan are ready.')}>Seed patient</button>
               <button type="button" onClick={() => void runDebug('seed-dylan-heyes', 'POST', 'Dylan Heyes is ready.')}>Seed Dylan Heyes</button>
+              <button type="button" onClick={() => void runDebug('seed-austin-rob-chad', 'POST', 'Austin, Rob, and Chad are ready.')}>Seed Austin, Rob, and Chad</button>
             </div>
           </div>
           <div role="group" aria-labelledby="debug-scenarios" className="grid gap-2 py-3 sm:grid-cols-[9rem_minmax(0,1fr)]">
