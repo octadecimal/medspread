@@ -1,13 +1,17 @@
 const assert = require('node:assert/strict');
 const { execFile } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
+const { once } = require('node:events');
+const { createServer } = require('node:net');
 const { resolve } = require('node:path');
 const { test } = require('node:test');
+const { setTimeout: delay } = require('node:timers/promises');
 const { promisify } = require('node:util');
 
 const execute = promisify(execFile);
 const apiDirectory = resolve(__dirname, '..');
 const entry = process.argv[2];
+const testEnv = { ...process.env, NODE_ENV: 'development', MEDSPREAD_FCM_ENABLED: '0', MEDSPREAD_ALLOW_FUTURE_ADMINISTRATIONS: '0' };
 
 async function exercise(modulePath) {
   const { createApp } = require(modulePath);
@@ -71,12 +75,50 @@ if (entry) {
     process.exitCode = 1;
   });
 } else {
+  test('the built API launcher listens on the configured port', async () => {
+    const probe = createServer().listen(0, '127.0.0.1');
+    await once(probe, 'listening');
+    const { port } = probe.address();
+    probe.close();
+    await once(probe, 'close');
+
+    const child = execFile(process.execPath, ['dist/main.js'], {
+      cwd: apiDirectory,
+      env: { ...testEnv, MEDSPREAD_DATABASE: ':memory:', MEDSPREAD_API_PORT: String(port) },
+    });
+    const exited = once(child, 'exit');
+    let stderr = '';
+    child.stderr.on('data', (chunk) => { stderr += chunk; });
+    const healthUrl = 'http://127.0.0.1:' + port + '/api/health';
+    let response;
+    try {
+      const deadline = Date.now() + 8_000;
+      while (child.exitCode === null && Date.now() < deadline) {
+        response = await fetch(healthUrl, { signal: AbortSignal.timeout(500) }).catch(() => undefined);
+        if (response?.ok) break;
+        await delay(50);
+      }
+      assert.equal(response?.status, 200, 'Expected the API health endpoint on port ' + port + '\n' + stderr);
+    } finally {
+      if (child.exitCode === null) child.kill();
+      await exited;
+    }
+  });
+
+  test('the built API launcher rejects invalid ports', async () => {
+    await assert.rejects(execute(process.execPath, ['dist/main.js'], {
+      cwd: apiDirectory,
+      timeout: 8_000,
+      env: { ...testEnv, MEDSPREAD_DATABASE: ':memory:', MEDSPREAD_API_PORT: '0' },
+    }), /MEDSPREAD_API_PORT must be an integer between 1 and 65535/);
+  });
+
   for (const [mode, preload, main] of [
     ['dev source', ['-r', 'ts-node/register'], '../src/main.ts'],
     ['compiled', [], '../dist/main.js'],
   ]) {
     test(mode + ' starts the ledger API and scheduler worker', async () => {
-      const options = { cwd: apiDirectory, timeout: 20_000, env: { ...process.env, NODE_ENV: 'development', MEDSPREAD_ALLOW_FUTURE_ADMINISTRATIONS: '0', TS_NODE_PROJECT: resolve(apiDirectory, 'tsconfig.json') } };
+      const options = { cwd: apiDirectory, timeout: 20_000, env: { ...testEnv, TS_NODE_PROJECT: resolve(apiDirectory, 'tsconfig.json') } };
       await execute(process.execPath, [...preload, __filename, main], options);
     });
   }

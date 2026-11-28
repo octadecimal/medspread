@@ -17,6 +17,7 @@ test('the dev launcher ignores dependencies and reloads API and contract sources
   mkdirSync(join(fixture, 'packages', 'contracts', 'src'), { recursive: true });
   writeFileSync(join(cwd, 'package.json'), JSON.stringify({ scripts: { dev: scripts.dev } }));
   writeFileSync(join(cwd, 'development.env'), 'NODE_ENV=development\n');
+  writeFileSync(join(cwd, '.env'), 'MEDSPREAD_FCM_ENABLED=1\nGOOGLE_APPLICATION_CREDENTIALS=fixture-credentials.json\n');
   writeFileSync(join(cwd, 'node_modules', 'ts-node', 'register.js'), '');
   writeFileSync(dependency, 'module.exports = 1;\n');
   writeFileSync(contract, 'module.exports = 1;\n');
@@ -24,11 +25,15 @@ test('the dev launcher ignores dependencies and reloads API and contract sources
     require('fixture-dependency');
     const contract = require('../../../packages/contracts/src/index.ts');
     console.log('server ${version} contract ' + contract);
+    console.log('FCM ' + process.env.MEDSPREAD_FCM_ENABLED + ' ' + process.env.GOOGLE_APPLICATION_CREDENTIALS);
     setInterval(() => {}, 60_000);
   `;
   writeFileSync(source, script(1));
 
-  const child = spawn(process.execPath, ['--run', 'dev'], { cwd, detached: process.platform !== 'win32' });
+  const env = { ...process.env };
+  delete env.MEDSPREAD_FCM_ENABLED;
+  delete env.GOOGLE_APPLICATION_CREDENTIALS;
+  const child = spawn(process.execPath, ['--run', 'dev'], { cwd, env, detached: process.platform !== 'win32' });
   let output = '';
   child.stdout.on('data', (chunk) => { output += chunk; });
   child.stderr.on('data', (chunk) => { output += chunk; });
@@ -40,6 +45,7 @@ test('the dev launcher ignores dependencies and reloads API and contract sources
 
   try {
     await waitForOutput('server 1 contract 1');
+    await waitForOutput('FCM 1 fixture-credentials.json');
     writeFileSync(dependency, 'module.exports = 2;\n');
     await delay(1_500);
     assert.equal(output.split('server 1 contract 1').length - 1, 1, output);
