@@ -80,6 +80,19 @@ jobs:
       - run: npm run test:web
       - run: npm run build
       - run: node --test apps/api/test/schedule-runtime-smoke.cjs apps/api/test/dev-watch-smoke.cjs
+
+  android:
+    name: Android APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '^24.15.0'
+      - run: npm ci --strict-peer-deps
       - name: Assemble Android debug APK
         run: |
           npm run android:sync
@@ -107,7 +120,7 @@ jobs:
 
   ci:
     name: ci
-    needs: [validate, linux, windows]
+    needs: [validate, linux, android, windows]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 1
@@ -116,8 +129,10 @@ jobs:
         env:
           VALIDATE_RESULT: ${{ needs.validate.result }}
           LINUX_RESULT: ${{ needs.linux.result }}
+          ANDROID_RESULT: ${{ needs.android.result }}
           WINDOWS_RESULT: ${{ needs.windows.result }}
         run: |
           [[ "$VALIDATE_RESULT" == success &&
              "$LINUX_RESULT" == success &&
+             "$ANDROID_RESULT" == success &&
              "$WINDOWS_RESULT" == success ]]
