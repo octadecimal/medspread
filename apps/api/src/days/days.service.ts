@@ -196,8 +196,8 @@ function readSummaryDays(manager: EntityManager, date: string, patientId?: strin
 export async function readApprovedSchedule(manager: EntityManager, day: DayPlanEntity | null, patient: Patient, timezone: string) {
   if (day?.scheduleStatus !== 'approved' || !sameTimeZone(day.timezone, timezone)) return null;
   const state = await dayState(manager, day);
-  const { review } = await refreshChanges(manager, patient, day, state);
-  return review ? null : readScheduleDay(manager, day, state);
+  const { window, medications } = await compareInheritance(manager, patient, day, state, await clinicSettings(manager));
+  return window || medications.length ? null : readScheduleDay(manager, day, state);
 }
 
 function isOutstanding(dose: DoseObligationEntity) {

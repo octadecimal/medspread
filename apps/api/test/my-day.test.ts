@@ -214,13 +214,27 @@ it('returns only the signed-in patient’s clinic day, publishing fresh approved
   expect(ordered.items[2]).toMatchObject({ status: 'given', scheduledAt: null, occurredAt: date + 'T16:30:00.000Z' });
   recorded.mockRestore();
 
+  const { body: eveningGroup } = await staff.post('/api/meetings')
+    .send({ name: 'Evening Group', startTime: '18:00', durationMinutes: 30 }).expect(201);
+  await staff.put(patientPath + '/meetings/' + date).send({ ...write(3), meetingId: eveningGroup.id }).expect(200);
+  const { body: pendingRefresh } = await staff.get(patientPath + '/days/' + date).expect(200);
+  expect(pendingRefresh).toMatchObject({
+    scheduleStatus: 'approved', needsRefresh: true, refreshReview: {
+      changes: [{ kind: 'meeting', before: null, after: { meetingId: eveningGroup.id } }],
+    },
+  });
+  await session.get(dayUrl).expect(200, visible);
+  expect(await candidates('15:50')).toMatchObject([{ kind: 'medication' }]);
+  expect(await candidates('16:50')).toMatchObject([{ kind: 'group' }]);
+  expect(await readNotificationCandidates(manager, activePatient, Date.parse('2099-01-03T01:50:00Z'))).toEqual([]);
+
   const { medicationId, rules } = first!.medication;
   const regimenPath = patientPath + '/regimen/' + date;
-  await staff.put(regimenPath).send({ ...write(3), medicationId, value: { ...rules, doseInstructions: 'Changed directions' } }).expect(200);
+  await staff.put(regimenPath).send({ ...write(4), medicationId, value: { ...rules, doseInstructions: 'Changed directions' } }).expect(200);
   expect(await candidates('17:50')).toEqual([]);
   expect(await candidates('16:00')).toEqual([]);
   expect.soft((await session.get(dayUrl).expect(200)).body).toEqual(unpublished);
-  await staff.put(regimenPath).send({ ...write(4), medicationId, value: rules }).expect(200);
+  await staff.put(regimenPath).send({ ...write(5), medicationId, value: rules }).expect(200);
   const changedTimezone = 'America/Phoenix';
   const timezoneAlias = 'US/Pacific';
   const medicationWindow = { start: '08:00', end: '10:00' };
