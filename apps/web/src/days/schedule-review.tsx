@@ -1,5 +1,5 @@
 import type { Immutable } from '@hookstate/core';
-import type { DayPlan, ScheduleResult } from '@medspread/contracts';
+import type { DayEditResult, DayPlan, ScheduleResult } from '@medspread/contracts';
 import { useState, type FormEvent } from 'react';
 import { formatTime } from '../time';
 import { clinicOccurrences, clinicTimestamp, ClinicTimeField, plannedTime } from './clinic-time';
@@ -14,16 +14,20 @@ const resultLabels: Record<ScheduleResult['status'], string> = {
 
 function ScheduleIssues({ day, result }: { day: Immutable<DayPlan>; result: ScheduleResult }) {
   const names = new Map(day.medications.map(({ medicationId, rules }) => [medicationId, rules.name]));
-  const doses = new Map(day.obligations.map(({ id, medication }) => [id, medication.rules.name]));
+  const doses = new Map(day.obligations.map((dose) => [dose.id, dose]));
+  const doseLabel = ({ ordinal, medication }: Immutable<DayPlan['obligations'][number]>) =>
+    medication.rules.name + ' · Dose ' + ordinal;
   const groups = new Map<string, Set<string>>();
   for (const issue of result.conflicts) {
-    const affected = [...issue.medicationIds.map((id) => names.get(id)), ...issue.obligationIds.map((id) => doses.get(id))];
+    const affectedDoses = issue.obligationIds.flatMap((id) => doses.get(id) ?? []);
+    const covered = new Set(affectedDoses.map(({ medication }) => medication.medicationId));
+    const affected = [...affectedDoses.map(doseLabel), ...issue.medicationIds.filter((id) => !covered.has(id)).map((id) => names.get(id))];
     const label = [...new Set(affected.filter(Boolean))].sort().join(', ') || 'Daily settings';
     const messages = groups.get(label) ?? new Set<string>();
     messages.add(issue.message);
     groups.set(label, messages);
   }
-  const unresolved = [...new Set(result.unresolved.map((id) => doses.get(id)).filter(Boolean))].sort();
+  const unresolved = [...new Set(result.unresolved.flatMap((id) => doses.get(id) ?? []).map(doseLabel))].sort();
   return <>
     {[...groups].map(([label, messages]) => <div className="issue-list" key={label}>
       <h3>{label}</h3>
@@ -55,8 +59,9 @@ function suggestedResume({ scheduleFrom, date, timezone, medicationWindow }: Imm
   return clinicTimestamp(rounded, timezone).startsWith(date + ' ') ? rounded : undefined;
 }
 
-export function ScheduleReview({ day, archived, busy, refresh, update }: {
-  day: Immutable<DayPlan>; archived: boolean; busy: boolean; refresh: () => void; update: (day: DayPlan) => void;
+export function ScheduleReview({ day, archived, busy, refresh, update, isCurrent }: {
+  day: Immutable<DayPlan>; archived: boolean; busy: boolean; refresh: () => void;
+  update: (day: DayPlan) => boolean; isCurrent: (id: string, version: number) => boolean;
 }) {
   const [completed, setCompleted] = useState<{ result: ScheduleResult; version: number } | null>(null);
   const [generating, setGenerating] = useState(false);
@@ -75,11 +80,11 @@ export function ScheduleReview({ day, archived, busy, refresh, update }: {
     setCompleted(null);
     setGenerating(true);
     try {
-      const proposal = await saveSchedule(write.submit, day.id, day.version, { scheduleFrom });
+      const proposal = await saveSchedule(write.submit, day.id, day.version, { scheduleFrom }, () => isCurrent(day.id, day.version));
       if (!proposal) return;
       const { result, updated, attemptedApply } = proposal;
       if (updated) {
-        update(updated);
+        if (!update(updated)) return;
         setCompleted({ result, version: updated.version });
         if (scheduleFrom !== undefined) setAdjusting(null);
       } else if (!attemptedApply) {
@@ -111,7 +116,7 @@ export function ScheduleReview({ day, archived, busy, refresh, update }: {
         <strong>{day.scheduleStatus === 'approved' ? 'Schedule ready' : day.scheduleStatus === 'needs-review' ? 'Schedule needs updating' : 'No schedule generated'}</strong>
         <p>Plans this day independently. Spacing applies within the day.</p>
         {day.scheduleFrom && <p>Schedule from {plannedTime(day.scheduleFrom, day.date, day.timezone)}</p>}
-        {day.scheduleStatus === 'needs-review' && <p>Existing slots are shown until you generate an updated schedule.</p>}
+        {day.scheduleStatus === 'needs-review' && <p>Existing slots stay in place until a complete update is saved.</p>}
         {day.needsRefresh && <p>Inherited settings have changed. Review them in the Settings tab.</p>}
         {saved && <p>{result.optimalityProven ? 'Proven optimal schedule' : 'Best schedule found. The slots satisfy the rules.'}</p>}
         {saved && !!result.warnings?.length && <ul className="issue-list" aria-label="Schedule warnings">
@@ -133,7 +138,7 @@ export function ScheduleReview({ day, archived, busy, refresh, update }: {
     </>}
     {adjusting && <DayDialog title="Adjust remaining day" trigger={adjusting.trigger} close={() => setAdjusting(null)} busy={generating}>
       <p>End of day remains {formatTime(day.medicationWindow.end)}.</p>
-      <p className="muted">Use this to set a later start for the day. Saving a same-day dose as Given updates the remaining schedule automatically.</p>
+      <p className="muted">Set a later start for the remaining doses on this day.</p>
       <form className="dialog-form" onSubmit={adjust}>
         <fieldset disabled={generating}>
           <ClinicTimeField label="Resume medications at" timezone={day.timezone} date={day.date} initial={adjusting.initial} step={60} />
@@ -151,7 +156,7 @@ export function ScheduleReview({ day, archived, busy, refresh, update }: {
 }
 
 export function PinDialog({ day, selection, refresh, update, close }: {
-  day: Immutable<DayPlan>; selection: DoseDialogSelection; refresh: () => void; update: (day: DayPlan) => void; close: () => void;
+  day: Immutable<DayPlan>; selection: DoseDialogSelection; refresh: () => void; update: (day: DayEditResult) => void; close: () => void;
 }) {
   const [initial] = useState(() => ({ version: day.version, dose: day.obligations.find(({ id }) => id === selection.id)! }));
   const plannedAt = initial.dose.currentPlannedAt;
@@ -161,7 +166,7 @@ export function PinDialog({ day, selection, refresh, update, close }: {
   const stale = initial.version !== day.version || write.error?.status === 409;
   async function save(pinnedAt: string | null) {
     if (stale) return;
-    const updated = await write.submit<DayPlan>('/days/' + selection.ownerDayId + '/doses/' + selection.id + '/pin', 'PUT', {
+    const updated = await write.submit<DayEditResult>('/days/' + selection.ownerDayId + '/doses/' + selection.id + '/pin', 'PUT', {
       expectedVersion: initial.version, pinnedAt,
     });
     if (updated) { update(updated); close(); }
@@ -174,7 +179,9 @@ export function PinDialog({ day, selection, refresh, update, close }: {
   }
   return <DayDialog title="Set dose time" trigger={selection.trigger} close={close} busy={write.busy}>
     <p>{initial.dose.medication.rules.name} · Dose {initial.dose.ordinal} · {day.date} · {day.timezone}</p>
-    <p className="muted">Choose a half-hour slot for this dose. Generate the schedule after saving a time or switching back to automatic scheduling.</p>
+    <p className="muted">Choose a half-hour slot for this dose. {day.scheduleStatus === 'draft'
+      ? 'The time will be used when you generate this day’s schedule.'
+      : 'Saving a change updates the remaining schedule.'}</p>
     <form className="dialog-form" onSubmit={pin}>
       <ClinicTimeField label="Planned time" timezone={day.timezone} date={day.date} initial={initial.dose.pinnedAt ?? sameDaySlot} />
       {invalid && <p role="alert" className="error">Select an existing local time and its offset.</p>}

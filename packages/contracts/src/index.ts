@@ -294,6 +294,8 @@ export interface DayPlan {
   refreshReview: { token: string; changes: DayRefreshChange[] } | null;
 }
 
+export type DayEditResult = DayPlan & { scheduleTimingChanged: boolean };
+
 export type DaySummaryObligation = Pick<DoseObligation, 'id' | 'ordinal' | 'status' | 'currentPlannedAt'> & {
   medication: { rules: Pick<RegimenMedication['rules'], 'name' | 'strengthForm'> };
 };

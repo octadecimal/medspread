@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import type {
-  ScheduleApplyInput, ScheduleInput, SchedulePinInput, SchedulePreviewInput, ScheduleProposal,
+  DayEditResult, ScheduleApplyInput, ScheduleInput, SchedulePinInput, SchedulePreviewInput, ScheduleProposal,
 } from '@medspread/contracts';
 import { DataSource, type EntityManager, In } from 'typeorm';
 import { MedicationEntity } from '../catalog/catalog.entities';
@@ -115,7 +115,7 @@ export class SchedulingService {
       medicationId: string; scheduleStatusBeforeRecord: DayPlanEntity['scheduleStatus'];
     }[];
     const eligible = rows[0];
-    if (!eligible) {
+    if (eligible?.scheduleStatusBeforeRecord !== 'approved' && eligible?.scheduleStatusBeforeRecord !== 'needs-review') {
       versionConflict(expectedVersion, 'This administration is no longer eligible for automatic replanning.', 'schedule-context-changed');
     }
     return {
@@ -216,7 +216,7 @@ export class SchedulingService {
     });
   }
 
-  pin(dayId: string, doseId: string, request: SchedulePinInput) {
+  pin(dayId: string, doseId: string, request: SchedulePinInput): Promise<DayEditResult> {
     return idempotentWrite(this.database, 'schedule:pin:' + dayId + ':' + doseId, request, async (manager, changed) => {
       const { day, patient, input } = await this.snapshot(manager, dayId, request.expectedVersion);
       const dose = input.day.obligations.find(({ id }) => id === doseId);
@@ -234,12 +234,13 @@ export class SchedulingService {
           badFields([{ field: 'pinnedAt', message: 'Use an available half-hour instant inside the medication windows.' }]);
         }
       }
+      const scheduleTimingChanged = dose.pinnedAt !== request.pinnedAt;
       await manager.update(DoseObligationEntity, doseId, { pinnedAt: request.pinnedAt });
       day.version += 1;
-      if (day.scheduleStatus === 'approved') day.scheduleStatus = 'needs-review';
+      if (scheduleTimingChanged && day.scheduleStatus === 'approved') day.scheduleStatus = 'needs-review';
       await manager.update(DayPlanEntity, dayId, { version: day.version, scheduleStatus: day.scheduleStatus });
       changed(day.patientId);
-      return readDay(manager, day, patient);
+      return { ...await readDay(manager, day, patient), scheduleTimingChanged };
     });
   }
 }

@@ -176,8 +176,10 @@ export class AdministrationService {
     } : null, input.confirmPinnedCancellation ?? false, true);
     Object.assign(dose, await manager.findOneByOrFail(DoseObligationEntity, { id }));
 
+    const sameActual = status === 'given' && head?.status === 'given' && head.occurredAt !== null
+      && time === Date.parse(head.occurredAt);
     await manager.update(DayPlanEntity, owner.id, { version: owner.version + 1,
-      scheduleStatus: owner.scheduleStatus === 'approved' ? 'needs-review' : owner.scheduleStatus });
+      scheduleStatus: owner.scheduleStatus === 'approved' && !sameActual ? 'needs-review' : owner.scheduleStatus });
     changed(owner.patientId);
     return {
       event: eventDto(event, discrepancies), obligation: dose, ownerDayVersion: owner.version + 1,

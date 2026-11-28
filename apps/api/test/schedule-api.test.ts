@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { Worker } from 'node:worker_threads';
-import type { DayPlan, Medication, MedicationInput, ScheduleProposal, SchedulePreviewInput } from '@medspread/contracts';
+import type { DayEditResult, DayPlan, Medication, MedicationInput, ScheduleProposal, SchedulePreviewInput } from '@medspread/contracts';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -68,6 +68,31 @@ async function approve(day: DayPlan): Promise<DayPlan> {
   return approved;
 }
 
+it('preserves approval for display-only edits and identifies changes to schedule timing', async () => {
+  const { day, path } = await setup();
+  const approved = await approve(day);
+  const dayPath = path + '/days/' + date;
+  const entry = approved.medications[0]!;
+  const { body: renamed } = await api.put(dayPath).send({
+    ...write(approved.version), kind: 'medication', medicationId: entry.medicationId,
+    value: { ...medicationInput, name: 'Renamed tablet', doseInstructions: 'New instructions' },
+  }).expect(200);
+  expect(renamed).toMatchObject({ scheduleStatus: 'approved', scheduleTimingChanged: false });
+  const { body: sameWindow } = await api.put(dayPath).send({
+    ...write(renamed.version), kind: 'window', value: day.medicationWindow,
+  }).expect(200);
+  expect(sameWindow).toMatchObject({ scheduleStatus: 'approved', scheduleTimingChanged: false });
+  const { body: changed } = await api.put(dayPath).send({
+    ...write(sameWindow.version), kind: 'window', value: { ...day.medicationWindow, end: '09:30' },
+  }).expect(200);
+  expect(changed).toMatchObject({ scheduleStatus: 'needs-review', scheduleTimingChanged: true });
+  const pin = url(day) + '/doses/' + day.obligations[0]!.id + '/pin';
+  const { body: pinned } = await api.put(pin).send({ ...write(changed.version), pinnedAt: '2099-01-02T08:00:00Z' }).expect(200);
+  expect(pinned.scheduleTimingChanged).toBe(true);
+  const { body: samePin } = await api.put(pin).send({ ...write(pinned.version), pinnedAt: '2099-01-02T08:00:00Z' }).expect(200);
+  expect(samePin.scheduleTimingChanged).toBe(false);
+});
+
 it.each([undefined, 'any', 'prefer-start'] as const)('inherits live timing for legacy %s without replacing two patient windows', async (legacy) => {
   const catalogRules = { ...medicationInput, allowedWindows: [{ start: '08:00', end: '08:30' }] };
   const { day, path } = await setup([catalogRules], { start: '08:00', end: '18:00' });
@@ -117,9 +142,10 @@ it('keeps explicit timing choices across catalog edits and clears them through t
   const proposal = await preview(next);
   await api.put(catalog).send({ ...rules, windowTimingPreference: 'prefer-start' }).expect(200);
   await api.post(url(next) + '/schedule-apply').send({ ...write(next.version), proposalId: proposal.id }).expect(200);
-  const spread: DayPlan = (await api.put(dayPath).send({
+  const { scheduleTimingChanged, ...spread }: DayEditResult = (await api.put(dayPath).send({
     ...write(early.version), ...edit, windowTimingOverride: 'any',
   }).expect(200)).body;
+  expect(scheduleTimingChanged).toBe(true);
   expect(await times(spread)).toEqual(['09:00']);
   await api.put(catalog).send(rules).expect(200);
   await api.put(catalog).send({ ...rules, windowTimingPreference: 'prefer-start' }).expect(200);
@@ -155,9 +181,16 @@ it('uses live timing when automatically replanning after a given dose', async ()
   const before: DayPlan = (await api.get(url(day)).expect(200)).body;
   const proposal = await preview(before, { ...write(saved.ownerDayVersion), administrationEventId: saved.event.id });
   expect(proposal.result).toMatchObject({ status: 'optimal', assignments: [{ localTime: '09:30' }] });
-  await api.post(url(day) + '/schedule-apply')
-    .send({ ...write(before.version), proposalId: proposal.id }).expect(200)
-    .expect(({ body }) => expect(body.obligations[0]).toEqual(saved.obligation));
+  const { body: approved } = await api.post(url(day) + '/schedule-apply')
+    .send({ ...write(before.version), proposalId: proposal.id }).expect(200);
+  expect(approved.obligations[0]).toEqual(saved.obligation);
+  await api.post('/api/events/' + saved.event.id + '/corrections').send({
+    ...write(approved.version), status: 'given', occurredAt: date + 'T08:30:00+00:00', reason: 'Corrected the note.',
+  }).expect(201);
+  await api.get(url(day)).expect(200).expect(({ body }) => {
+    expect(body.scheduleStatus).toBe('approved');
+    expect(body.obligations).toEqual(approved.obligations);
+  });
 });
 
 it('previews a late wake, saves the proposal boundary once and leaves the next day at its usual hours', async () => {
@@ -235,10 +268,11 @@ it.each([['11:30', '14:00'], ['12:00', '14:00'], ['12:30', null]])(
 );
 
 it('keeps automatic regeneration after the actual while allowing a manual full-day retry', async () => {
-  const { day } = await setup([
+  const { day: draft } = await setup([
     { ...medicationInput, requiredCount: 4, dailyMaximum: 4, minIntervalMinutes: 240 },
     { ...medicationInput, name: 'Fictional B', requiredCount: 1 },
   ], { start: '06:00', end: '22:00' });
+  const day = await approve(draft);
   const recorded = day.obligations.find(({ medication }) => medication.rules.name === 'Fictional B')!;
   const occurredAt = date + 'T11:30:00.000Z';
   vi.spyOn(Date, 'now').mockReturnValue(Date.parse(occurredAt));
@@ -253,6 +287,19 @@ it('keeps automatic regeneration after the actual while allowing a manual full-d
   expect(Date.parse(manual.result.assignments[0]!.scheduledAt)).toBeLessThan(Date.parse(occurredAt));
   await api.post(url(day) + '/schedule-apply').send({ ...write(before.version), proposalId: manual.id }).expect(200)
     .expect(({ body }) => expect(body.scheduleFrom).toBeNull());
+});
+
+it('keeps the first schedule manual after a same-day Given outcome', async () => {
+  const { day } = await setup();
+  const occurredAt = date + 'T08:30:00.000Z';
+  vi.spyOn(Date, 'now').mockReturnValue(Date.parse(occurredAt));
+  const { body: saved } = await api.post('/api/doses/' + day.obligations[0]!.id + '/events')
+    .send({ ...write(day.version), status: 'given', occurredAt }).expect(201);
+  await api.post(url(day) + '/schedule-preview')
+    .send({ ...write(saved.ownerDayVersion), administrationEventId: saved.event.id }).expect(409);
+  const { body: current } = await api.get(url(day)).expect(200);
+  expect(current.scheduleStatus).toBe('draft');
+  expect((await approve(current)).obligations[0]).toEqual(saved.obligation);
 });
 
 it('automatically replans only the administered medication component and keeps an incomplete unrelated plan unchanged', async () => {

@@ -3,7 +3,7 @@ import { Temporal } from '@js-temporal/polyfill';
 import { useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import type {
-  AssignedMeeting, DayEdit, DayPlan, DayRefreshChange, DaySource, EditScope, FieldError, LocalWindow, Medication, Meeting, Patient,
+  AssignedMeeting, DayEdit, DayEditResult, DayPlan, DayRefreshChange, DaySource, EditScope, FieldError, LocalWindow, Medication, Meeting, Patient,
   PatientMeetings, PatientRegimen, RegimenMedication,
 } from '@medspread/contracts';
 import { MedicationRuleFields, patientWindowTimingLabel, readMedication } from '../catalog/Medications';
@@ -12,6 +12,8 @@ import { PatientPanel, type PatientTab } from '../patients/patient-tabs';
 import { formatTime, formatWindow, TimeField } from '../time';
 import { useDay, useRecordWrite } from './day-store';
 import { PatientDay } from './patient-day';
+import { ScheduleProblems } from './schedule-review';
+import { useScheduleUpdates } from './schedule-updates';
 
 export function WindowFields({ window, required }: { window: Readonly<LocalWindow> | null; required: boolean }) {
   return (
@@ -423,19 +425,19 @@ export function DayWorkspace({ patient, date, canCreate, active, patientSettings
     onDayChanged?.();
   }
 
-  function update(updated: DayPlan) {
-    resource.data.set(updated);
-    refresh();
-  }
+  const schedule = useScheduleUpdates(day, path, (updated) => {
+    resource.replace(updated);
+    onDayChanged?.();
+  }, refresh);
 
   async function save(edit: DayEdit, submit: ReturnType<typeof useRecordWrite>['submit']) {
     if (!day) return false;
     const ongoingChange = 'scope' in edit && edit.scope === 'future';
-    const updated = await submit<DayPlan>(path, 'PUT', {
+    const updated = await submit<DayEditResult>(path, 'PUT', {
       ...edit, expectedVersion: day.version, expectedPatientVersion: ongoingChange ? day.patientVersion : undefined,
     });
     if (!updated) return false;
-    update(updated);
+    schedule.editSaved(updated);
     if (ongoingChange) onPatientChanged();
     return true;
   }
@@ -459,6 +461,17 @@ export function DayWorkspace({ patient, date, canCreate, active, patientSettings
   }
 
   return <>
+    <div role="status" aria-label="Schedule updates" className="schedule-toast">
+      {schedule.notice && <div>{schedule.notice.message}</div>}
+    </div>
+    {schedule.busy && <p role="status">Updating the remaining schedule…</p>}
+    {day && !archived && !schedule.busy && (day.scheduleStatus === 'needs-review' || schedule.failure) && <section className="day-notice" aria-label="Schedule update">
+      <p role="alert"><strong>Change saved. Schedule needs review.</strong></p>
+      {schedule.failure?.message && <p>{schedule.failure.message}</p>}
+      {schedule.failure?.result && <ScheduleProblems day={day} result={schedule.failure.result} />}
+      <button type="button" onClick={schedule.retry}>{!schedule.failure || schedule.failure.fullDayRetry
+        ? 'Recalculate all remaining doses' : 'Retry schedule update'}</button>
+    </section>}
     <PatientPanel tab="Schedule" active={active}>
       {dayError}
       {!date && canCreate && selectDate}
@@ -477,7 +490,8 @@ export function DayWorkspace({ patient, date, canCreate, active, patientSettings
         }}>Create patient day</button>}
         {write.failure && <p className="error" role="alert">{write.failure}</p>}
       </div>}
-      {visited.has('Schedule') && day && <PatientDay day={day} patientName={patient.name} archived={archived} loading={loading || Boolean(failure)} refresh={refresh} update={update} />}
+      {visited.has('Schedule') && day && <PatientDay day={day} patientName={patient.name} archived={archived}
+        loading={loading || Boolean(failure) || schedule.busy} refresh={refresh} schedule={schedule} />}
     </PatientPanel>
     {editSection('Medications')}
     {editSection('Meetings')}

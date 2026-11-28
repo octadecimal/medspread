@@ -1,5 +1,5 @@
 import { MemoryRouter } from 'react-router';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { AdministrationEvent, AdministrationHistory, DayPlan, DoseObligation, RegimenMedication } from '@medspread/contracts';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -211,7 +211,7 @@ it('enables creation of a missing patient day when clinic settings load', async 
   render(<MemoryRouter initialEntries={['/patients/patient/schedule?date=' + date]}><App /></MemoryRouter>);
 
   await screen.findByText('No plan exists for this date.');
-  expect((await screen.findByRole('status')).textContent).toContain('Loading clinic settings…');
+  expect(await screen.findByText('Loading clinic settings…')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Create patient day' })).toBeNull();
   finishClinic(Response.json({ timezone: 'America/Los_Angeles', medicationWindow: { start: '06:00', end: '22:00' } }));
   expect((await screen.findByRole<HTMLButtonElement>('button', { name: 'Create patient day' })).disabled).toBe(false);
@@ -328,7 +328,7 @@ it('blocks infeasible results and requires another generate after a stale respon
   await user.click(await screen.findByRole('button', { name: 'Generate schedule' }));
   await screen.findByText('Meeting blocks the required slot.');
   const results = within(screen.getByRole('region', { name: 'Schedule results' }));
-  expect(results.getByRole('heading', { name: 'Example tablet' })).toBeTruthy();
+  expect(results.getByRole('heading', { name: 'Example tablet · Dose 1' })).toBeTruthy();
   expect(results.queryByRole('heading', { name: /no feasible schedule/i })).toBeNull();
   expect(request.mock.calls.some(([path]) => String(path).endsWith('/schedule-apply'))).toBe(false);
   feasible = true;
@@ -388,6 +388,118 @@ function history(overrides: Partial<AdministrationHistory> = {}): Administration
   return { ownerDay: initialDay, obligation: dose, latestEventId: null, effectiveEventId: null, receivingDays: [], events: [], ...overrides };
 }
 
+function setupWindowSchedule(status: DayPlan['scheduleStatus'] = 'approved') {
+  const originalTime = date + 'T16:00:00Z';
+  const laterTime = date + 'T17:00:00Z';
+  let day: DayPlan = { ...initialDay, scheduleStatus: status,
+    obligations: [{ ...dose, currentPlannedAt: status === 'draft' ? null : originalTime }] };
+  const previews: { version: number; respond: (response: Response) => void }[] = [];
+  const writes = vi.fn();
+  const applies = vi.fn();
+  const patient = { id: 'patient', name: 'Example patient', username: 'example.patient', version: 1, medicationWindow: null, archivedAt: null };
+  stubSignedInFetch(vi.fn<typeof fetch>(async (path, options) => {
+    const body = options?.body ? JSON.parse(String(options.body)) : undefined;
+    if (path === '/api/patients/patient/days/' + date && options?.method === 'PUT') {
+      writes(body);
+      expect(body.expectedVersion).toBe(day.version);
+      day = { ...day, version: day.version + 1, medicationWindow: body.value,
+        scheduleStatus: day.scheduleStatus === 'draft' ? 'draft' : 'needs-review' };
+      return Response.json({ ...day, scheduleTimingChanged: true });
+    }
+    if (path === '/api/patients/patient/days/' + date) return Response.json(day);
+    if (path === '/api/patients/other/days/' + date) {
+      return Response.json({ ...initialDay, id: 'other-day', patientId: 'other', medicationWindow: { start: '07:00', end: '19:00' } });
+    }
+    if (String(path).endsWith('/schedule-preview')) {
+      expect(body.remainingOnly).toBe(true);
+      return new Promise((respond) => previews.push({ version: body.expectedVersion, respond }));
+    }
+    if (String(path).endsWith('/schedule-apply')) {
+      applies(body);
+      expect(body.expectedVersion).toBe(day.version);
+      day = { ...day, version: day.version + 1, scheduleStatus: 'approved',
+        obligations: [{ ...dose, currentPlannedAt: body.proposalId === 'unchanged' ? date + 'T17:00:00.000Z' : laterTime }] };
+      return Response.json(day);
+    }
+    return Response.json(null, { status: 404 });
+  }));
+  const workspace = (id = 'patient') => <MemoryRouter>
+    <DayWorkspace key={id} patient={{ ...patient, id }} date={date} active="Settings" canCreate onPatientChanged={vi.fn()} />
+  </MemoryRouter>;
+  const view = render(workspace());
+  const user = userEvent.setup();
+  async function edit(hour: string) {
+    await user.click(await screen.findByRole('button', { name: 'Edit daily window' }));
+    fireEvent.change(screen.getByLabelText('Medication window start hour'), { target: { value: hour } });
+    await user.click(screen.getByRole('button', { name: 'Save window' }));
+    expect(screen.queryByRole('button', { name: 'Save window' })).toBeNull();
+  }
+  async function complete(index: number, id = 'moved') {
+    await act(async () => {
+      const { version, respond } = previews[index]!;
+      respond(Response.json({ id, result: { status: 'optimal', inputVersion: version, assignments: [], unresolved: [], conflicts: [] } }));
+    });
+  }
+  return { edit, complete, previews, writes, applies, user, navigate: () => view.rerender(workspace('other')) };
+}
+
+it('recalculates a saved window and only announces doses whose slots changed', async () => {
+  const { edit, complete, previews } = setupWindowSchedule();
+  await edit('9');
+  expect(previews.map(({ version }) => version)).toEqual([2]);
+  await complete(0);
+  const toast = await screen.findByText('Schedule updated · 1 dose moved');
+  expect(toast.closest('[role="status"]')).toBeTruthy();
+  await edit('10');
+  await complete(1, 'unchanged');
+  expect(screen.queryByText(/Schedule updated/)).toBeNull();
+});
+
+it('keeps a draft day manual after a window edit', async () => {
+  const { edit, previews, writes } = setupWindowSchedule('draft');
+  await edit('9');
+  expect(writes).toHaveBeenCalledOnce();
+  expect(previews).toHaveLength(0);
+});
+
+it('keeps an infeasible edit saved and retries the schedule without resaving the edit', async () => {
+  const { edit, complete, previews, writes, user } = setupWindowSchedule();
+  await edit('9');
+  expect(previews).toHaveLength(1);
+  await act(async () => previews[0]!.respond(Response.json({ id: 'conflict', result: {
+    status: 'infeasible', inputVersion: 2, assignments: [], unresolved: ['dose'],
+    conflicts: [{ ruleId: 'pinned-time', obligationIds: ['dose'], medicationIds: [], message: 'The pinned time conflicts.' }],
+  } })));
+  await screen.findByText('Change saved. Schedule needs review.');
+  expect(screen.getByText('The pinned time conflicts.')).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: 'Retry schedule update' }));
+  expect(previews.map(({ version }) => version)).toEqual([2, 2]);
+  await complete(1);
+  await screen.findByText('Schedule updated · 1 dose moved');
+  expect(screen.queryByText('Change saved. Schedule needs review.')).toBeNull();
+  expect(writes).toHaveBeenCalledOnce();
+});
+
+it('uses the latest saved edit when previews overlap and ignores the previous patient after navigation', async () => {
+  const { edit, complete, previews, applies, navigate } = setupWindowSchedule();
+  await edit('9');
+  await edit('10');
+  expect(previews.map(({ version }) => version)).toEqual([2, 3]);
+  await complete(0);
+  expect(applies).not.toHaveBeenCalled();
+  expect(screen.queryByText(/Schedule updated/)).toBeNull();
+  await complete(1);
+  await screen.findByText('Schedule updated · 1 dose moved');
+  expect(applies).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ expectedVersion: 3 }));
+  await edit('11');
+  expect(previews.map(({ version }) => version)).toEqual([2, 3, 5]);
+  navigate();
+  await screen.findByText('7:00 AM – 7:00 PM · America/Los_Angeles');
+  await complete(2);
+  expect(applies).toHaveBeenCalledOnce();
+  expect(screen.queryByText(/Schedule updated|Change saved/)).toBeNull();
+});
+
 it.each(['record', 'correct'])('automatically replans after a same-day Given %s', async (mode) => {
   const correcting = mode === 'correct';
   const eventPath = '/api/doses/dose/events';
@@ -397,7 +509,7 @@ it.each(['record', 'correct'])('automatically replans after a same-day Given %s'
     currentPlannedAt: date + 'T16:00:00Z' };
   const given = { ...first, status: 'given' as const };
   const pending = { ...dose, id: 'next', ordinal: 2, currentPlannedAt: date + 'T20:00:00Z' };
-  let day: DayPlan = { ...initialDay, obligations: [first, pending] };
+  let day: DayPlan = { ...initialDay, scheduleStatus: 'approved', obligations: [first, pending] };
   const actualTime = correcting ? '12:00' : '11:30';
   const { user, request, open } = setup((path, options) => {
     if (options?.method !== 'POST') return Response.json(history(correcting ? {
@@ -405,7 +517,7 @@ it.each(['record', 'correct'])('automatically replans after a same-day Given %s'
     } : { ownerDay: day, obligation: first }));
     if (path === eventPath || path === '/api/events/event/corrections') {
       day = { ...day, version: 2, scheduleStatus: 'needs-review', obligations: [given, pending] };
-      return Response.json({ event: recorded, obligation: given, ownerDayVersion: 2 });
+      return Response.json({ event: recorded, obligation: given, ownerDayVersion: 2, scheduleStatusBeforeRecord: 'approved' });
     }
     if (path.endsWith('/schedule-preview')) return Response.json({ id: 'proposal', result });
     if (path.endsWith('/schedule-apply')) {
@@ -432,6 +544,7 @@ it.each(['record', 'correct'])('automatically replans after a same-day Given %s'
   const timeline = within(screen.getByRole('region', { name: 'Daily timeline' }));
   await timeline.findByText((_, element) => element?.textContent === (correcting ? '2:00 PM' : '1:30 PM'),
     { selector: '.timeline-slot-heading' });
+  await screen.findByText('Schedule updated · 1 dose moved');
   expect(screen.queryByRole('dialog')).toBeNull();
   const writes = request.mock.calls.filter(([, options]) => options?.method === 'POST')
     .map(([path, options]) => ({ path, body: JSON.parse(String(options?.body)) }));
@@ -444,16 +557,16 @@ it.each(['record', 'correct'])('automatically replans after a same-day Given %s'
   expect(writes[1]?.body).not.toHaveProperty('scheduleFrom');
 });
 
-it.each(['infeasible', 'stale', 'error', 'unconfirmed'])('keeps a saved Given after an automatic schedule %s', async (failure) => {
+it.each(['infeasible', 'stale', 'error', 'unconfirmed', 'intervening edit'])('keeps a saved Given after an automatic schedule %s', async (failure) => {
   const next = { ...dose, id: 'next', ordinal: 2, currentPlannedAt: date + 'T20:00:00Z' };
-  let day = { ...initialDay, obligations: [dose, next] };
+  let day: DayPlan = { ...initialDay, scheduleStatus: 'approved', obligations: [dose, next] };
   const path = '/api/doses/dose/events';
   const { open, user, request } = setup((url, options) => {
     if (url === path && options?.method !== 'POST') return Response.json(history());
     if (url === path) {
       const given = { ...dose, status: 'given' as const };
       day = { ...day, version: 2, scheduleStatus: 'needs-review', obligations: [given, next] };
-      return Response.json({ event: recorded, obligation: given, ownerDayVersion: 2 });
+      return Response.json({ event: recorded, obligation: given, ownerDayVersion: 2, scheduleStatusBeforeRecord: 'approved' });
     }
     if (url.endsWith('/schedule-apply')) {
       if (failure === 'unconfirmed') throw new TypeError('Connection lost during apply.');
@@ -473,19 +586,22 @@ it.each(['infeasible', 'stale', 'error', 'unconfirmed'])('keeps a saved Given af
   await user.click(first.getByRole('button', { name: 'Given' }));
   const dialog = within(await screen.findByRole('dialog'));
   await user.click(await dialog.findByRole('button', { name: 'Save outcome' }));
-  await dialog.findByText(failure === 'unconfirmed' ? 'Dose saved. Could not confirm the updated schedule. Close to refresh and check.'
-    : 'Dose saved. The remaining schedule could not be updated.');
-  if (failure === 'infeasible') await dialog.findByText('Minimum spacing does not fit.');
-  expect(dialog.getByText('Example tablet · Test form · Dose 1 · Given')).toBeTruthy();
-  expect(dialog.getByText('Actual ' + date + ' 8:03:04.123 AM -08:00')).toBeTruthy();
-  expect(dialog.queryByText('Administration history')).toBeNull();
-  expect(dialog.queryByRole('button', { name: 'Save outcome' })).toBeNull();
-  await user.click(dialog.getByRole('button', { name: 'Close' }));
+  const review = within(await screen.findByRole('region', { name: 'Schedule update' }));
+  expect(review.getByText('Change saved. Schedule needs review.')).toBeTruthy();
+  expect(review.getByRole('button', { name: 'Retry schedule update' })).toBeTruthy();
+  if (failure === 'intervening edit') {
+    day = { ...day, version: 3 };
+    await user.click(review.getByRole('button', { name: 'Retry schedule update' }));
+    await screen.findByRole('button', { name: 'Recalculate all remaining doses' });
+    expect(request.mock.calls.filter(([url]) => String(url).endsWith('/schedule-preview'))).toHaveLength(1);
+  }
+  if (failure === 'infeasible') await review.findByText('Minimum spacing does not fit.');
+  expect(screen.queryByRole('dialog')).toBeNull();
   await first.findByText('Given', { exact: true });
   expect(list.getByText('Planned 12:00 PM')).toBeTruthy();
   expect(request.mock.calls.filter(([url, options]) => url === path && options?.method === 'POST')).toHaveLength(1);
   expect(request.mock.calls.filter(([url]) => String(url).endsWith('/schedule-apply'))).toHaveLength(
-    failure === 'stale' || failure === 'unconfirmed' ? 1 : 0,
+    failure === 'stale' || failure === 'unconfirmed' || failure === 'intervening edit' ? 1 : 0,
   );
 });
 
@@ -533,7 +649,7 @@ it('records a time on the selected clinic date and keeps other days off the chec
   const { user, open, request } = setup((path, options) => {
     if (path === '/api/doses/dose/events') {
       return options?.method === 'POST' ? Response.json({ event: { ...recorded, occurredAt: date + 'T23:30:00-08:00' },
-        obligation: { ...dose, status: 'given' }, ownerDayVersion: day.version + 1 })
+        obligation: { ...dose, status: 'given' }, ownerDayVersion: day.version + 1, scheduleStatusBeforeRecord: 'draft' })
         : Response.json(history());
     }
     if (path.endsWith('/schedule-preview')) return Response.json({ id: 'proposal', result: {
@@ -553,7 +669,7 @@ it('records a time on the selected clinic date and keeps other days off the chec
   expect(dialog.getByLabelText<HTMLSelectElement>('Given at AM/PM').value).toBe('PM');
   fireEvent.change(hour, { target: { value: '11' } });
   await user.click(dialog.getByRole('button', { name: 'Save outcome' }));
-  expect(request.mock.calls.some(([url]) => String(url).endsWith('/schedule-preview'))).toBe(true);
+  expect(request.mock.calls.some(([url]) => String(url).endsWith('/schedule-preview'))).toBe(false);
   const writes = request.mock.calls.filter(([path, options]) => path === '/api/doses/dose/events' && options?.method === 'POST');
   expect(writes).toHaveLength(1);
   expect(JSON.parse(String(writes[0]?.[1]?.body))).toMatchObject({

@@ -379,7 +379,8 @@ it('preserves resolved obligation snapshots, original times and receipts when re
   );
   await api.put(url).send({ ...write(1), kind: 'medication', medicationId: medication.id,
     value: { ...medicationInput, requiredCount: 1 } }).expect(409);
-  const removed = await change(url, 1, { kind: 'medication', medicationId: medication.id, value: null });
+  const { scheduleTimingChanged, ...removed } = await change(url, 1, { kind: 'medication', medicationId: medication.id, value: null });
+  expect(scheduleTimingChanged).toBe(true);
   expect(removed.medications).toEqual([]);
   expect(removed.obligations).toEqual(created.obligations.map((dose: object) => ({
     ...dose, status: 'given', originalScheduledAt: scheduledAt, currentPlannedAt: scheduledAt,

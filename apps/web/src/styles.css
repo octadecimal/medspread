@@ -242,6 +242,8 @@
   .status-tag[data-status="delayed"] { @apply bg-amber-100 text-amber-900; }
   .status-tag:is([data-status="missed"], [data-status="refused"]) { @apply bg-rose-100 text-rose-900; }
   .day-notice { @apply mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-950; }
+  .schedule-toast { @apply pointer-events-none fixed right-4 bottom-4 z-50 max-w-[calc(100%-2rem)]; }
+  .schedule-toast > div { @apply rounded-lg bg-slate-900 px-4 py-3 text-sm font-semibold text-white shadow-lg; }
   .day-status { @apply flex flex-wrap items-center justify-between gap-2; }
   .day-status[data-status="approved"] { @apply border-green-200 bg-green-50 text-green-950; }
   .day-status[data-status="draft"] { @apply border-blue-200 bg-blue-50 text-blue-950; }

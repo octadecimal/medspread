@@ -54,11 +54,12 @@ export function useRecordWrite(reload: () => void) {
 
 export async function saveSchedule(
   submit: ReturnType<typeof useRecordWrite>['submit'], dayId: string, expectedVersion: number,
-  options: Pick<SchedulePreviewInput, 'scheduleFrom' | 'administrationEventId'> = {},
+  options: Pick<SchedulePreviewInput, 'scheduleFrom' | 'administrationEventId' | 'remainingOnly'> = {},
+  canApply = () => true,
 ) {
   const path = '/days/' + dayId;
   const proposal = await submit<ScheduleProposal>(path + '/schedule-preview', 'POST', { expectedVersion, ...options });
-  if (!proposal) return;
+  if (!proposal || !canApply()) return;
   const { result } = proposal;
   const attemptedApply = (result.status === 'optimal' || result.status === 'feasible') && result.unresolved.length === 0;
   const updated = attemptedApply

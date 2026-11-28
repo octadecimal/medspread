@@ -1,9 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import type { AssignedMeeting, DayPlan, DayRefreshChange, DaySummaryObligation, DayWrite, IdempotentWrite, Patient, PatientDaySummary, RegimenMedication, RevisionConflict } from '@medspread/contracts';
+import type { AssignedMeeting, DayEditResult, DayPlan, DayRefreshChange, DaySummaryObligation, DayWrite, IdempotentWrite, Patient, PatientDaySummary, RegimenMedication, RevisionConflict } from '@medspread/contracts';
 import { DataSource, type EntityManager, In, LessThanOrEqual } from 'typeorm';
 import { readReceivedAdministrationIds, readReceivedAdministrations } from '../administrations/administration.reads';
+import { MedicationEntity } from '../catalog/catalog.entities';
 import { onConnection } from '../database/connection-queue';
 import { checkVersion, idempotentWrite, versionConflict } from '../database/versioned-write';
 import { PatientEntity, PatientWindowRevisionEntity } from '../patients/patient.entities';
@@ -56,6 +57,31 @@ function medicationSnapshot(row?: DayMedicationEntity): RegimenMedication | unde
 function meetingSnapshot(row?: DayMeetingEntity): AssignedMeeting | undefined {
   if (!row?.rules) return undefined;
   return { meetingId: row.meetingId, rules: row.rules };
+}
+
+function medicationTiming({ rules }: RegimenMedication) {
+  return {
+    requiredCount: rules.requiredCount, dailyMaximum: rules.dailyMaximum,
+    allowedWindows: rules.allowedWindows.toSorted((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end)),
+    fixedTimes: rules.fixedTimes.toSorted(),
+    minIntervalMinutes: rules.minIntervalMinutes, maxIntervalMinutes: rules.maxIntervalMinutes,
+    separations: rules.separations.toSorted((a, b) => a.medicationId.localeCompare(b.medicationId)),
+  };
+}
+
+async function medicationTimingChanged(manager: EntityManager, current?: RegimenMedication, next?: RegimenMedication | null) {
+  if (!current || !next) return Boolean(current || next);
+  if (!isDeepStrictEqual(medicationTiming(current), medicationTiming(next))) return true;
+  const before = current.rules.windowTimingOverride;
+  const after = next.rules.windowTimingOverride;
+  if (before === after || !next.rules.allowedWindows.length) return false;
+  const catalog = before && after ? null : await manager.findOneBy(MedicationEntity, { id: next.medicationId });
+  const inherited = catalog?.windowTimingPreference ?? 'any';
+  return (before ?? inherited) !== (after ?? inherited);
+}
+
+function meetingTimingChanged(current?: AssignedMeeting, next?: AssignedMeeting | null) {
+  return current?.rules.startTime !== next?.rules.startTime || current?.rules.durationMinutes !== next?.rules.durationMinutes;
 }
 
 function inheritedChanges<T, Row extends { overridden: boolean }>(
@@ -352,7 +378,7 @@ export class DaysService {
     });
   }
 
-  update(patientId: string, date: string, input: DayWrite): Promise<DayPlan> {
+  update(patientId: string, date: string, input: DayWrite): Promise<DayEditResult> {
     return idempotentWrite(this.database, ['day:update', patientId, date].join(':'), input, async (manager, changed) => {
       const day = await findDay(manager, { patientId, date });
       checkVersion(day.version, input.expectedVersion);
@@ -367,10 +393,12 @@ export class DaysService {
         } satisfies RevisionConflict);
       }
       const state = await dayState(manager, day);
+      let scheduleTimingChanged = false;
       switch (input.kind) {
         case 'medication': {
           const current = state.medications.find((row) => row.medicationId === input.medicationId);
           const value = await this.patients.resolveMedication(manager, input, medicationSnapshot(current));
+          scheduleTimingChanged = await medicationTimingChanged(manager, medicationSnapshot(current), value);
           if (input.scope === 'future') {
             const baseline = (await patientRegimen(manager, patientId, date)).find((row) => row.medicationId === input.medicationId);
             await this.patients.resolveMedication(manager, { ...input, value: value?.rules ?? null }, baseline);
@@ -382,6 +410,7 @@ export class DaysService {
         case 'meeting': {
           const current = state.meetings.find((row) => row.meetingId === input.meetingId);
           const value = await resolveMeeting(manager, input, meetingSnapshot(current));
+          scheduleTimingChanged = meetingTimingChanged(meetingSnapshot(current), value);
           if (input.scope === 'future') {
             const baseline = (await patientMeetings(manager, patientId, date)).find((row) => row.meetingId === input.meetingId);
             await resolveMeeting(manager, { ...input, value: value?.rules ?? null }, baseline);
@@ -391,6 +420,7 @@ export class DaysService {
           break;
         }
         case 'window':
+          scheduleTimingChanged = !isDeepStrictEqual(day.medicationWindow, input.value);
           if (input.scope === 'future') await addWindowRevision(manager, patient, date, input.value);
           day.medicationWindow = input.value;
           day.windowSource = input.scope === 'future' ? 'patient' : 'day';
@@ -400,22 +430,27 @@ export class DaysService {
           if (changes.review?.token !== input.baselineToken) {
             versionConflict(day.version, 'The inherited settings changed. Review the current changes before refreshing.', 'baseline-changed');
           }
-          if (changes.window) Object.assign(day, changes.window);
+          if (changes.window) {
+            scheduleTimingChanged = !isDeepStrictEqual(day.medicationWindow, changes.window.medicationWindow);
+            Object.assign(day, changes.window);
+          }
           for (const entry of changes.medications) {
+            scheduleTimingChanged ||= await medicationTimingChanged(manager, entry.previous, entry.next);
             await setMedication(manager, day, state.medications.find((row) => row.medicationId === entry.id), entry.id,
               entry.next ?? null, false, input.confirmPinnedCancellation);
           }
           for (const entry of changes.meetings) {
+            scheduleTimingChanged ||= meetingTimingChanged(entry.previous, entry.next);
             await setMeeting(manager, day, state.meetings.find((row) => row.meetingId === entry.id), entry.id, entry.next ?? null, false);
           }
           break;
         }
       }
       day.version += 1;
-      if (day.scheduleStatus === 'approved') day.scheduleStatus = 'needs-review';
+      if (scheduleTimingChanged && day.scheduleStatus === 'approved') day.scheduleStatus = 'needs-review';
       await manager.save(DayPlanEntity, day);
       changed(patientId);
-      return readDay(manager, day, patient);
+      return { ...await readDay(manager, day, patient), scheduleTimingChanged };
     });
   }
 }

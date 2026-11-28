@@ -41,6 +41,75 @@ async function enterTime(scope: Page | Locator, label: string, hours: string, mi
   await expect(period).toHaveValue(meridiem);
 }
 
+test('updates an existing schedule after pin, unpin and timing edits', async ({ page, trackPatient }) => {
+  const date = utcDate(-1);
+  const clinic = await page.request.put('/api/clinic-settings', {
+    data: { timezone: 'UTC', medicationWindow: { start: '08:00', end: '10:00' } },
+  });
+  expect(clinic.ok()).toBe(true);
+  const { id: patientId } = await create(page, '/patients', { ...key(), name: 'Schedule Update Example', medicationWindow: null });
+  trackPatient(patientId);
+  const path = '/patients/' + patientId;
+  const medication = await create(page, '/medications', {
+    name: 'Automatic update medication', strengthForm: '', doseInstructions: '', requiredCount: 2, dailyMaximum: 3,
+    minIntervalMinutes: null, maxIntervalMinutes: null, allowedWindows: [], fixedTimes: [], separations: [],
+  });
+  const meeting = await create(page, '/meetings', { name: 'Automatic update meeting', startTime: '12:00', durationMinutes: 30 });
+  await expect(await page.request.put('/api' + path + '/regimen/' + date, {
+    data: { ...key(), medicationId: medication.id, expectedVersion: 1 },
+  })).toBeOK();
+  await expect(await page.request.put('/api' + path + '/meetings/' + date, {
+    data: { ...key(), meetingId: meeting.id, expectedVersion: 2 },
+  })).toBeOK();
+  await create(page, path + '/days/' + date, key());
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const tab = (name: string) => page.getByRole('tab', { name, exact: true });
+  const first = page.getByRole('listitem', { name: 'Automatic update medication · Dose 1' });
+  const status = page.getByRole('status', { name: 'Schedule updates' });
+  const dialog = page.getByRole('dialog', { name: 'Set dose time' });
+  await page.goto(path + '/schedule?date=' + date);
+  await expect(page.getByText('No schedule generated')).toBeVisible();
+  await button('Generate schedule').click();
+  await expect(first.getByText('Planned 8:00 AM')).toBeVisible();
+  await first.getByRole('button', { name: 'Set dose time' }).click();
+  await enterTime(dialog, 'Planned time', '8', '30', 'AM');
+  await button('Save time').click();
+  await expect(first.getByText('Planned 8:30 AM')).toBeVisible();
+  await expect(status).toHaveText('Schedule updated · 1 dose moved');
+  await first.getByRole('button', { name: 'Edit dose time' }).click();
+  await button('Use automatic scheduling').click();
+  await expect(first.getByText('Planned 8:00 AM')).toBeVisible();
+
+  await tab('Meetings').click();
+  await button('Edit Automatic update meeting').click();
+  await page.getByLabel('Name', { exact: true }).fill('Renamed meeting');
+  const previewRequests: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().endsWith('/schedule-preview')) previewRequests.push(request.url());
+  });
+  await button('Save meeting').click();
+  await expect(button('Edit Renamed meeting')).toBeVisible();
+  expect(previewRequests).toHaveLength(0);
+  await tab('Schedule').click();
+  await expect(page.getByText('Schedule ready')).toBeVisible();
+
+  await tab('Meetings').click();
+  await button('Edit Renamed meeting').click();
+  await enterTime(page, 'Start time', '8', '0', 'AM');
+  await button('Save meeting').click();
+  await tab('Schedule').click();
+  await expect(first.getByText('Planned 8:30 AM')).toBeVisible();
+  expect(previewRequests).toHaveLength(1);
+
+  await tab('Medications').click();
+  await button('Edit Automatic update medication').click();
+  await page.getByLabel('Required daily count').fill('3');
+  await button('Save medication').click();
+  await expect(status).toContainText('1 dose scheduled');
+  await tab('Schedule').click();
+  await expect(page.getByRole('listitem', { name: 'Automatic update medication · Dose 3' }).getByText(/^Planned /)).toBeVisible();
+});
+
 test('plans a patient day, records and corrects outcomes, and inherits ongoing settings', async ({ page, trackPatient }, testInfo) => {
   const activeDay = utcDate(-1);
   const followingDay = utcDate(0);
