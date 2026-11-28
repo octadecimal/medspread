@@ -87,13 +87,15 @@ test('text size updates immediately and stays on the device across reloads and a
   await expect(large).toBeChecked();
   await expect(root).toHaveCSS('font-size', '20px');
   await expectStaffHeader(900, false);
-  await expectStaffHeader(640, false);
+  await expectStaffHeader(641, false);
 
+  await page.setViewportSize({ width: 640, height: 550 });
+  const mobile = page.getByRole('navigation', { name: 'Staff navigation' });
+  await expect(mobile).toBeVisible();
+  await expect(navigation).toHaveCount(0);
   await page.setViewportSize({ width: 320, height: 550 });
-  expect(await navigation.evaluate((element) => element.getBoundingClientRect().top))
-    .toBeGreaterThanOrEqual(await signOut.evaluate((element) => element.getBoundingClientRect().bottom));
-  expect(await header.evaluate((element) => element.scrollWidth)).toBe(320);
-  await signOut.click();
+  await mobile.getByRole('link', { name: 'More' }).click();
+  await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
   await expect(root).toHaveCSS('font-size', '20px');
 

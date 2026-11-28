@@ -150,23 +150,33 @@ export function Today() {
     [days, date, timezone, now, patientCount]);
   const complete = !pending && review && !review.incomplete;
   const scheduleLink = (patient: Patient, doseId?: string, label?: string, text = patient.name) => (
-    <Link className="font-semibold text-blue-800 underline" aria-label={label}
+    <Link className="font-semibold text-blue-800 underline wrap-anywhere" aria-label={label}
       to={patientUrl(patient.id, 'Schedule', date) + (doseId ? '#' + encodeURIComponent(doseHeadingId(doseId)) : '')}>{text}</Link>
   );
 
   return <>
-    <div className="page-heading">
+    <div className="page-heading staff-today-heading">
       <div>
         <h1>Today</h1>
         {date && <p className="muted">
           <time dateTime={date}>{new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: timezone }).format(now)}</time>
         </p>}
       </div>
-      <div className="actions">
-        {date && <Link className="nav-link" to={'/staff/rounds?date=' + date}>Medication rounds</Link>}
-        <Link className="nav-link" to={'/staff/groups' + (date ? '?date=' + date : '')}>Groups</Link>
-        <Link className="nav-link" to="/staff/handoff">Shift handoff</Link>
-        <button type="button" disabled={pending} onClick={refresh}>Refresh</button>
+      <div className="actions staff-today-actions">
+        <button className="staff-today-refresh" type="button" disabled={pending} onClick={refresh}>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0 0 6M20 4v6h-6" /></svg>Refresh
+        </button>
+        {date && <Link className="nav-link staff-today-rounds" to={'/staff/rounds?date=' + date}>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2" /><path d="M9 4V2h6v2M9 10l2 2 4-4M9 16h6" /></svg>
+          Medication rounds
+          <svg className="staff-today-chevron" aria-hidden="true" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" /></svg>
+        </Link>}
+        <Link className="nav-link" to={'/staff/groups' + (date ? '?date=' + date : '')}>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="9" cy="7" r="3" /><path d="M3 21v-3a6 6 0 0 1 12 0v3M16 4a3 3 0 0 1 0 6M18 14a5 5 0 0 1 3 4v3" /></svg>Groups
+        </Link>
+        <Link className="nav-link" to="/staff/handoff">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h15m-4-4 4 4-4 4M20 17H5m4-4-4 4 4 4" /></svg>Shift handoff
+        </Link>
       </div>
     </div>
     {patientCount ? <p className="muted mb-3">{patientCount} active {patientCount === 1 ? 'patient' : 'patients'}</p> : null}

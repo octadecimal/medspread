@@ -1,6 +1,6 @@
 import type { AuthAccount, RuntimeConfig } from '@medspread/contracts';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Link, Navigate, NavLink, Route, Routes, useLocation, useMatch, useNavigate } from 'react-router';
+import { Link, matchPath, Navigate, NavLink, Route, Routes, useLocation, useMatch, useNavigate } from 'react-router';
 import { apiRequest, holdSessionRequests, sessionExpired } from './api';
 import { Groups } from './attendance/Groups';
 import { ClinicSettings } from './ClinicSettings';
@@ -22,6 +22,17 @@ import { TextSizePreferences } from './TextSizePreferences';
 import { Today } from './Today';
 
 const pages = ['Patients', 'Medications', 'Meetings', 'Settings'] as const;
+const staffMoreLinks = [
+  { label: 'Medications', to: '/medications', icon: 'm9 5-4 4a6 6 0 0 0 8 8l4-4a6 6 0 0 0-8-8ZM7 7l10 10' },
+  { label: 'Events', to: '/meetings', icon: 'M7 3v4m10-4v4M3 11h18M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z' },
+  { label: 'Settings', to: '/settings', icon: 'M4 7h3m4 0h9M4 17h9m4 0h3M9 5a2 2 0 1 0 0 4 2 2 0 0 0 0-4ZM15 15a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z' },
+];
+const staffMobileLinks = [
+  { label: 'Today', to: '/', paths: ['/', '/staff/rounds', '/staff/groups', '/staff/handoff'], icon: 'M7 3v4m10-4v4M3 11h18M7 15h3m-3 3h3M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z' },
+  { label: 'Requests', to: '/staff/requests', paths: ['/staff/requests'], icon: 'M4 5h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H9l-5 3v-3a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z' },
+  { label: 'Patients', to: '/patients', paths: ['/patients/*'], icon: 'M3 21v-3a6 6 0 0 1 12 0v3M16 4a3 3 0 0 1 0 6M18 14a5 5 0 0 1 3 4v3M9 4a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z' },
+  { label: 'More', to: '/staff/more', paths: ['/staff/more', ...staffMoreLinks.map(({ to }) => to + '/*')], icon: 'M5 12h.01M12 12h.01M19 12h.01' },
+];
 const sessionChanged = 'medspread:session-changed';
 
 function notifySessionChange() {
@@ -121,7 +132,7 @@ export function App() {
       if (!controller.signal.aborted) setSigningOut(false);
     }
   };
-  const accountControls = <div className={`ml-auto flex items-center gap-2${account.role === 'staff' ? ' staff-header-account' : ''}`}>
+  const accountControls = <div className={account.role === 'staff' ? 'staff-header-account' : 'ml-auto flex items-center gap-2'}>
     <span className="muted min-w-0 [overflow-wrap:anywhere]">{account.name}</span>
     <button className="shrink-0" type="button" disabled={signingOut} onClick={() => void signOut()}>Sign out</button>
   </div>;
@@ -224,6 +235,38 @@ function PatientApp({ accountControls, error, username, checkingSession }: AppSh
 
 function StaffApp({ accountControls, error, onDatabaseReset }: AppShellProps & { onDatabaseReset: () => void }) {
   const config = useResource<RuntimeConfig | null>('/runtime-config', null);
+  const main = useRef<HTMLElement>(null);
+  const navigation = useRef<HTMLElement>(null);
+  const { pathname, hash } = useLocation();
+  const previousPath = useRef(pathname);
+
+  useEffect(() => {
+    const from = previousPath.current;
+    previousPath.current = pathname;
+    // Patient details and the returning patient row manage their own focus.
+    if (from === pathname || hash || matchPath('/patients/:patientId/*', pathname)
+      || (matchPath('/patients', pathname) && matchPath('/patients/:patientId/*', from))) return;
+    if (navigation.current?.offsetHeight) {
+      main.current?.focus({ preventScroll: true });
+      window.scrollTo(0, 0);
+    }
+  }, [hash, pathname]);
+
+  useLayoutEffect(() => {
+    const bar = navigation.current!;
+    const root = document.documentElement;
+    const measure = () => {
+      if (bar.offsetHeight) root.style.setProperty('--staff-nav-height', bar.offsetHeight + 'px');
+    };
+    measure();
+    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure);
+    observer?.observe(bar, { box: 'border-box' });
+    return () => {
+      observer?.disconnect();
+      root.style.removeProperty('--staff-nav-height');
+    };
+  }, []);
+
   return (
     <>
       <header className="masthead">
@@ -235,10 +278,11 @@ function StaffApp({ accountControls, error, onDatabaseReset }: AppShellProps & {
               <NavLink key={label} className="nav-link" to={'/' + label.toLowerCase()}>{label === 'Meetings' ? 'Events' : label}</NavLink>
             ))}
           </nav>
+          <span className="staff-role">Staff</span>
           {accountControls}
         </div>
       </header>
-      <main className="shell content">
+      <main className="shell content staff-content" ref={main} tabIndex={-1}>
         {error}
         <Routes>
           <Route path="/" element={<><Today /><StaffRequests dashboard /></>} />
@@ -246,6 +290,20 @@ function StaffApp({ accountControls, error, onDatabaseReset }: AppShellProps & {
           <Route path="/staff/handoff" element={<ShiftHandoff />} />
           <Route path="/staff/rounds" element={<MedicationRounds />} />
           <Route path="/staff/groups" element={<Groups />} />
+          <Route path="/staff/more" element={<>
+            <h1>More</h1>
+            <ul className="card staff-more-links">
+              {staffMoreLinks.map(({ label, to, icon }) => <li key={to}>
+                <Link to={to}>
+                  <StaffIcon path={icon} />{label}<StaffIcon className="staff-more-chevron" path="m9 6 6 6-6 6" />
+                </Link>
+              </li>)}
+            </ul>
+            <section className="staff-more-account" aria-labelledby="staff-more-account">
+              <h2 id="staff-more-account">Staff account</h2>
+              {accountControls}
+            </section>
+          </>} />
           <Route path="/requests" element={<Navigate replace to="/" />} />
           <Route path="/patients/:patientId?/:tab?" element={<Patients />} />
           <Route path="/medications" element={<Medications />} />
@@ -256,6 +314,18 @@ function StaffApp({ accountControls, error, onDatabaseReset }: AppShellProps & {
           <Route path="*" element={<RouteError message="Page not found." />} />
         </Routes>
       </main>
+      <nav ref={navigation} className="staff-navigation" aria-label="Staff navigation">
+        {staffMobileLinks.map(({ label, to, paths, icon }) => <Link key={to} className="nav-link" to={to}
+          aria-current={paths.some((path) => matchPath(path, pathname)) ? 'page' : undefined}>
+          <StaffIcon path={icon} />
+          <span>{label}</span>
+        </Link>)}
+      </nav>
     </>
   );
+}
+
+function StaffIcon({ path, className }: { path: string; className?: string }) {
+  return <svg className={className} aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d={path} /></svg>;
 }

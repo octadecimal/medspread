@@ -269,6 +269,7 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
   await tab('Schedule').click();
 
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => { document.documentElement.dataset.textSize = 'large'; });
   const jumpToChecklist = page.getByRole('link', { name: 'Jump to dose checklist' });
   await expect(jumpToChecklist).toBeVisible();
   expect((await jumpToChecklist.boundingBox())!.y).toBeLessThan((await timeline.boundingBox())!.y);
@@ -278,8 +279,9 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
   await expect(checklistHeading).toBeInViewport();
 
   const doseActions = dose(1).getByRole('button');
-  const actionRows = await doseActions.evaluateAll((buttons) => new Set(buttons.map((button) => button.getBoundingClientRect().top)).size);
-  expect(actionRows).toBeGreaterThan(1);
+  const actionsWrap = await doseActions.evaluateAll(([first, ...rest]) => !!first && rest.some((button) =>
+    button.getBoundingClientRect().top >= first.getBoundingClientRect().bottom));
+  expect(actionsWrap).toBe(true);
   await doseActions.first().focus();
   for (let index = 0; index < await doseActions.count(); index++) {
     const action = doseActions.nth(index);
@@ -295,6 +297,7 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   await page.setViewportSize({ width: 1280, height: 900 });
+  await page.evaluate(() => { document.documentElement.dataset.textSize = 'small'; });
   await expect(jumpToChecklist).toBeHidden();
   await dose(1).getByRole('button', { name: 'Set dose time' }).click();
   await enterTime(dialog, 'Planned time', '9', '0', 'AM');

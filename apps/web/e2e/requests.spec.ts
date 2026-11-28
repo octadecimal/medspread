@@ -136,8 +136,11 @@ mobileTest('patient sends a request on mobile and the named staff member complet
     await page.getByRole('button', { name: 'Sign in' }).click();
   };
   const signOut = () => page.getByRole('button', { name: 'Sign out' }).click();
+  const staffNav = page.getByRole('navigation', { name: 'Staff navigation' });
+  const staffMore = staffNav.getByRole('link', { name: 'More' });
   await page.goto('/');
   await signIn('test.doctor');
+  await staffMore.click();
   await page.getByRole('link', { name: 'Settings', exact: true }).click();
   const directory = page.getByRole('link', { name: 'Staff directory' });
   await expect(directory).toBeVisible();
@@ -151,6 +154,7 @@ mobileTest('patient sends a request on mobile and the named staff member complet
   } });
   expect(response.status()).toBe(201);
   const { username } = await response.json();
+  await staffMore.click();
   await signOut();
   await page.setViewportSize({ width: 390, height: 670 });
   await signIn(username);
@@ -293,7 +297,7 @@ mobileTest('patient sends a request on mobile and the named staff member complet
   await page.getByRole('link', { name: 'medspread' }).click();
   await expect(page.getByText('0 requests waiting for review.')).toBeVisible();
   await expect(page.getByText('Could we talk after lunch?')).toBeVisible();
-  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Requests' }).click();
+  await staffNav.getByRole('link', { name: 'Requests' }).click();
   await expect(page.getByRole('tab', { name: 'Messages' })).toHaveAttribute('aria-selected', 'true');
   await page.getByRole('button', { name: 'Mark completed' }).click();
   await expect(original.getByText('Completed', { exact: true })).toBeVisible();
@@ -301,6 +305,7 @@ mobileTest('patient sends a request on mobile and the named staff member complet
   await expect(page.getByText('0 requests waiting for review.')).toBeVisible();
   await expect(page.getByText('No open requests.')).toBeVisible();
   await expect(page.getByRole('link', { name: 'View all requests' })).toBeVisible();
+  await staffMore.click();
   await signOut();
   await signIn(username);
   await expect(page.getByRole('heading', { name: 'My Day' })).toBeVisible();
