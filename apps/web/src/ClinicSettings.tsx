@@ -5,6 +5,7 @@ import { Link } from 'react-router';
 import { ApiError, apiRequest, jsonRequest } from './api';
 import { errorMessage, LoadError, useResource } from './catalog/resource';
 import { DebugNotifications } from './DebugNotifications';
+import { TextSizePreferences } from './TextSizePreferences';
 import { TimeField } from './time';
 
 const TimezoneOptions = memo(function TimezoneOptions({ timezone }: { timezone: string }) {
@@ -66,6 +67,7 @@ export function ClinicSettings({ showDebug, onDatabaseReset }: { showDebug: bool
         <h1>Clinic settings</h1>
         <Link className="nav-link" to="/settings/staff">Staff directory</Link>
       </div>
+      <TextSizePreferences />
       {loadError ? (
         <LoadError message={loadError} retry={resource.retry} />
       ) : !settings || resource.loading.get() ? <p role="status">Loading clinic settings…</p> : (

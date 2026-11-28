@@ -35,7 +35,7 @@ const DayItem = memo(function DayItem({ item, day, featured = false, closed = fa
   // For a skipped local end, display the clock change following the last valid millisecond.
   const closedAt = closed && new Date(Math.ceil(item.windowEnd / 1000) * 1000).toISOString();
   if (featured) return <div className="grid gap-1 [overflow-wrap:anywhere]">
-    <h3 className="text-[19px] leading-snug font-semibold">{name}</h3>
+    <h3 className="text-[1.1875rem] leading-snug font-semibold">{name}</h3>
     <div className="flex flex-wrap items-baseline gap-x-2">
       <p className="muted">{timeLabel}{item.kind === 'meeting' && ` · ${item.durationMinutes} min`}</p>
       {status === 'delayed' && <span className="status-tag" data-status={status}>{statusLabels[status]}</span>}
@@ -215,7 +215,7 @@ export function MyDay({ dayTap, onDayTapHandled }: { dayTap?: DayNotificationTap
             const item = next[kind];
             const id = `my-day-next-${kind}`;
             return <section key={kind} aria-labelledby={id} className="card mb-0 border-blue-200 bg-blue-50">
-              <h2 id={id} className="mb-1 text-[12px] font-medium text-slate-600">{title}</h2>
+              <h2 id={id} className="mb-1 text-xs font-medium text-slate-600">{title}</h2>
               {item ? <DayItem item={item} day={day} featured />
                 : <p className="muted">{kind === 'medication' && closedWindow ? 'Medication window closed.' : `No upcoming ${kind} today.`}</p>}
             </section>;

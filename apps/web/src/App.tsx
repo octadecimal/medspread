@@ -16,6 +16,7 @@ import { StaffRequests } from './requests/StaffRequests';
 import { RouteError } from './RouteError';
 import { ShiftHandoff } from './ShiftHandoff';
 import { SignIn } from './SignIn';
+import { TextSizePreferences } from './TextSizePreferences';
 import { Today } from './Today';
 
 const pages = ['Patients', 'Medications', 'Meetings', 'Settings'] as const;
@@ -210,6 +211,7 @@ function PatientApp({ accountControls, error, username, checkingSession }: AppSh
         <Route path="/requests" element={<PatientRequests />} />
         <Route path="/settings" element={<>
           <h1>Settings</h1>
+          <TextSizePreferences />
           <NotificationPreferences device={notificationDevice} preferences={preferences} />
         </>} />
         <Route path="*" element={<Navigate replace to="/" />} />
