@@ -50,6 +50,7 @@ test('open patient history, staff dashboard and staff list update across session
     await expect(inbox.getByText(message)).toBeVisible();
     const inboxRow = inbox.getByRole('list', { name: 'Assigned requests' }).getByRole('listitem').filter({ hasText: message });
     await expect(inboxRow).toHaveCSS('border-radius', '9px');
+    await expect(inboxRow.getByText(message)).toHaveCSS('font-size', /^16(?:\.\d+)?px$/);
     await inbox.setViewportSize({ width: 320, height: 670 });
     expect(await inbox.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
     await inbox.setViewportSize({ width: 1280, height: 720 });
@@ -106,7 +107,10 @@ test('open patient history, staff dashboard and staff list update across session
         .filter({ hasText: 'Live Requests Patient' });
       await expect(row).toContainText('Chicken & Rice');
       await expect(row).toContainText('Pack separately');
+      await expect(row.getByText('Chicken & Rice')).toHaveCSS('font-size', /^19(?:\.\d+)?px$/);
       await expect(row.locator('time[datetime="2026-12-02"]')).toBeVisible();
+      await expect(row).toHaveCSS('padding-bottom', '18px');
+      await expect(row).toHaveCSS('border-bottom-width', '1px');
     }
     const prep = inbox.getByRole('region', { name: 'Meal prep' });
     await prep.getByText('1 × Chicken & Rice', { exact: true }).click();
@@ -276,6 +280,10 @@ test('patient sends a request on mobile and the named staff member completes it'
   await expect(page.getByRole('tab', { name: 'Messages' })).toHaveAttribute('aria-selected', 'true');
   const assigned = page.getByRole('list', { name: 'Assigned requests' });
   await expect(assigned.getByText('Completed', { exact: true })).toHaveCount(3);
+  for (const row of await assigned.getByRole('listitem').all()) {
+    await expect(row).toHaveCSS('padding-bottom', '18px');
+    await expect(row).toHaveCSS('border-bottom-width', '1px');
+  }
   const original = assigned.getByRole('listitem').filter({ hasText: 'Could we talk after lunch?' });
   await expect(original.getByText('Request Example', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Mark in progress' }).click();

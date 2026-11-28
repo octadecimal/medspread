@@ -27,7 +27,7 @@ export function RequestList({ requests, action, label = 'Request history' }: {
             {Temporal.PlainDate.from(request.mealDate).toLocaleString(undefined, { dateStyle: 'medium' })}
           </time></p>
           {request.notes && <p className="whitespace-pre-wrap">{request.notes}</p>}
-        </> : <p className="whitespace-pre-wrap">{request.message}</p>}
+        </> : <p className="request-message whitespace-pre-wrap">{request.message}</p>}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <time className="muted" dateTime={request.createdAt}>{dateFormat.format(new Date(request.createdAt))}</time>
           {action?.(request)}
