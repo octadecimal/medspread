@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import type {
-  AssignedMeeting, AssignmentEdit, IdempotentWrite, LocalWindow, Patient, PatientInput,
+  AssignedMeeting, AssignmentEdit, IdempotentWrite, LocalWindow, NewPatientInput, Patient, PatientInput,
   PatientMeetings, PatientRegimen, RegimenEdit, RegimenMedication, VersionedWrite,
 } from '@medspread/contracts';
+import { defaultPatientUsername } from '@medspread/contracts';
+import { hashPatientPassword, verifyPatientPassword } from '../auth/patient-password';
 import { DataSource, type EntityManager, LessThanOrEqual } from 'typeorm';
 import { MedicationEntity, meetingRules } from '../catalog/catalog.entities';
 import { MedicationsService, checkSeparationTargets } from '../catalog/medications.service';
@@ -12,7 +14,7 @@ import { checkVersion, idempotentWrite } from '../database/versioned-write';
 import { catalogMeetings } from '../events/event-occurrences';
 import { NotificationDeviceEntity } from '../notifications/notification.entities';
 import { badFields } from '../validation';
-import { availableAccountUsername } from './patient-username';
+import { ADMIN_USERNAME, allocatePatientUsername, usedAccountUsernames } from './patient-username';
 import {
   PatientEntity, PatientMeetingRevisionEntity, PatientRegimenRevisionEntity, PatientWindowRevisionEntity,
 } from './patient.entities';
@@ -114,13 +116,24 @@ export class PatientsService {
     return onConnection(this.database, () => findPatient(this.database.manager, id));
   }
 
-  create(input: PatientInput & IdempotentWrite): Promise<Patient> {
-    return idempotentWrite(this.database, 'patient:create', input, async (manager) => {
+  create({ password, ...input }: Omit<NewPatientInput, 'password'> & IdempotentWrite & { password?: string }): Promise<Patient> {
+    return idempotentWrite<Patient>(this.database, 'patient:create', input, async (manager) => {
+      if (!password) badFields([{ field: 'password', message: 'Enter a password.' }]);
       const { name, medicationWindow } = input;
-      const username = await availableAccountUsername(manager, name, 'patient');
+      const used = await usedAccountUsernames(manager);
+      if (input.username && (used.has(input.username) || input.username === ADMIN_USERNAME)) {
+        badFields([{ field: 'username', message: 'This username is already taken.' }]);
+      }
+      const username = input.username ?? allocatePatientUsername(defaultPatientUsername(name), used);
       const patient = { id: randomUUID(), name, username, medicationWindow, version: 1, archivedAt: null };
-      await manager.insert(PatientEntity, patient);
+      await manager.insert(PatientEntity, { ...patient, passwordHash: await hashPatientPassword(password) });
       return patient;
+    }, async (manager, receipt) => {
+      const patient = await manager.findOne(PatientEntity, { select: { id: true, passwordHash: true }, where: { id: receipt.id } });
+      const hash = patient?.passwordHash;
+      if (hash ? !password || !await verifyPatientPassword(password, hash) : password !== undefined) {
+        throw new ConflictException('This idempotency key has already been used for a different request.');
+      }
     });
   }
 

@@ -1,10 +1,15 @@
 import { randomUUID } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { DayPlan, ScheduleProposal } from '@medspread/contracts';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { createApp } from '../src/main';
+import { databaseOptions } from '../src/database/data-source';
+import { PatientScheduleActivity1795564800016 } from '../src/database/migrations/PatientScheduleActivity';
 import { rollBackTo } from './roll-back-to';
+import { createApp } from '../src/main';
 import { staffSession } from './staff-session';
 
 const key = () => ({ idempotencyKey: randomUUID() });
@@ -35,7 +40,7 @@ async function login(username: string) {
 }
 
 async function setupPatient() {
-  const { body: patient } = await doctor.post('/api/patients').send({ ...key(), name: 'Activity example', medicationWindow: null }).expect(201);
+  const { body: patient } = await doctor.post('/api/patients').send({ password: 'test', ...key(), name: 'Activity example', medicationWindow: null }).expect(201);
   const path = '/api/patients/' + patient.id;
   return { patient, path, activity: path + '/activity' };
 }
@@ -120,7 +125,8 @@ it('records only applied changes and orders outcome revisions by recorded time',
     ]);
   });
   const database = app.get(DataSource);
-  await expect(rollBackTo(database, 'ScheduleOverrides1795564800015')).rejects.toThrow('Schedule activity cannot be represented');
+  await rollBackTo(database, PatientScheduleActivity1795564800016.name);
+  await expect(database.undoLastMigration()).rejects.toThrow('Schedule activity cannot be represented');
   await database.runMigrations();
   await doctor.get(activity).expect(200).expect(({ body }) => expect(body.entries).toHaveLength(5));
 });
@@ -152,4 +158,36 @@ it('keeps the medication label recorded with an outcome after the patient day is
   expect(await app.get(DataSource).query(`
     SELECT correction_strength_form AS strengthForm FROM administration_event WHERE id = ?
   `, [saved.event.id])).toEqual([{ strengthForm: rules.strengthForm }]);
+});
+
+
+it.each(['hosted', 'master'])('upgrades a %s migration history without losing patient or event data', async (history) => {
+  const folder = await mkdtemp(join(tmpdir(), 'medspread-merge-'));
+  const database = join(folder, 'test.sqlite');
+  const options = databaseOptions(database);
+  const migrations = options.migrations as (new () => { constructor: { name: string } })[];
+  const omitted = history === 'hosted' ? ['MeetingWeekdays1795564800017', 'CustomEvents1795564800018'] : ['PatientPasswords1795564800017'];
+  const original = new DataSource({ ...options, migrations: migrations.filter((migration) => !omitted.includes(migration.name)) });
+  let upgraded: DataSource | undefined;
+  try {
+    await original.initialize();
+    await original.query("INSERT INTO patient (id, name, username, version) VALUES ('patient', 'Example', 'example', 1)");
+    await original.query("INSERT INTO meeting (id, name, start_time, duration_minutes) VALUES ('meeting', 'Example event', '10:00', 60)");
+    if (history === 'hosted') await original.query("UPDATE patient SET password_hash = 'stored-hash'");
+    else await original.query("UPDATE meeting SET weekdays = '[1,3]'");
+    await original.destroy();
+    upgraded = await new DataSource(options).initialize();
+    const [patient] = await upgraded.query('SELECT name, username, password_hash FROM patient');
+    const [meeting] = await upgraded.query('SELECT name, weekdays FROM meeting');
+    expect(patient).toEqual({ name: 'Example', username: 'example', password_hash: history === 'hosted' ? 'stored-hash' : null });
+    expect(meeting).toEqual({ name: 'Example event', weekdays: history === 'master' ? '[1,3]' : null });
+    const applied: { name: string }[] = await upgraded.query('SELECT name FROM migrations');
+    expect(applied.filter(({ name }) => name === 'PatientPasswords1795564800017')).toHaveLength(1);
+    expect(applied.filter(({ name }) => name === 'MeetingWeekdays1795564800017')).toHaveLength(1);
+    expect(applied.filter(({ name }) => name === 'CustomEvents1795564800018')).toHaveLength(1);
+  } finally {
+    if (upgraded?.isInitialized) await upgraded.destroy();
+    if (original.isInitialized) await original.destroy();
+    await rm(folder, { recursive: true, force: true });
+  }
 });

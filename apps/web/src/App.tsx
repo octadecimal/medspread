@@ -1,6 +1,7 @@
 import type { AuthAccount, RuntimeConfig } from '@medspread/contracts';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, matchPath, Navigate, NavLink, Route, Routes, useLocation, useMatch, useNavigate } from 'react-router';
+import { AndroidServer } from './AndroidServer';
 import { apiRequest, holdSessionRequests, sessionExpired } from './api';
 import { Groups } from './attendance/Groups';
 import { ClinicSettings } from './ClinicSettings';
@@ -95,6 +96,7 @@ export function App() {
   const sessionStatus = checking && <>
     <header className="masthead"><div className="shell"><Link className="brand" to="/">medspread</Link></div></header>
     <main className="shell content">
+      <AndroidServer />
       {loading ? <p role="status">Checking sign-in…</p>
         : <LoadError message={failure} retry={retrySession} />}
     </main>
@@ -235,6 +237,7 @@ function PatientApp({ accountControls, error, username, checkingSession }: AppSh
 
 function StaffApp({ accountControls, error, onDatabaseReset }: AppShellProps & { onDatabaseReset: () => void }) {
   const config = useResource<RuntimeConfig | null>('/runtime-config', null);
+  const runtime = config.data.get();
   const main = useRef<HTMLElement>(null);
   const navigation = useRef<HTMLElement>(null);
   const { pathname, hash } = useLocation();
@@ -309,7 +312,8 @@ function StaffApp({ accountControls, error, onDatabaseReset }: AppShellProps & {
           <Route path="/medications" element={<Medications />} />
           <Route path="/meetings" element={<Meetings />} />
           <Route path="/settings" element={<ClinicSettings
-            showDebug={import.meta.env.DEV && config.data.get()?.debugTools === true} onDatabaseReset={onDatabaseReset} />} />
+            showDebug={runtime?.debugTools === true && (import.meta.env.DEV || runtime.hostedDebug === true)}
+            showDebugNotifications={runtime?.hostedDebug !== true} onDatabaseReset={onDatabaseReset} />} />
           <Route path="/settings/staff" element={<StaffDirectory />} />
           <Route path="*" element={<RouteError message="Page not found." />} />
         </Routes>

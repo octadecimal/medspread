@@ -8,7 +8,7 @@ test('staff navigation groups workflow routes and keeps the More account reachab
   })).toBeOK();
   const patientName = 'Mobile Staff Example ' + 'UnbrokenName'.repeat(8);
   const patient = await page.request.post('/api/patients', {
-    data: { name: patientName, medicationWindow: null, idempotencyKey: randomUUID() },
+    data: { name: patientName, password: 'test', medicationWindow: null, idempotencyKey: randomUUID() },
   });
   expect(patient.status()).toBe(201);
 

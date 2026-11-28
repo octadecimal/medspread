@@ -17,7 +17,7 @@ const TimezoneOptions = memo(function TimezoneOptions({ timezone }: { timezone: 
   </datalist>;
 });
 
-export function ClinicSettings({ showDebug, onDatabaseReset }: { showDebug: boolean; onDatabaseReset: () => void }) {
+export function ClinicSettings({ showDebug, showDebugNotifications, onDatabaseReset }: { showDebug: boolean; showDebugNotifications: boolean; onDatabaseReset: () => void }) {
   const resource = useResource<Settings | null>('/clinic-settings', null);
   const status = useHookstate({ saving: false, saved: false, stale: false, failure: '' });
   const debug = useHookstate({ busy: false, message: '', failure: '' });
@@ -126,7 +126,7 @@ export function ClinicSettings({ showDebug, onDatabaseReset }: { showDebug: bool
         </fieldset>
         {debug.failure.get() && <p className="error" role="alert">{debug.failure.get()}</p>}
         {debug.message.get() && <p role="status">{debug.message.get()}</p>}
-        <DebugNotifications disabled={controlsDisabled} />
+        {showDebugNotifications && <DebugNotifications disabled={controlsDisabled} />}
         <div className="mt-3 border-t border-slate-200 pt-3">
           <button type="button" className="text-red-800" disabled={controlsDisabled} onClick={() => void runDebug('database', 'DELETE')}>Drop database</button>
         </div>

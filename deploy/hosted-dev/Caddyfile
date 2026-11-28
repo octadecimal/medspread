@@ -1,0 +1,18 @@
+{
+	servers {
+		protocols h1 h2
+	}
+}
+
+{$MEDSPREAD_PUBLIC_HOST} {
+	@api path /api /api/*
+	handle @api {
+		reverse_proxy 127.0.0.1:3000
+	}
+
+	handle {
+		root * /opt/medspread/current/apps/web/dist
+		try_files {path} /index.html
+		file_server
+	}
+}

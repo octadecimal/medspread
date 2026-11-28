@@ -61,7 +61,7 @@ describe('catalog and clinic configuration', () => {
     const key = () => ({ idempotencyKey: randomUUID() });
     const date = '2099-01-02';
     const { body: patient } = await api.post('/api/patients')
-      .send({ ...key(), name: 'Fictional patient', medicationWindow: null }).expect(201);
+      .send({ password: 'test', ...key(), name: 'Fictional patient', medicationWindow: null }).expect(201);
     const { body: added } = await api.post('/api/medications').send(medication).expect(201);
     const path = '/api/patients/' + patient.id;
     await api.put(path + '/regimen/' + date)
@@ -115,7 +115,7 @@ describe('catalog and clinic configuration', () => {
     try {
       const key = () => ({ idempotencyKey: randomUUID() });
       const { body: patient } = await api.post('/api/patients')
-        .send({ ...key(), name: 'Fictional patient', medicationWindow: null }).expect(201);
+        .send({ password: 'test', ...key(), name: 'Fictional patient', medicationWindow: null }).expect(201);
       const path = '/api/patients/' + patient.id;
       const dayPath = path + '/days/2026-11-26';
       const { body: day } = await api.post(dayPath).send(key()).expect(201);

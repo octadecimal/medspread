@@ -47,7 +47,7 @@ test('updates an existing schedule after pin, unpin and timing edits', async ({ 
     data: { timezone: 'UTC', medicationWindow: { start: '08:00', end: '10:00' } },
   });
   expect(clinic.ok()).toBe(true);
-  const { id: patientId } = await create(page, '/patients', { ...key(), name: 'Schedule Update Example', medicationWindow: null });
+  const { id: patientId } = await create(page, '/patients', { password: 'test', ...key(), name: 'Schedule Update Example', medicationWindow: null });
   trackPatient(patientId);
   const path = '/patients/' + patientId;
   const medication = await create(page, '/medications', {
@@ -166,6 +166,7 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
   await page.getByRole('link', { name: 'Patients', exact: true }).click();
   await button('Add patient').click();
   await page.getByLabel('Patient name').fill('Taylor Example');
+  await page.getByLabel('Password', { exact: true }).fill('test');
   const creatingPatient = page.waitForResponse((response) => response.request().method() === 'POST'
     && response.url().endsWith('/api/patients'));
   await button('Save patient').click();
@@ -514,7 +515,7 @@ test('adjusts the remaining day after a late wake and a late administration', as
   });
   expect(clinic.ok()).toBe(true);
   const patientName = 'Day Adjustment Example';
-  const { id: patientId } = await create(page, '/patients', { ...key(), name: patientName, medicationWindow: null });
+  const { id: patientId } = await create(page, '/patients', { password: 'test', ...key(), name: patientName, medicationWindow: null });
   trackPatient(patientId);
   const { id: medicationId } = await create(page, '/medications', {
     name: 'Adjustment example medication', strengthForm: '', doseInstructions: '',
@@ -606,7 +607,7 @@ test('generates a full-day schedule around an unrelated recorded dose', async ({
     data: { timezone: 'UTC', medicationWindow: { start: '06:00', end: '22:00' } },
   });
   expect(clinic.ok()).toBe(true);
-  const { id: patientId } = await create(page, '/patients', { ...key(), name: patientName, medicationWindow: null });
+  const { id: patientId } = await create(page, '/patients', { password: 'test', ...key(), name: patientName, medicationWindow: null });
   trackPatient(patientId);
   const patientPath = '/patients/' + patientId;
   for (const [name, requiredCount, minIntervalMinutes, expectedVersion] of [

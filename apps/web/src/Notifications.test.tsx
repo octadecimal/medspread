@@ -9,7 +9,7 @@ import { PushNotifications, type ActionPerformed, type Token } from '@capacitor/
 
 vi.mock('@capacitor/core', async (importOriginal) => ({
   ...await importOriginal<typeof import('@capacitor/core')>(),
-  Capacitor: { getPlatform: vi.fn(() => 'web') },
+  Capacitor: { getPlatform: vi.fn(() => 'web'), isPluginAvailable: vi.fn(() => false) },
   registerPlugin: vi.fn(() => ({ check: async () => ({ available: true, enabled: true }) })),
 }));
 
@@ -74,6 +74,16 @@ it('lets a web patient change reminder preferences in Settings', async () => {
   expect(reminders).toEqual({ scheduledDoses: false, upcomingGroups: true, closing: true });
   expect(screen.queryByRole('button', { name: /enable notifications on this device/i })).toBeNull();
   expect(PushNotifications.addListener).not.toHaveBeenCalled();
+});
+
+it('keeps push unavailable on switchable Android builds', async () => {
+  vi.mocked(Capacitor.isPluginAvailable).mockImplementation((name) => name === 'DevelopmentServer');
+  renderPatient(vi.fn<typeof fetch>(async (path) => path === '/api/auth/session'
+    ? Response.json({ name: 'Alex', username: 'alex', role: 'patient' })
+    : Response.json(disabledReminders)), '/settings');
+  await screen.findByText('This app build does not have push notifications configured.');
+  expect(PushNotifications.addListener).not.toHaveBeenCalled();
+  expect(PushNotifications.register).not.toHaveBeenCalled();
 });
 
 it.each(['/settings/', '/Settings'])('loads reminder preferences directly at %s', async (path) => {

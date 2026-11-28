@@ -3,6 +3,7 @@ import type { EventDefinition, EventException, EventOccurrence, EventRevision } 
 export interface RuntimeConfig {
   allowFutureAdministrations: boolean;
   debugTools: boolean;
+  hostedDebug: boolean;
 }
 
 export interface LocalWindow {
@@ -70,6 +71,8 @@ export type AuthAccount = {
   name: string;
 } & ({ role: 'patient' } | { role: 'staff'; jobTitle: string });
 
+export type AuthAccountChoice = AuthAccount & { requiresPassword?: true };
+
 export interface RequestRecipient {
   id: string;
   name: string;
@@ -103,6 +106,20 @@ export type CareRequest = {
 export interface PatientInput {
   name: string;
   medicationWindow: LocalWindow | null;
+}
+
+export interface NewPatientInput extends PatientInput {
+  username?: string;
+  password: string;
+}
+
+export function defaultPatientUsername(name: string) {
+  const words = name.normalize('NFKC').toLowerCase().split(/\s+/u)
+    .map((word) => word.replace(/[^\p{L}\p{N}\p{M}]/gu, '').replace(/^\p{M}+/u, ''))
+    .filter(Boolean);
+  const first = words[0] ?? 'patient';
+  const lastInitial = words.length > 1 ? Array.from(words.at(-1)!)[0] : '';
+  return first + lastInitial;
 }
 
 export type Patient = PatientInput & CatalogRecord & { username: string; version: number };

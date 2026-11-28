@@ -34,7 +34,7 @@ afterEach(async () => {
 });
 
 async function addPatient(staff: Awaited<ReturnType<typeof staffSession>>, name: string) {
-  const { body } = await staff.post('/api/patients').send({ idempotencyKey: randomUUID(), name, medicationWindow: null }).expect(201);
+  const { body } = await staff.post('/api/patients').send({ password: 'test', idempotencyKey: randomUUID(), name, medicationWindow: null }).expect(201);
   const patient = body as Patient;
   const api = request.agent(app.getHttpServer());
   await api.post('/api/auth/login').send({ username: patient.username, password: 'test' }).expect(200);

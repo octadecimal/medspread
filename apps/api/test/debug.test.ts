@@ -92,7 +92,7 @@ it('seeds the Dylan Heyes fixture from an empty database and preserves edits on 
 it('keeps an existing active Dylan Heyes untouched', async () => {
   const api = await open(true);
   const { body: existing }: { body: Patient } = await api.post('/api/patients')
-    .send({ ...key(), name: 'Dylan Heyes', medicationWindow: null }).expect(201);
+    .send({ password: 'test', ...key(), name: 'Dylan Heyes', medicationWindow: null }).expect(201);
   await api.post('/api/debug/seed-dylan-heyes').expect(204);
   await api.get('/api/patients').expect(200).expect(({ body }) => expect(body).toEqual([existing]));
   await api.get('/api/medications').expect(200).expect(({ body }) => expect(body).toEqual([]));
@@ -209,10 +209,10 @@ it('keeps the six startup staff and existing accounts through repeated debug see
   const api = await open(true);
   const server = app!.getHttpServer();
   const { body: patient }: { body: Patient } = await api.post('/api/patients')
-    .send({ name: 'Test Doctor', medicationWindow: null, ...key() }).expect(201);
+    .send({ password: 'test', name: 'Test Doctor', medicationWindow: null, ...key() }).expect(201);
   const { body: staff }: { body: StaffMember } = await api.post('/api/staff')
     .send({ name: 'Test Nurse', jobTitle: 'Care coordinator', ...key() }).expect(201);
-  expect(patient.username).toBe('test.doctor2');
+  expect(patient.username).toBe('testd');
   expect(staff.username).toBe('test.nurse2');
   const path = '/api/debug/seed-staff';
   await request(server).post(path).expect(401);

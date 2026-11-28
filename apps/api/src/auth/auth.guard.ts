@@ -4,11 +4,14 @@ import {
   type CanActivate, type ExecutionContext,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import { ADMIN_USERNAME } from '../patients/patient-username';
 import { AuthService, type AuthRequest } from './auth.service';
 
-const Access = Reflector.createDecorator<'public' | 'development' | 'patient' | 'staff'>();
+const Access = Reflector.createDecorator<'public' | 'session' | 'development' | 'debug' | 'patient' | 'staff'>();
 export const Public = () => Access('public');
+export const SessionLookup = () => Access('session');
 export const DevelopmentOnly = () => Access('development');
+export const DebugOnly = () => Access('debug');
 export const PatientOnly = () => Access('patient');
 export const StaffOnly = () => Access('staff');
 export const PatientId = createParamDecorator((_data: unknown, context: ExecutionContext) =>
@@ -34,19 +37,26 @@ export class AuthGuard implements CanActivate {
   ) {}
 
   async canActivate(context: ExecutionContext) {
-    const access = this.reflector.get(Access, context.getHandler());
+    const access = this.reflector.getAllAndOverride(Access, [context.getHandler(), context.getClass()]);
     if (access === 'public') return true;
     const http = context.switchToHttp();
     const request = http.getRequest<AuthRequest>();
+    const hostedOrigin = this.auth.hostedOrigin;
+    if (hostedOrigin && (request.headers.host !== hostedOrigin.host
+      || (request.headers.origin !== undefined && request.headers.origin !== hostedOrigin.origin))) {
+      throw new ForbiddenException('Use the configured hosted development site.');
+    }
+    if (access === 'session') return true;
     if (access === 'development') {
       if (!this.auth.development) throw new NotFoundException();
-      requireLocalOrigin(request);
+      if (!hostedOrigin) requireLocalOrigin(request);
       return true;
     }
     const identity = await this.auth.identify(request);
     if (!identity) throw new UnauthorizedException();
-    if (identity.account.role !== (access ?? 'staff')) throw new ForbiddenException();
-    if (request.method !== 'GET' && request.method !== 'HEAD') requireLocalOrigin(request);
+    if (access === 'debug' && hostedOrigin && identity.account.username !== ADMIN_USERNAME) throw new ForbiddenException();
+    if (identity.account.role !== (access === 'debug' ? 'staff' : access ?? 'staff')) throw new ForbiddenException();
+    if (!hostedOrigin && request.method !== 'GET' && request.method !== 'HEAD') requireLocalOrigin(request);
     request.identity = identity;
     http.getResponse<ServerResponse>().setHeader('Cache-Control', 'no-store');
     return true;

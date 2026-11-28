@@ -53,7 +53,7 @@ it('upgrades an existing database and keeps staff requests private, durable and 
     const { body: other } = await add('Morgan Bell', 'Nurse');
     expect(recipient.username).not.toBe('alex.rivera');
     const { body: secondPatient } = await doctor.post('/api/patients')
-      .send({ name: 'Morgan Bell', medicationWindow: null, ...key() }).expect(201);
+      .send({ password: 'test', name: 'Morgan Bell', medicationWindow: null, ...key() }).expect(201);
     expect(secondPatient.username).not.toBe(other.username);
 
     const alex = await login('alex.rivera');
@@ -131,7 +131,7 @@ it('shares meal replacements with all staff while keeping patient history privat
     const nurse = await login(member.username);
     const addPatient = async (name: string) => {
       const { body } = await doctor.post('/api/patients').send({
-        name, medicationWindow: null, idempotencyKey: randomUUID(),
+        password: 'test', name, medicationWindow: null, idempotencyKey: randomUUID(),
       }).expect(201);
       return login(body.username);
     };

@@ -51,9 +51,9 @@ test('updates a separate patient browser after staff commits and after a dropped
     } });
     expect(settings.status()).toBe(200);
     const date = new Date().toISOString().slice(0, 10);
-    const first = await post('/patients', { ...key(), name: 'Live example patient', medicationWindow: null });
+    const first = await post('/patients', { password: 'test', ...key(), name: 'Live example patient', medicationWindow: null });
     trackPatient(first.id);
-    const second = await post('/patients', { ...key(), name: 'Separate example patient', medicationWindow: null });
+    const second = await post('/patients', { password: 'test', ...key(), name: 'Separate example patient', medicationWindow: null });
     trackPatient(second.id);
     const medication = await post('/medications', {
       name: 'Live example medication', strengthForm: '', doseInstructions: '', requiredCount: 1, dailyMaximum: 1,

@@ -20,6 +20,7 @@ import { DayMeetingEntity, DayMedicationEntity, DayPlanEntity, DoseObligationEnt
 import { PatientEntity, PatientMeetingRevisionEntity, PatientRegimenRevisionEntity, PatientWindowRevisionEntity } from '../patients/patient.entities';
 import { MutationReceiptEntity } from './versioned-write';
 import { PatientDays1795564800001 } from './migrations/PatientDays';
+import { PatientPasswords1795564800017 } from './migrations/PatientPasswords';
 import { PatientUsernames1795564800009 } from './migrations/PatientUsernames';
 import { Initial1795564800000 } from './migrations/Initial';
 import { ScheduleProposals1795564800002 } from './migrations/ScheduleProposals';
@@ -69,6 +70,8 @@ export function databaseOptions(database: string): DataSourceOptions {
       GroupAttendance1795564800014,
       ScheduleOverrides1795564800015,
       PatientScheduleActivity1795564800016,
+      // Both 0017 migrations shipped independently; preserve their names for existing databases.
+      PatientPasswords1795564800017,
       MeetingWeekdays1795564800017,
       CustomEvents1795564800018,
     ],

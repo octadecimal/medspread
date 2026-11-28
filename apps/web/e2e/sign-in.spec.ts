@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 
 test('switches from named staff to a read-only patient session across tabs', async ({ page, context }) => {
@@ -14,18 +13,29 @@ test('switches from named staff to a read-only patient session across tabs', asy
   await signIn.click();
   await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
 
-  const response = await page.request.post('/api/patients', { data: {
-    name: 'Example Patient', medicationWindow: null, idempotencyKey: randomUUID(),
-  } });
+  await page.getByRole('link', { name: 'Patients', exact: true }).click();
+  await page.getByRole('button', { name: 'Add patient' }).click();
+  await page.getByLabel('Patient name').fill('Example Patient');
+  await expect(page.getByLabel('Username', { exact: true })).toHaveValue('examplep');
+  await page.getByLabel('Password', { exact: true }).fill('example-secret');
+  const saving = page.waitForResponse((response) => response.url().endsWith('/api/patients') && response.request().method() === 'POST');
+  await page.getByRole('button', { name: 'Save patient' }).click();
+  const response = await saving;
   expect(response.status()).toBe(201);
   const { id, username } = await response.json();
+  expect(username).toBe('examplep');
   const secondTab = await context.newPage();
   await secondTab.goto('/patients/' + id);
   await expect(secondTab.getByText('Username ' + username, { exact: true })).toBeVisible();
 
   await signOut.click();
   await expect(secondTab.getByRole('heading', { name: 'Sign in' })).toBeVisible();
-  await picker.selectOption({ label: '[Patient] Example Patient', value: username });
+  await picker.selectOption({ label: '[Patient] Example Patient (examplep)', value: username });
+  const password = page.getByLabel('Password', { exact: true });
+  await password.fill('wrong');
+  await signIn.click();
+  await expect(page.getByRole('alert')).toHaveText('Invalid credentials.');
+  await password.fill('example-secret');
   await signIn.click();
   await expect(page.getByRole('heading', { name: 'My Day' })).toBeVisible();
   await expect(secondTab.getByRole('heading', { name: 'My Day' })).toBeVisible();

@@ -1,6 +1,6 @@
 import type { Immutable } from '@hookstate/core';
 import { Temporal } from '@js-temporal/polyfill';
-import type { ClinicSettings, DaySummary, Patient, PatientDaySummary } from '@medspread/contracts';
+import { defaultPatientUsername, type ClinicSettings, type DaySummary, type NewPatientInput, type Patient, type PatientDaySummary } from '@medspread/contracts';
 import { memo, useEffect, useId, useMemo, useRef, useState, type ComponentProps, type FormEvent } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
 import { Breadcrumb } from '../Breadcrumb';
@@ -107,6 +107,9 @@ function PatientForm({ patient, reload, onSaved, onCancel }: {
 }) {
   const write = useRecordWrite(reload);
   const [original] = useState(patient);
+  const [name, setName] = useState(original?.name ?? '');
+  const [customUsername, setCustomUsername] = useState<string>();
+  const usernameHint = useId();
   const [missingBoundary, setMissingBoundary] = useState(false);
   const stale = original?.version !== patient?.version || write.error?.status === 409;
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -120,17 +123,30 @@ function PatientForm({ patient, reload, onSaved, onCancel }: {
       return;
     }
     setMissingBoundary(false);
-    const body = { name: String(data.get('name')), medicationWindow: window.start ? window : null };
+    const body = { name, medicationWindow: window.start ? window : null };
     const saved = original
       ? await write.submit<Patient>('/patients/' + original.id, 'PUT', { ...body, expectedVersion: original.version })
-      : await write.submit<Patient>('/patients', 'POST', body);
+      : await write.submit<Patient>('/patients', 'POST', {
+        ...body, username: customUsername?.trim() || undefined, password: String(data.get('password')),
+      } satisfies NewPatientInput);
     if (saved && (original || form.isConnected)) onSaved(saved);
   }
   return (
     <form className="card" onSubmit={(event) => void save(event)}>
       <h2>{patient ? 'Edit patient defaults' : 'Add patient'}</h2>
       <div className="fields">
-        <label className="wide">Patient name<input name="name" defaultValue={original?.name} required /></label>
+        <label className="wide">Patient name<input name="name" value={name} onChange={(event) => setName(event.target.value)} required /></label>
+        {!original && <>
+          <label>Username
+            <input name="username" autoComplete="off" autoCapitalize="none" spellCheck={false} aria-describedby={usernameHint}
+              value={customUsername ?? (name.trim() ? defaultPatientUsername(name) : '')}
+              onChange={(event) => setCustomUsername(event.target.value)} />
+          </label>
+          <label>Password
+            <input name="password" type="password" autoComplete="new-password" required maxLength={1024} />
+          </label>
+          <p className="wide muted" id={usernameHint}>You can edit the username. If the suggested username is taken, we add a number when you save.</p>
+        </>}
         <WindowFields window={original?.medicationWindow ?? null} required={false} />
       </div>
       <p className="muted">Leave both times empty to use the clinic window.</p>

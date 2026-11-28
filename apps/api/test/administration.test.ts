@@ -61,7 +61,7 @@ afterEach(async () => {
 
 async function setup(rules = medicationInput, window = { start: '08:00', end: '10:00' }, timezone = 'UTC', regimenStartAt = date + 'T08:00:00Z') {
   await api.put('/api/clinic-settings').send({ timezone, medicationWindow: window }).expect(200);
-  const patient = (await api.post('/api/patients').send({ ...key(), name: 'Fictional patient', medicationWindow: null }).expect(201)).body;
+  const patient = (await api.post('/api/patients').send({ password: 'test', ...key(), name: 'Fictional patient', medicationWindow: null }).expect(201)).body;
   const path = '/api/patients/' + patient.id;
   const medication = (await api.post('/api/medications').send(rules).expect(201)).body;
   await api.put(path + '/regimen/' + date).send({
@@ -140,7 +140,7 @@ it('records and corrects outcomes without staff names or reasons, even when a di
 });
 
 it('rejects future actual times on both records and corrections without changing history', async () => {
-  await api.get('/api/runtime-config').expect(200, { allowFutureAdministrations: false, debugTools: false });
+  await api.get('/api/runtime-config').expect(200, { allowFutureAdministrations: false, debugTools: false, hostedDebug: false });
   const { day } = await setup();
   const path = events(day.obligations[0]!.id);
   const valid = given(day, date + 'T08:00:00Z');
@@ -173,7 +173,7 @@ it('allows future records and corrections in testing mode and timestamps both at
   expect(corrected.event).toMatchObject({
     occurredAt: correctedTime, recordedAt: date + 'T07:05:00.000Z', supersedesEventId: recorded.event.id,
   });
-  await api.get('/api/runtime-config').expect(200, { allowFutureAdministrations: true, debugTools: true });
+  await api.get('/api/runtime-config').expect(200, { allowFutureAdministrations: true, debugTools: true, hostedDebug: false });
 });
 
 it('rejects testing mode at production startup', async () => {

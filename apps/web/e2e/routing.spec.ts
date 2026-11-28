@@ -10,7 +10,7 @@ test('restores the patient, date, and tab across direct loads and browser histor
   expect(clinic.ok()).toBe(true);
   async function createPatient(name: string) {
     const response = await page.request.post('/api/patients', {
-      data: { name, medicationWindow: null, idempotencyKey: randomUUID() },
+      data: { password: 'test', name, medicationWindow: null, idempotencyKey: randomUUID() },
     });
     expect(response.status()).toBe(201);
     const { id } = await response.json();

@@ -15,7 +15,7 @@ test('open patient history, staff dashboard and staff list update across session
       expect(result.status()).toBe(201);
       return result.json();
     };
-    const person = await create('/api/patients', { name: 'Live Requests Patient', medicationWindow: null });
+    const person = await create('/api/patients', { password: 'test', name: 'Live Requests Patient', medicationWindow: null });
     const recipient = await create('/api/staff', { name: 'Live Requests Nurse', jobTitle: 'Nurse' });
     const dashboard = await staff.newPage();
     const inbox = await staff.newPage();
@@ -131,8 +131,9 @@ test('open patient history, staff dashboard and staff list update across session
 const mobileTest = test.extend(devices['Pixel 7']);
 
 mobileTest('patient sends a request on mobile and the named staff member completes it', async ({ page, browser, baseURL }) => {
-  const signIn = async (username: string) => {
+  const signIn = async (username: string, password?: string) => {
     await page.getByRole('combobox', { name: 'Account' }).selectOption(username);
+    if (password) await page.getByLabel('Password', { exact: true }).fill(password);
     await page.getByRole('button', { name: 'Sign in' }).click();
   };
   const signOut = () => page.getByRole('button', { name: 'Sign out' }).click();
@@ -150,14 +151,14 @@ mobileTest('patient sends a request on mobile and the named staff member complet
   await page.getByRole('button', { name: 'Add staff member' }).click();
   await expect(page.getByText('Avery Brooks', { exact: true })).toBeVisible();
   const response = await page.request.post('/api/patients', { data: {
-    name: 'Request Example', medicationWindow: null, idempotencyKey: randomUUID(),
+    name: 'Request Example', password: 'test', medicationWindow: null, idempotencyKey: randomUUID(),
   } });
   expect(response.status()).toBe(201);
   const { username } = await response.json();
   await staffMore.click();
   await signOut();
   await page.setViewportSize({ width: 390, height: 670 });
-  await signIn(username);
+  await signIn(username, 'test');
   await expect(page.getByRole('heading', { name: 'My Day' })).toBeVisible();
   const nav = page.getByRole('navigation', { name: 'Patient navigation' });
   await expect(nav).toHaveCSS('position', 'fixed');
@@ -324,7 +325,7 @@ mobileTest('patient sends a request on mobile and the named staff member complet
   await expect(page.getByRole('link', { name: 'View all requests' })).toBeVisible();
   await staffMore.click();
   await signOut();
-  await signIn(username);
+  await signIn(username, 'test');
   await expect(page.getByRole('heading', { name: 'My Day' })).toBeVisible();
   await requests.click();
   await expect(history.getByText('Completed', { exact: true })).toHaveCount(4);

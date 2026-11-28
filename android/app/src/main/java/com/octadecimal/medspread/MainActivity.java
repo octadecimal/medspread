@@ -1,16 +1,34 @@
 package com.octadecimal.medspread;
 
 import android.net.Uri;
+import android.util.Log;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebViewClient;
+import com.getcapacitor.CapConfig;
+import java.io.IOException;
+import org.json.JSONException;
 
 public class MainActivity extends BridgeActivity {
 
     @Override
     protected void load() {
+        if (BuildConfig.DEBUG) {
+            config = CapConfig.loadDefault(this);
+            if (DevelopmentServer.isSwitchable(config)) {
+                NotificationSupport.disableForDevelopment(this);
+                registerPlugin(DevelopmentServer.class);
+                if (!DevelopmentServer.cloudSelected(this)) {
+                    try {
+                        config = DevelopmentServer.localConfig(this);
+                    } catch (IOException | JSONException error) {
+                        Log.e("Medspread", "Could not configure the USB development server.", error);
+                    }
+                }
+            }
+        }
         registerPlugin(NotificationSupport.class);
         super.load();
 

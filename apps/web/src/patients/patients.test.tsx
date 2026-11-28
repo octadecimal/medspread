@@ -136,9 +136,19 @@ it('keeps the current page when a patient creation finishes after leaving the fo
   render(<MemoryRouter initialEntries={['/patients']}><App /><CurrentUrl /></MemoryRouter>);
   await screen.findByText('No patients yet.');
   await user.click(screen.getByRole('button', { name: 'Add patient' }));
-  await user.type(screen.getByRole('textbox', { name: 'Patient name' }), 'Late Save Example');
+  const name = screen.getByRole('textbox', { name: 'Patient name' });
+  await user.type(name, 'Late Save Example');
+  const username = screen.getByRole('textbox', { name: 'Username' });
+  expect((username as HTMLInputElement).value).toBe('latee');
+  await user.clear(username);
+  await user.type(username, 'manual');
+  await user.type(name, ' Revised');
+  expect((username as HTMLInputElement).value).toBe('manual');
+  await user.type(screen.getByLabelText('Password'), 'fictional-secret');
   await user.click(screen.getByRole('button', { name: 'Save patient' }));
   expect(fetch).toHaveBeenCalledWith('/api/patients', expect.objectContaining({ method: 'POST' }));
+  const write = fetch.mock.calls.find(([, options]) => options?.method === 'POST');
+  expect(JSON.parse(String(write?.[1]?.body))).toMatchObject({ username: 'manual', password: 'fictional-secret' });
   await user.click(screen.getByRole('link', { name: 'Medications' }));
   expect(screen.queryByRole('textbox', { name: 'Patient name' })).toBeNull();
   await act(async () => {
@@ -422,6 +432,7 @@ it('opens the dedicated screen for today after saving a new patient across clini
   await screen.findByRole('heading', { name: 'Today, November 24, 2026' });
   await user.click(screen.getByRole('button', { name: 'Add patient' }));
   await user.type(screen.getByRole('textbox', { name: 'Patient name' }), examplePatient.name);
+  await user.type(screen.getByLabelText('Password'), 'test');
   await user.click(screen.getByRole('button', { name: 'Save patient' }));
   await screen.findByRole('tab', { name: 'Schedule', selected: true });
   await waitFor(() => expect(screen.getByLabelText('Current URL').textContent)

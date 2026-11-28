@@ -1,5 +1,6 @@
+import { timingSafeEqual } from 'node:crypto';
 import type { RuntimeConfig } from '@medspread/contracts';
-import { Controller, Get, Header, Inject, Module, type DynamicModule } from '@nestjs/common';
+import { Controller, Get, Header, Inject, Module, Req, type DynamicModule } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { PatientActivityController } from './activity/patient-activity.controller';
@@ -9,7 +10,9 @@ import { GroupAttendanceController } from './attendance/group-attendance.control
 import { GroupAttendanceService } from './attendance/group-attendance.service';
 import { AuthController } from './auth/auth.controller';
 import { AuthGuard, Public } from './auth/auth.guard';
-import { AuthService, DEV_AUTH } from './auth/auth.service';
+import {
+  AuthService, DEV_AUTH, HOSTED_DEV_ADMIN_PASSWORD_HASH, HOSTED_DEV_ORIGIN, HOSTED_DEV_PASSWORD_HASH, readHostedPasswordHash, type AuthRequest,
+} from './auth/auth.service';
 import { MedicationsController, MeetingsController } from './catalog/catalog.controllers';
 import { MedicationsService } from './catalog/medications.service';
 import { MeetingsService } from './catalog/meetings.service';
@@ -22,6 +25,7 @@ import { EventsService } from './events/events.service';
 import { firebasePushTransport, PUSH_TRANSPORT } from './notifications/firebase-push';
 import { DebugNotificationsController, NotificationsController } from './notifications/notifications.controller';
 import { NotificationsService } from './notifications/notifications.service';
+import { ADMIN_USERNAME } from './patients/patient-username';
 import { PatientsController } from './patients/patients.controller';
 import { PatientsService } from './patients/patients.service';
 import { databaseOptions } from './database/data-source';
@@ -47,12 +51,18 @@ class RuntimeConfigController {
   constructor(
     @Inject(ALLOW_FUTURE_ADMINISTRATIONS) private readonly allowFutureAdministrations: boolean,
     @Inject(DEBUG_TOOLS) private readonly debugTools: boolean,
+    @Inject(AuthService) private readonly auth: AuthService,
   ) {}
 
   @Get()
   @Header('Cache-Control', 'no-store')
-  config(): RuntimeConfig {
-    return { allowFutureAdministrations: this.allowFutureAdministrations, debugTools: this.debugTools };
+  config(@Req() request: AuthRequest): RuntimeConfig {
+    const hostedDebug = this.debugTools && !!this.auth.hostedOrigin && request.identity?.account.username === ADMIN_USERNAME;
+    return {
+      allowFutureAdministrations: this.allowFutureAdministrations,
+      debugTools: hostedDebug || (this.debugTools && !this.auth.hostedOrigin),
+      hostedDebug,
+    };
   }
 }
 
@@ -79,14 +89,34 @@ export class AppModule {
       throw new Error('MEDSPREAD_ALLOW_FUTURE_ADMINISTRATIONS=1 cannot be used in production.');
     }
     const development = process.env.NODE_ENV === 'development';
-    const debugTools = allowFutureAdministrations && development;
+    const configuredOrigin = development ? process.env.MEDSPREAD_HOSTED_DEV_ORIGIN : undefined;
+    const hostedOrigin = configuredOrigin === undefined ? null : URL.parse(configuredOrigin);
+    if (configuredOrigin !== undefined && (hostedOrigin?.protocol !== 'https:' || hostedOrigin.origin !== configuredOrigin)) {
+      throw new Error('MEDSPREAD_HOSTED_DEV_ORIGIN must be an exact HTTPS origin without a trailing slash.');
+    }
+    const hostedPasswordHash = hostedOrigin ? readHostedPasswordHash(process.env.MEDSPREAD_HOSTED_DEV_PASSWORD_FILE) : null;
+    const adminPasswordFile = hostedOrigin ? process.env.MEDSPREAD_HOSTED_DEV_ADMIN_PASSWORD_FILE : undefined;
+    const hostedAdminPasswordHash = adminPasswordFile === undefined ? null
+      : readHostedPasswordHash(adminPasswordFile, 'MEDSPREAD_HOSTED_DEV_ADMIN_PASSWORD_FILE');
+    if (hostedPasswordHash && hostedAdminPasswordHash && timingSafeEqual(hostedPasswordHash, hostedAdminPasswordHash)) {
+      throw new Error('MEDSPREAD_HOSTED_DEV_ADMIN_PASSWORD_FILE must contain a password distinct from the hosted demo password.');
+    }
+    const localDebug = allowFutureAdministrations && development && !hostedOrigin;
+    const hostedDebug = process.env.MEDSPREAD_HOSTED_DEBUG === '1';
+    if (hostedDebug && (!hostedOrigin || !hostedAdminPasswordHash)) {
+      throw new Error('MEDSPREAD_HOSTED_DEBUG=1 requires a hosted origin and separate admin password.');
+    }
+    const debugTools = localDebug || hostedDebug;
     return {
       module: AppModule,
       imports: [TypeOrmModule.forRoot(databaseOptions(database))],
-      controllers: debugTools ? [DebugController, DebugNotificationsController] : [],
+      controllers: [...(debugTools ? [DebugController] : []), ...(localDebug ? [DebugNotificationsController] : [])],
       providers: [
         { provide: ALLOW_FUTURE_ADMINISTRATIONS, useValue: allowFutureAdministrations },
         { provide: DEV_AUTH, useValue: development },
+        { provide: HOSTED_DEV_ORIGIN, useValue: hostedOrigin },
+        { provide: HOSTED_DEV_PASSWORD_HASH, useValue: hostedPasswordHash },
+        { provide: HOSTED_DEV_ADMIN_PASSWORD_HASH, useValue: hostedAdminPasswordHash },
         { provide: DEBUG_TOOLS, useValue: debugTools },
       ],
     };

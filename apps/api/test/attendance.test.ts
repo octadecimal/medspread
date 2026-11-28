@@ -8,6 +8,9 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createApp } from '../src/main';
 import { staffSession } from './staff-session';
 
+// Allow time for file-backed SQLite writes and password hashing on Windows CI.
+vi.setConfig({ testTimeout: 15_000 });
+
 const date = '2026-11-24';
 const group = { name: 'Skills group', startTime: '09:00', durationMinutes: 45 };
 const rosterUrl = '/api/staff/groups?date=' + date;
@@ -37,7 +40,7 @@ async function createMeeting(): Promise<Meeting> {
 }
 
 async function enrolled(name: string, meetingId: string, createDay = true) {
-  const patient: Patient = (await api.post('/api/patients').send({ ...key(), name, medicationWindow: null }).expect(201)).body;
+  const patient: Patient = (await api.post('/api/patients').send({ password: 'test', ...key(), name, medicationWindow: null }).expect(201)).body;
   const path = '/api/patients/' + patient.id;
   const assigned = await api.put(path + '/meetings/' + date).send({ ...key(), expectedVersion: patient.version, meetingId }).expect(200);
   const dayPath = path + '/days/' + date;

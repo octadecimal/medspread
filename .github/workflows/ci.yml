@@ -40,6 +40,11 @@ jobs:
           )
           "$tools_dir/actionlint"
 
+      - name: Check hosted release activation
+        run: |
+          shellcheck deploy/hosted-dev/*.sh
+          bash deploy/hosted-dev/test-activate-release.sh
+
       - name: Check changed lines for whitespace errors
         env:
           PR_BASE: ${{ github.event.pull_request.base.sha }}

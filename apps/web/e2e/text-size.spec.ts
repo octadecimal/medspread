@@ -31,7 +31,7 @@ test('text size updates immediately and stays on the device across reloads and a
 
   await signIn('test.case.manager');
   const patient = await page.request.post('/api/patients', {
-    data: { name: 'Text Size Example', medicationWindow: null, idempotencyKey: randomUUID() },
+    data: { password: 'test', name: 'Text Size Example', medicationWindow: null, idempotencyKey: randomUUID() },
   });
   expect(patient.status()).toBe(201);
   const { username } = await patient.json();

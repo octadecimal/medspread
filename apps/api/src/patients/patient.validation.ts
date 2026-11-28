@@ -22,7 +22,13 @@ const pinned = { confirmPinnedCancellation: z.boolean().optional() };
 
 export const createInput = z.strictObject(receipt);
 export const versionedInput = z.strictObject(versioned);
-export const newPatientInput = z.strictObject({ ...receipt, ...patientFields });
+export const newPatientInput = z.strictObject({
+  ...receipt, ...patientFields,
+  username: z.string().trim().normalize('NFKC').toLowerCase().min(1)
+    .regex(/^[\p{L}\p{N}][\p{L}\p{N}\p{M}._-]*$/u, 'Use letters, numbers, periods, underscores, or hyphens.').optional(),
+  // Existing patient-create receipts predate passwords and can still be replayed.
+  password: z.string().min(1).max(1024).optional(),
+});
 export const updatePatientInput = z.strictObject({ ...versioned, ...patientFields });
 export const regimenInput = z.strictObject({ ...versioned, ...regimenFields });
 export const assignmentInput = z.strictObject({ ...versioned, ...assignmentFields });

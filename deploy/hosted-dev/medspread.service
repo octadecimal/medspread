@@ -1,0 +1,25 @@
+[Unit]
+Description=Medspread hosted development API
+
+[Service]
+User=medspread
+Group=medspread
+WorkingDirectory=/opt/medspread/current/apps/api
+StateDirectory=medspread
+StateDirectoryMode=0700
+Environment=NODE_ENV=development
+Environment=MEDSPREAD_API_PORT=3000
+Environment=MEDSPREAD_DATABASE=/var/lib/medspread/medspread.sqlite
+Environment=MEDSPREAD_FCM_ENABLED=0
+Environment=MEDSPREAD_ALLOW_FUTURE_ADMINISTRATIONS=0
+EnvironmentFile=/etc/medspread/hosted-dev.env
+ExecStart=/usr/local/bin/node dist/main.js
+Restart=on-failure
+RestartSec=3s
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

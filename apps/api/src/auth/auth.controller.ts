@@ -1,12 +1,12 @@
 import type { ServerResponse } from 'node:http';
 import type { AuthAccount } from '@medspread/contracts';
-import { Body, Controller, Get, Header, HttpCode, Inject, Post, Req, Res, UnauthorizedException } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, Inject, NotFoundException, Post, Req, Res } from '@nestjs/common';
 import { z } from 'zod';
 import { deviceTokenSchema, parseBody } from '../validation';
-import { DevelopmentOnly, Public } from './auth.guard';
+import { DevelopmentOnly, SessionLookup } from './auth.guard';
 import { AuthService, type AuthRequest } from './auth.service';
 
-const loginInput = z.strictObject({ username: z.string().min(1), password: z.string(), notificationDeviceToken: deviceTokenSchema.optional() });
+const loginInput = z.strictObject({ username: z.string().min(1), password: z.string().max(1024), notificationDeviceToken: deviceTokenSchema.optional() });
 
 @Controller('auth')
 export class AuthController {
@@ -16,11 +16,12 @@ export class AuthController {
   @DevelopmentOnly()
   @Header('Cache-Control', 'no-store')
   accounts() {
+    if (this.auth.hostedOrigin) throw new NotFoundException();
     return this.auth.accounts();
   }
 
   @Get('session')
-  @Public()
+  @SessionLookup()
   @Header('Cache-Control', 'no-store')
   async session(@Req() request: AuthRequest, @Res() response: { json: (account: AuthAccount | null) => void }) {
     response.json((await this.auth.identify(request))?.account ?? null);
@@ -32,8 +33,7 @@ export class AuthController {
   @HttpCode(200)
   login(@Body() body: unknown, @Req() request: AuthRequest, @Res({ passthrough: true }) response: ServerResponse) {
     const { username, password, notificationDeviceToken } = parseBody(loginInput, body);
-    if (password !== 'test') throw new UnauthorizedException('Invalid credentials.');
-    return this.auth.signIn(username, request, response, notificationDeviceToken);
+    return this.auth.signIn(username, password, request, response, notificationDeviceToken);
   }
 
   @Post('logout')

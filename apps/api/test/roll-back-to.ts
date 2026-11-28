@@ -1,10 +1,15 @@
 import type { DataSource } from 'typeorm';
+import { PatientPasswords1795564800017 } from '../src/database/migrations/PatientPasswords';
 
 export async function rollBackTo(database: DataSource, migration: string) {
   const applied: { name: string }[] = await database.query('SELECT name FROM migrations ORDER BY id DESC');
   const index = applied.findIndex(({ name }) => name === migration);
   if (index < 0) throw new Error(`Migration ${migration} is missing.`);
-  for (let count = 0; count < index; count++) await database.undoLastMigration();
+  for (const { name } of applied.slice(0, index)) {
+    // The fixture uses current HTTP writes to create patients from before passwords existed.
+    if (name === PatientPasswords1795564800017.name) await database.query('UPDATE patient SET password_hash = NULL');
+    await database.undoLastMigration();
+  }
 }
 
 export async function omitSnapshotsFromLegacyFixture(database: DataSource) {

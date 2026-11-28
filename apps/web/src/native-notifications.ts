@@ -2,6 +2,7 @@ import { Capacitor, registerPlugin } from '@capacitor/core';
 import { PushNotifications } from '@capacitor/push-notifications';
 import type { MyDayReminderTarget } from '@medspread/contracts';
 import { useEffect, useRef, useState } from 'react';
+import { hasAndroidServerSwitcher } from './AndroidServer';
 import { apiRequest, jsonRequest } from './api';
 
 const support = registerPlugin<{ check(): Promise<{ available: boolean; enabled: boolean }> }>('NotificationSupport');
@@ -16,7 +17,7 @@ export function isAndroidApp() {
 }
 
 export function notificationDeviceToken() {
-  return isAndroidApp() ? localStorage.getItem(lastDeviceTokenKey) : null;
+  return isAndroidApp() && !hasAndroidServerSwitcher() ? localStorage.getItem(lastDeviceTokenKey) : null;
 }
 
 export async function clearDeliveredNotifications() {
@@ -25,11 +26,12 @@ export async function clearDeliveredNotifications() {
 
 export function useNativeNotifications(username: string, openDay: (tap: DayNotificationTap) => void) {
   const android = isAndroidApp();
-  const [status, setStatus] = useState<DeviceStatus>('checking');
+  const switchable = hasAndroidServerSwitcher();
+  const [status, setStatus] = useState<DeviceStatus>(switchable ? 'unavailable' : 'checking');
   const enable = useRef<() => void>();
 
   useEffect(() => {
-    if (!android) return;
+    if (!android || switchable) return;
     const storageKey = 'medspread:notification-device:' + username;
     const controller = new AbortController();
     const { signal } = controller;
@@ -142,7 +144,7 @@ export function useNativeNotifications(username: string, openDay: (tap: DayNotif
       document.removeEventListener('visibilitychange', resumed);
       for (const listener of listeners) void listener.then((handle) => handle.remove()).catch(() => {});
     };
-  }, [android, username, openDay]);
+  }, [android, username, openDay, switchable]);
 
   return android ? { status, enable: () => enable.current?.() } : null;
 }

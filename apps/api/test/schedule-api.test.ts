@@ -46,7 +46,7 @@ async function setup(
   regimenStartAt?: string,
 ) {
   await api.put('/api/clinic-settings').send({ timezone: 'UTC', medicationWindow: window }).expect(200);
-  const patient = (await api.post('/api/patients').send({ ...key(), name: 'Fictional patient', medicationWindow: null }).expect(201)).body;
+  const patient = (await api.post('/api/patients').send({ password: 'test', ...key(), name: 'Fictional patient', medicationWindow: null }).expect(201)).body;
   const path = '/api/patients/' + patient.id;
   for (const [index, rules] of medications.entries()) {
     const medication = (await api.post('/api/medications').send(rules).expect(201)).body;
@@ -387,7 +387,7 @@ it('keeps the first schedule manual after a same-day Given outcome', async () =>
 
 it('automatically replans only the administered medication component and keeps an incomplete unrelated plan unchanged', async () => {
   await api.put('/api/clinic-settings').send({ timezone: 'UTC', medicationWindow: { start: '08:00', end: '16:00' } }).expect(200);
-  const patient = (await api.post('/api/patients').send({ ...key(), name: 'Fictional patient', medicationWindow: null }).expect(201)).body;
+  const patient = (await api.post('/api/patients').send({ password: 'test', ...key(), name: 'Fictional patient', medicationWindow: null }).expect(201)).body;
   const path = '/api/patients/' + patient.id;
   const medications: Medication[] = [];
   for (const name of ['Fictional A', 'Fictional B', 'Fictional C', 'Fictional D']) {

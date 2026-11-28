@@ -63,7 +63,7 @@ it('streams committed changes only to the affected patient and closes the stream
   await staff.get(dayUrl + '/events').expect(403);
   const login = async (name: string) => {
     const { body: patient } = await staff.post('/api/patients')
-      .send({ ...key(), name, medicationWindow: null }).expect(201);
+      .send({ password: 'test', ...key(), name, medicationWindow: null }).expect(201);
     const { headers } = await request(app.getHttpServer()).post('/api/auth/login')
       .send({ username: patient.username, password: 'test' }).expect(200);
     const cookie = (headers['set-cookie'] as unknown as string[])[0]!.split(';')[0]!;
@@ -126,9 +126,9 @@ it('returns only the signed-in patient’s clinic day, publishing fresh approved
   const staff = await staffSession(app);
   await staff.put('/api/clinic-settings').send({ timezone, medicationWindow: { start: '08:00', end: '10:00' } }).expect(200);
   const { body: patient } = await staff.post('/api/patients')
-    .send({ ...key(), name: 'Fictional patient', medicationWindow: null }).expect(201);
+    .send({ password: 'test', ...key(), name: 'Fictional patient', medicationWindow: null }).expect(201);
   const { body: other } = await staff.post('/api/patients')
-    .send({ ...key(), name: 'Other person', medicationWindow: null }).expect(201);
+    .send({ password: 'test', ...key(), name: 'Other person', medicationWindow: null }).expect(201);
   const medicationFields = { name: 'Fictional medication', strengthForm: 'Example form', doseInstructions: 'Example directions' };
   const { body: medication } = await staff.post('/api/medications').send({
     ...medicationFields, requiredCount: 2, dailyMaximum: 2, allowedWindows: [], fixedTimes: ['08:00', '10:00'],
@@ -280,7 +280,7 @@ it('uses stable IDs for single meetings and targets each repeated meeting at the
   vi.spyOn(Date, 'now').mockReturnValue(Date.parse(date + 'T07:05:00Z'));
   const staff = await staffSession(app);
   await staff.put('/api/clinic-settings').send({ timezone, medicationWindow: { start: '00:00', end: '22:00' } }).expect(200);
-  const { body: patient } = await staff.post('/api/patients').send({ ...key(), name: 'Demo patient', medicationWindow: null }).expect(201);
+  const { body: patient } = await staff.post('/api/patients').send({ password: 'test', ...key(), name: 'Demo patient', medicationWindow: null }).expect(201);
   const patientPath = '/api/patients/' + patient.id;
   for (const [index, startTime] of ['00:30', '01:30'].entries()) {
     const { body: meeting } = await staff.post('/api/meetings').send({ name: startTime, startTime, durationMinutes: 10 }).expect(201);
@@ -314,7 +314,7 @@ it('uses each dose’s effective window and keeps reminders crossing clinic midn
   const staff = await staffSession(app);
   await staff.put('/api/clinic-settings').send({ timezone, medicationWindow: { start: '00:00', end: '22:00' } }).expect(200);
   const { body: patient } = await staff.post('/api/patients')
-    .send({ ...key(), name: 'Demo patient', medicationWindow: null }).expect(201);
+    .send({ password: 'test', ...key(), name: 'Demo patient', medicationWindow: null }).expect(201);
   const patientPath = '/api/patients/' + patient.id;
   const makeMedication = async (name: string, time: string, windows: MedicationInput['allowedWindows'], version: number) => {
     const { body } = await staff.post('/api/medications').send({

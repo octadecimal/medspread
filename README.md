@@ -31,6 +31,147 @@ Under **Patient seeds**, choose **Seed Dylan Heyes** to create that patient and 
 
 Serve the built web app with an SPA fallback to `index.html` for direct navigation and refreshes on routes such as `/patients/<patientId>/schedule?date=2026-11-24`. Serve existing static files normally and route `/api` requests to the API before applying the fallback.
 
+## Public hosted development sandbox
+
+Use fictional data only. The site is reachable from any device over public HTTPS. Staff and existing patients without a password use the shared sandbox password stored on the API host. Share it only with testers. Patients created through **Add patient** sign in with their saved username and the password staff set during creation. Future administration times, debug tools, and FCM delivery are disabled by default.
+
+### Prepare the VM
+
+1. Use an Ubuntu 24.04 x86-64 Compute Engine `e2-micro` in Oregon (`us-west1`) with a standard persistent boot disk. Assign it a regional static public IPv4 address, or promote its existing external IPv4 address. Use `medspread.<dashed-ip>.sslip.io` as the public hostname. For example, use `medspread.203-0-113-10.sslip.io` for `203.0.113.10`. Verify the hostname resolves to the VM's public IPv4 address. [Static external IP addresses](https://docs.cloud.google.com/vpc/docs/reserve-static-external-ip-address) · [sslip.io](https://sslip.io/) · [Network pricing](https://cloud.google.com/vpc/network-pricing)
+2. Target the VM with a public ingress rule that allows TCP 80 and 443 for Caddy. Allow TCP 22 from `35.235.240.0/20` only and grant IAP and SSH access to administrators. Ensure broader VPC rules, including default SSH rules, do not apply. The API listens on `127.0.0.1:3000`. Connect with `gcloud compute ssh VM_NAME --zone=ZONE --tunnel-through-iap`. [IAP setup](https://docs.cloud.google.com/iap/docs/using-tcp-forwarding) · [Caddy automatic HTTPS](https://caddyserver.com/docs/automatic-https)
+3. On the VM, install curl, SQLite, Caddy, and the tools to build the SQLite native dependency if needed. Mask Caddy before installing its package so the default configuration never starts. Install an official Linux x64 Node.js 24.15 or newer 24.x distribution, verify its published checksum, and put its `node` and `npm` on `PATH` with `/usr/local/bin/node` available to systemd. [Node.js downloads](https://nodejs.org/en/download)
+
+```sh
+sudo apt-get update
+sudo systemctl mask caddy.service
+sudo apt-get install -y curl sqlite3 caddy build-essential python3
+node --version
+/usr/local/bin/node --version
+```
+
+### Upload a revision
+
+On your workstation, check out the commit you want to deploy and upload its source archive over IAP. This keeps private repository credentials on your workstation. The following commands use PowerShell.
+
+```powershell
+$revision = git rev-parse HEAD
+$archive = "medspread-$revision.tar.gz"
+$archivePath = Join-Path $env:TEMP $archive
+git archive --format=tar.gz --output=$archivePath $revision
+Push-Location $env:TEMP
+try { gcloud compute scp $archive VM_NAME:./ --zone=ZONE --tunnel-through-iap } finally { Pop-Location }
+$revision
+```
+
+On the VM, set `revision` to the commit printed above and set `public_host` to the VM's public DNS hostname. For initial setup, install the system files and use `sudoedit` to put a strong password of at least 8 characters on a single line in `/etc/medspread/hosted-dev.password`. Keep this file outside the release tree and source archive.
+
+```sh
+revision=COMMIT_SHA
+public_host=medspread.203-0-113-10.sslip.io
+archive="$HOME/medspread-$revision.tar.gz"
+configs=$(mktemp -d)
+tar -xzf "$archive" -C "$configs" deploy/hosted-dev
+id medspread >/dev/null 2>&1 || sudo useradd --system --user-group --shell /usr/sbin/nologin medspread
+sudo install -d -m 0755 /opt/medspread/releases /etc/medspread /etc/systemd/system/caddy.service.d
+sudo test -e /etc/medspread/hosted-dev.password \
+  || sudo install -o root -g medspread -m 0640 /dev/null /etc/medspread/hosted-dev.password
+sudoedit /etc/medspread/hosted-dev.password
+printf '%s\n' "MEDSPREAD_HOSTED_DEV_ORIGIN=https://$public_host" \
+  'MEDSPREAD_HOSTED_DEV_PASSWORD_FILE=/etc/medspread/hosted-dev.password' \
+  | sudo tee /etc/medspread/hosted-dev.env >/dev/null
+printf 'MEDSPREAD_PUBLIC_HOST=%s\n' "$public_host" | sudo tee /etc/medspread/caddy.env >/dev/null
+sudo install -m 0644 "$configs/deploy/hosted-dev/medspread.service" /etc/systemd/system/medspread.service
+sudo install -m 0644 "$configs/deploy/hosted-dev/caddy-hosted-dev.conf" /etc/systemd/system/caddy.service.d/hosted-dev.conf
+sudo install -m 0644 "$configs/deploy/hosted-dev/Caddyfile" /etc/caddy/Caddyfile
+sudo env MEDSPREAD_PUBLIC_HOST="$public_host" caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+sudo systemctl unmask caddy.service
+sudo systemctl daemon-reload
+```
+
+### Bootstrap or deploy manually
+
+Build as your SSH user from the uploaded archive. The installed release contains the built web and API plus their workspace dependencies. A build failure leaves the active release and its SQLite data intact. If an on-VM build runs out of memory, add swap or run the build on another Linux x64 system using the same Node.js release and transfer the completed tree, including `node_modules`.
+
+```bash
+(
+  set -eu
+  umask 022
+  archive="$HOME/medspread-$revision.tar.gz"
+  release="/opt/medspread/releases/$revision"
+  if ! sudo test -d "$release"; then
+    build=$(sudo mktemp -d /opt/medspread/releases/.build.XXXXXXXX)
+    trap 'sudo rm -rf -- "$build"' EXIT
+    sudo chown "$(id -u)" "$build"
+    tar -xzf "$archive" -C "$build"
+    (cd "$build" && npm ci --strict-peer-deps && npm run build)
+    test -f "$build/apps/api/dist/main.js"
+    test -f "$build/apps/web/dist/index.html"
+    chmod 0755 "$build"
+    sudo chown -R root:root "$build"
+    sudo mv -T "$build" "$release"
+  fi
+  sudo ln -sfn "$release" /opt/medspread/.next
+  sudo mv -Tf /opt/medspread/.next /opt/medspread/current
+  sudo systemctl enable medspread.service
+  sudo systemctl restart medspread.service
+  curl --fail --show-error --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:3000/api/health
+  sudo systemctl enable --now caddy.service
+)
+```
+
+On initial setup, allow time for Caddy to obtain the publicly trusted certificate. Check that TCP 3000 listens only on `127.0.0.1` and that Caddy is listening on TCP 80 and 443.
+
+```sh
+sudo ss -ltnp
+```
+
+From a desktop or phone, open `https://<public-host>` and check that `/api/health` returns `{"status":"ok"}`. Verify that HTTP redirects to HTTPS. Sign in with `test.doctor` and the sandbox password, create a fictional patient with a password, and refresh a patient schedule URL to check the SPA fallback. In a separate browser session, type the patient's saved username and password to verify that **My Day** opens. In two signed-in browser windows, open **Requests**, then create or update a fictional patient request and verify the staff list updates without a reload.
+
+To enable the optional `admin` staff account, create `/etc/medspread/hosted-dev-admin.password` owned by `root:medspread` with mode `0640`. Use `sudoedit` to enter a single-line password of 8 to 1024 characters that differs from the shared sandbox password. Add `MEDSPREAD_HOSTED_DEV_ADMIN_PASSWORD_FILE=/etc/medspread/hosted-dev-admin.password` to `/etc/medspread/hosted-dev.env`, then run `sudo systemctl restart medspread.service`. The API creates the `admin` account at startup. Sign in with `admin` and the password from that file.
+
+For temporary database testing, add `MEDSPREAD_HOSTED_DEBUG=1` to the existing `/etc/medspread/hosted-dev.env` and run `sudo systemctl restart medspread.service`. The hosted origin and separate admin password above must be configured. Sign in as `admin` to access **Settings → Debug**; other accounts cannot use these controls. Seed only fictional data. **Drop database** deletes all sandbox data and signs everyone out; sign back in as `admin` with its configured password. Notification debug tools and future administration times remain disabled. Remove the setting (or set it to `0`) and restart the service when finished.
+
+For an update, back up the database first, upload the new commit, then set `revision` on the VM and repeat the deploy block and smoke checks. If an installed config changes, extract and reinstall it using the initial setup's `tar` and `install` commands, validate any Caddyfile change, run `sudo systemctl daemon-reload`, and restart the affected service. Inspect startup and certificate errors with `sudo journalctl -u medspread.service -u caddy.service -n 60`. To switch to a previous release, point `.next` at its release directory, move it over `current` as above, and restart the API. A release from before patient passwords were supported ignores password hashes in a newer database. A release from before scheduled events and event weekdays were supported cannot preserve those features. Restore a compatible pre-upgrade database snapshot when returning to that release, or roll forward with a release that supports patient passwords. Remove old release directories and uploaded archives you no longer need to manage disk space.
+
+The API applies migrations at startup. Its SQLite file lives outside the release tree. Use SQLite's online backup so committed changes in the WAL are included, then store a copy off the VM before replacing the boot disk or removing the VM.
+
+```sh
+backup=$(mktemp --suffix=.sqlite "$HOME/medspread-$(date -u +%Y%m%dT%H%M%SZ)-XXXXXX")
+sudo sqlite3 /var/lib/medspread/medspread.sqlite ".backup '$backup'"
+sqlite3 "$backup" 'PRAGMA quick_check;'
+```
+
+### Deploy automatically after CI
+
+After the manual bootstrap, the **Deploy hosted development** workflow deploys the current `master` commit once its push CI succeeds. It builds and checks the Linux x64 release on GitHub's Ubuntu runner. It transfers the archive over IAP, makes and validates an online SQLite backup on the VM, then switches `/opt/medspread/current` and restarts the API. The workflow checks the public API and compares the served HTTPS page with the built client. Superseded commits are skipped.
+
+Set these repository variables under **Settings → Secrets and variables → Actions → Variables**.
+
+| Variable | Value |
+| --- | --- |
+| `MEDSPREAD_GCP_PROJECT` | Compute Engine project ID |
+| `MEDSPREAD_GCP_ZONE` | VM zone, such as `us-west1-b` |
+| `MEDSPREAD_GCP_VM` | VM instance name |
+| `MEDSPREAD_GCP_WIF_PROVIDER` | `projects/PROJECT_NUMBER/locations/global/workloadIdentityPools/POOL/providers/PROVIDER` |
+| `MEDSPREAD_GCP_DEPLOY_SERVICE_ACCOUNT` | Dedicated deployment service account email |
+| `MEDSPREAD_PUBLIC_HOST` | Existing Caddy hostname without a protocol or path |
+
+Create a Google Cloud Workload Identity Federation pool and OIDC provider with issuer `https://token.actions.githubusercontent.com`. Map `google.subject=assertion.sub` and `attribute.repository_id=assertion.repository_id`. Grant the pool's `principalSet://iam.googleapis.com/projects/PROJECT_NUMBER/locations/global/workloadIdentityPools/POOL/attribute.repository_id/1471250714` the `roles/iam.workloadIdentityUser` role on the deployment service account. For this repository, set the provider's attribute condition to the following. Update the IDs and workflow ref if you configure a different repository.
+
+```text
+assertion.repository_id == '1471250714' &&
+assertion.repository_owner_id == '172932' &&
+assertion.ref == 'refs/heads/master' &&
+assertion.event_name == 'workflow_run' &&
+assertion.workflow_ref == 'octadecimal/medspread/.github/workflows/deploy-hosted-dev.yml@refs/heads/master'
+```
+
+Enable the IAM, Security Token Service, Service Account Credentials, Compute Engine, and IAP APIs as needed. Give the deployment service account `roles/iap.tunnelResourceAccessor` scoped to this VM and port 22. Use custom roles to grant `compute.projects.get`, `compute.instances.list`, and `compute.zoneOperations.get` on the project and `compute.instances.get` and `compute.instances.setMetadata` on this instance. Keep project-wide SSH keys blocked on the VM and retain its existing administrator access. The workflow uses `medspread-deploy` with a temporary instance SSH key that expires after ten minutes. That Linux account needs noninteractive root access on this VM to install releases, snapshot the database, and restart the API. Treat the deployment service account and changes to the deployment workflow as privileged access. [Configure Workload Identity Federation](https://docs.cloud.google.com/iam/docs/workload-identity-federation-with-deployment-pipelines) · [IAP roles and permissions](https://docs.cloud.google.com/iap/docs/using-tcp-forwarding) · [Manage SSH keys using metadata](https://docs.cloud.google.com/compute/docs/connect/add-ssh-keys)
+
+The VM must already have working `medspread.service` and Caddy, a populated release tree, and its sandbox password and configuration files from the manual setup. Continue installing service and Caddy configuration changes through the VM setup procedure. Release backups are root-only in `/opt/medspread/.github-actions-backups/`, with the latest pre-switch snapshot and one older snapshot. Copy any snapshot you need long-term off the VM. Automation retains the active release and the prior release pointed to by `/opt/medspread/.github-actions-previous` and prunes older directories it created.
+
+If local API startup fails after a switch, the deployment fails and tries to restart the prior release with the existing database. A retry of that release keeps its original pre-migration backup. Inspect the workflow and service logs, and check migration compatibility before restoring a database or manually rolling back after a public HTTPS check fails. Rerun the deployment for the current `master` after fixing a transient failure. Rerun all jobs if its one-day build artifact has expired.
+
 ## Android development
 
 Install [Android Studio](https://developer.android.com/studio), JDK 21, and Android SDK Platform 36 with SDK Build-Tools. Use JDK 21 as the Gradle JDK in Android Studio and set `JAVA_HOME` to it for command-line builds. Set `ANDROID_HOME` to your Android SDK directory.
@@ -67,13 +208,19 @@ In a separate staff session, open **Settings → Debug**, choose that patient an
 
 ### Configure a hosted Android build
 
-Set `MEDSPREAD_ANDROID_ORIGIN` to the shared API's HTTPS origin, such as `https://clinic.example.com`, then run `npm run android:sync` before building the Android release. Use a DNS hostname and the default HTTPS port. The build requires a configured origin and uses the bundled web app with `/api` served by that host. A functional hosted build needs a server that supports production sign-in and authenticated writes. The prototype currently limits sign-in and writes to local development.
+Set `MEDSPREAD_ANDROID_ORIGIN` to the sandbox's exact public HTTPS origin, then run `npm run android:sync` and assemble and install a debug APK as above. For example, in PowerShell set `$env:MEDSPREAD_ANDROID_ORIGIN = 'https://medspread.203-0-113-10.sslip.io'` before syncing. Use the full DNS hostname and default HTTPS port.
+
+The configured debug APK starts in **Cloud** on first launch and remembers your server choice. Sign in with `test.doctor` and the sandbox password, then check that the fictional patient created on the desktop appears on the phone. Sign out and use the patient's saved username and password to open **My Day**. To switch servers, choose **Local (USB)** on the sign-in or connection error screen and sign in separately. Push notifications are disabled for the switchable debug APK. Clear `MEDSPREAD_ANDROID_ORIGIN` and sync again to build a local-only debug APK.
+
+For **Local** on the switchable APK, connect the phone over USB and run `adb reverse tcp:18080 tcp:3000` to reach the development API. Use `adb reverse tcp:18080 tcp:4455` to share the API of a desktop session served on port 4455. Remove the forwarding rule with `adb reverse --remove tcp:18080`.
+
+A release build uses its configured HTTPS origin and requires a server that supports production sign-in and authenticated writes. The hosted development sandbox is intended for the debug APK.
 
 ## Prototype sign-in
 
-Open the local development app, select a named staff account such as **[Doctor] Test Doctor**, and choose **Sign in**. Every staff account can manage patients, medications, events, and settings. The **medspread** logo opens **Today**, which shows the clinic overview and a summary of requests assigned to the signed-in staff member. **Requests** opens that member’s inbox. To test the patient view, create a fictional patient (or use **Settings → Debug → Seed patient**), then sign out and select that patient. Each account uses the development password `test` automatically. Anyone with access to the development picker can sign in as any listed account, so use fictional data.
+Open the local development app, select a named staff account such as **[Doctor] Test Doctor**, and choose **Sign in**. Every staff account can manage patients, medications, events, and settings. The **medspread** logo opens **Today**, which shows the clinic overview and a summary of requests assigned to the signed-in staff member. **Requests** opens that member’s inbox. To test the patient view, create a fictional patient through **Patients → Add patient** and set their password. The suggested username uses the lowercase first name and last initial, and the app adds a number if it is already taken. You can also enter a custom username. Sign out, select the patient, and enter the password you set. Staff, existing patients without a password, and patients created via debug seeding use the development password `test` automatically. Use fictional data in the development app.
 
-Patient usernames come from their names. Two patients named Jane Smith receive `jane.smith` and `jane.smith2`. The username stays with the record when staff change the patient's name. **My Day** shows the patient's schedule for today in the clinic timezone. Items appear in scheduled order. For an unscheduled medication, the list uses the time it was given. Items with neither time appear last. Staff generate the schedule and record dose outcomes in the back office.
+The username stays with the record when staff change the patient's name. **My Day** shows the patient's schedule for today in the clinic timezone. Items appear in scheduled order. For an unscheduled medication, the list uses the time it was given. Items with neither time appear last. Staff generate the schedule and record dose outcomes in the back office.
 
 The development API seeds Test Doctor, Test Nurse, Test Tech, Test Therapist, Test Kitchen, and Test Case Manager before sign-in. Staff can also run **Settings → Debug → Seed staff**. That action preserves existing accounts and is safe to repeat. In **Settings → Staff directory**, choose Doctor, Nurse, Tech, Therapist, Kitchen, or Case Manager when adding a staff member.
 

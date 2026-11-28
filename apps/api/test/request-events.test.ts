@@ -24,8 +24,8 @@ it('streams committed meals to staff and scopes private messages and patient his
       const { body } = await http.post(path).set('Cookie', doctor).send({ name, ...fields, ...key() }).expect(201);
       return body as { id: string; username: string };
     };
-    const patient = await add('/api/patients', 'Patient One', { medicationWindow: null });
-    const otherPatient = await add('/api/patients', 'Patient Two', { medicationWindow: null });
+    const patient = await add('/api/patients', 'Patient One', { password: 'test', medicationWindow: null });
+    const otherPatient = await add('/api/patients', 'Patient Two', { password: 'test', medicationWindow: null });
     const staff = await add('/api/staff', 'Staff One', { jobTitle: 'Nurse' });
     const otherStaff = await add('/api/staff', 'Staff Two', { jobTitle: 'Nurse' });
     const patientCookie = await login(patient.username);

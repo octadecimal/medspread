@@ -20,7 +20,7 @@ function mount(showDebug: boolean) {
     return Response.json([]);
   });
   vi.stubGlobal('fetch', fetch);
-  render(<MemoryRouter><ClinicSettings showDebug={showDebug} onDatabaseReset={vi.fn()} /></MemoryRouter>);
+  render(<MemoryRouter><ClinicSettings showDebug={showDebug} showDebugNotifications={showDebug} onDatabaseReset={vi.fn()} /></MemoryRouter>);
   return fetch;
 }
 

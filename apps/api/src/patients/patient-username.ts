@@ -11,8 +11,12 @@ export function allocatePatientUsername(name: string, used: ReadonlySet<string>,
   return username;
 }
 
-export async function availableAccountUsername(manager: EntityManager, name: string, role: 'patient' | 'staff') {
+export async function usedAccountUsernames(manager: EntityManager) {
   const patients = await manager.find(PatientEntity, { select: { username: true } });
   const staff = await manager.find(StaffMemberEntity, { select: { username: true } });
-  return allocatePatientUsername(name, new Set([...patients, ...staff].map(({ username }) => username)), role);
+  return new Set([...patients, ...staff].map(({ username }) => username));
+}
+
+export async function availableAccountUsername(manager: EntityManager, name: string, role: 'patient' | 'staff') {
+  return allocatePatientUsername(name, await usedAccountUsernames(manager), role);
 }

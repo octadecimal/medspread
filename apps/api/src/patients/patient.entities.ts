@@ -8,6 +8,7 @@ export class PatientEntity implements Patient {
   @PrimaryColumn('text') id!: string;
   @Column('text') name!: string;
   @Column('text') username!: string;
+  @Column('text', { name: 'password_hash', nullable: true, select: false }) passwordHash?: string | null;
   @Column('simple-json', { name: 'medication_window', nullable: true }) medicationWindow!: LocalWindow | null;
   @Column('text', { name: 'archived_at', nullable: true }) archivedAt!: string | null;
   @Column('integer') version!: number;

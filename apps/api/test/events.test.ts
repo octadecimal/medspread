@@ -40,7 +40,7 @@ afterEach(async () => {
 });
 
 async function patient(name: string): Promise<string> {
-  const { body } = await api.post('/api/patients').send({ ...key(), name, medicationWindow: null }).expect(201);
+  const { body } = await api.post('/api/patients').send({ ...key(), name, password: 'test', medicationWindow: null }).expect(201);
   return body.id;
 }
 
@@ -71,7 +71,8 @@ it('saves a selected-patient one-off atomically and keeps its identity out of th
   await api.get('/api/events').expect(200, [event]);
   await api.get('/api/events/' + event.id).expect(200, event);
   const patientApi = request.agent(app.getHttpServer());
-  await patientApi.post('/api/auth/login').send({ username: 'first.patient', password: 'test' }).expect(200);
+  const { body: { username } } = await api.get('/api/patients/' + first).expect(200);
+  await patientApi.post('/api/auth/login').send({ username, password: 'test' }).expect(200);
   await patientApi.get('/api/events').expect(403);
   await patientApi.get('/api/events/' + event.id).expect(403);
   await patientApi.post('/api/events').send(input).expect(403);
@@ -303,7 +304,8 @@ it('keeps an approved custom event in My Day and reminders until staff refresh i
   await api.post(scheduleUrl + 'apply')
     .send({ ...key(), expectedVersion: draft.version, proposalId: proposal.id }).expect(200);
   const patientApi = request.agent(app.getHttpServer());
-  await patientApi.post('/api/auth/login').send({ username: 'example.patient', password: 'test' }).expect(200);
+  const { body: { username } } = await api.get('/api/patients/' + id).expect(200);
+  await patientApi.post('/api/auth/login').send({ username, password: 'test' }).expect(200);
   const { manager } = app.get(DataSource);
   const active = await manager.findOneByOrFail(PatientEntity, { id });
   const candidates = () => readNotificationCandidates(manager, active, Date.parse(at('09:50')));

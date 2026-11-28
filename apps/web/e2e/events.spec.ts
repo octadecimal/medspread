@@ -15,7 +15,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 async function createPatient(page: Page, name: string, track: (id: string) => void) {
-  const created = await page.request.post('/api/patients', { data: { ...key(), name, medicationWindow: null } });
+  const created = await page.request.post('/api/patients', { data: { ...key(), name, password: 'test', medicationWindow: null } });
   expect(created.status()).toBe(201);
   const { id } = await created.json();
   track(id);

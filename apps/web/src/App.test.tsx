@@ -2,12 +2,22 @@ import { MemoryRouter } from 'react-router';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
+import { Capacitor } from '@capacitor/core';
 import { App } from './App';
 import { apiRequest } from './api';
 import { stubSignedInFetch } from './staff-test-fetch';
 
 const staff = { name: 'Avery Brooks', username: 'avery.brooks', role: 'staff', jobTitle: 'Care coordinator' };
 const patient = { name: 'Alex Example', username: 'alex-example', role: 'patient' };
+const developmentServer = vi.hoisted(() => ({ choose: vi.fn(async () => {}) }));
+
+vi.mock('@capacitor/core', async (importOriginal) => {
+  const core = await importOriginal<typeof import('@capacitor/core')>();
+  return {
+    ...core,
+    registerPlugin: (name: string) => name === 'DevelopmentServer' ? developmentServer : core.registerPlugin(name),
+  };
+});
 
 afterEach(() => {
   cleanup();
@@ -111,6 +121,83 @@ it('leaves the development picker unavailable when the server disables it', asyn
   render(<MemoryRouter><App /></MemoryRouter>);
   await screen.findByText('Sign-in is unavailable.');
   expect(screen.queryByRole('combobox', { name: 'Account' })).toBeNull();
+});
+
+it.each(['web', 'android'])('signs in with typed credentials over HTTPS on %s without reading the account list', async (platform) => {
+  vi.stubGlobal('location', new URL('https://medspread.example.com/'));
+  vi.spyOn(Capacitor, 'getPlatform').mockReturnValue(platform);
+  vi.spyOn(Capacitor, 'isPluginAvailable').mockImplementation((name) => platform === 'android' && name === 'DevelopmentServer');
+  const fetch = vi.fn<typeof globalThis.fetch>(async (path) => {
+    switch (path) {
+      case '/api/auth/session': return Response.json(null);
+      case '/api/auth/login': return Response.json(patient);
+      case '/api/me/day': return Response.json({ date: '2026-11-24', timezone: 'UTC', scheduleStatus: 'unavailable', items: [] });
+      default: return new Response(null, { status: 404 });
+    }
+  });
+  vi.stubGlobal('fetch', fetch);
+  render(<MemoryRouter><App /></MemoryRouter>);
+  const username = await screen.findByRole('textbox', { name: 'Username' });
+  const password = screen.getByLabelText<HTMLInputElement>('Password');
+  expect(password.type).toBe('password');
+  const changeServer = screen.queryByRole('button', { name: 'Change server' });
+  if (platform === 'android') {
+    expect(screen.getByText('Cloud')).toBeTruthy();
+    expect(changeServer).toBeTruthy();
+  } else {
+    expect(changeServer).toBeNull();
+  }
+  const user = userEvent.setup();
+  await user.type(username, patient.username);
+  await user.type(password, 'Demo passphrase!');
+  await user.click(screen.getByRole('button', { name: 'Sign in' }));
+  await screen.findByRole('heading', { name: 'My Day' });
+  const login = fetch.mock.calls.find(([path]) => path === '/api/auth/login');
+  expect(JSON.parse(String(login?.[1]?.body))).toEqual({ username: patient.username, password: 'Demo passphrase!' });
+  expect(fetch.mock.calls.map(([path]) => path)).not.toContain('/api/auth/accounts');
+});
+
+it.each(['/api/auth/session', '/api/auth/accounts'])('offers the Android server switch when %s is offline', async (offline) => {
+  vi.spyOn(Capacitor, 'getPlatform').mockReturnValue('android');
+  vi.spyOn(Capacitor, 'isPluginAvailable').mockImplementation((name) => name === 'DevelopmentServer');
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (path) => {
+    if (path === offline) throw new TypeError('Failed to fetch');
+    return Response.json(null);
+  }));
+  render(<MemoryRouter><App /></MemoryRouter>);
+  await screen.findByRole('alert');
+  expect(screen.getByText('Local (USB)')).toBeTruthy();
+  await userEvent.setup().click(screen.getByRole('button', { name: 'Change server' }));
+  expect(developmentServer.choose).toHaveBeenCalled();
+});
+
+it('hides the server switch in a fixed-origin Android build', async () => {
+  vi.spyOn(Capacitor, 'getPlatform').mockReturnValue('android');
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (path) =>
+    Response.json(path === '/api/auth/accounts' ? [staff] : null)));
+  render(<MemoryRouter><App /></MemoryRouter>);
+  await screen.findByRole('combobox', { name: 'Account' });
+  expect(screen.queryByRole('button', { name: 'Change server' })).toBeNull();
+});
+
+it('does not submit a cached Android device token from a switchable build', async () => {
+  vi.spyOn(Capacitor, 'getPlatform').mockReturnValue('android');
+  vi.spyOn(Capacitor, 'isPluginAvailable').mockImplementation((name) => name === 'DevelopmentServer');
+  localStorage.setItem('medspread:notification-device', 'an-existing-device-token');
+  const fetch = vi.fn<typeof globalThis.fetch>(async (path) => {
+    if (path === '/api/auth/accounts') return Response.json([patient]);
+    return Response.json(null);
+  });
+  vi.stubGlobal('fetch', fetch);
+  try {
+    render(<MemoryRouter><App /></MemoryRouter>);
+    await screen.findByRole('combobox', { name: 'Account' });
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Sign in' }));
+    const login = fetch.mock.calls.find(([path]) => path === '/api/auth/login');
+    expect(JSON.parse(String(login?.[1]?.body))).toEqual({ username: patient.username, password: 'test' });
+  } finally {
+    localStorage.removeItem('medspread:notification-device');
+  }
 });
 
 it.each(['session', 'accounts', 'login'])('allows retry after an unresponsive %s request', async (request) => {
@@ -305,7 +392,7 @@ it('runs the Settings debug actions and signs staff out after a confirmed reset'
       case '/api/auth/login':
         account = staff;
         return Response.json(account);
-      case '/api/runtime-config': return Response.json({ allowFutureAdministrations: true, debugTools: true });
+      case '/api/runtime-config': return Response.json({ allowFutureAdministrations: true, debugTools: true, hostedDebug: false });
       case '/api/clinic-settings': return Response.json(settings);
       case '/api/staff/requests': return Response.json([]);
       case '/api/debug/database': if (options?.method === 'DELETE') {
@@ -367,12 +454,21 @@ it('offers six job titles when adding staff and displays existing free-text titl
   expect(JSON.parse(String(submission?.[1]?.body))).toEqual({ name: 'Morgan Bell', jobTitle: 'Case Manager', idempotencyKey: expect.any(String) });
 });
 
-it.each([[false, true], [true, false]])('hides Settings debug actions with DEV=%s and server mode=%s', async (dev, serverMode) => {
+it.each([[true, false], [false, true]])('hides Settings debug actions with DEV=%s and local debug=%s', async (dev, serverMode) => {
   vi.stubEnv('DEV', dev);
   stubSignedInFetch(vi.fn<typeof fetch>(async (path) => String(path) === '/api/runtime-config'
-    ? Response.json({ allowFutureAdministrations: true, debugTools: serverMode }) : Response.json(null)));
+    ? Response.json({ allowFutureAdministrations: true, debugTools: serverMode, hostedDebug: false }) : Response.json(null)));
   await act(async () => { render(<MemoryRouter initialEntries={['/settings']}><App /></MemoryRouter>); });
   expect(screen.queryByRole('region', { name: 'Debug' })).toBeNull();
+});
+
+it('shows server-enabled debug in a compiled client without notification tools', async () => {
+  vi.stubEnv('DEV', false);
+  stubSignedInFetch(vi.fn<typeof fetch>(async (path) => String(path) === '/api/runtime-config'
+    ? Response.json({ allowFutureAdministrations: false, debugTools: true, hostedDebug: true }) : Response.json(null)));
+  await act(async () => { render(<MemoryRouter initialEntries={['/settings']}><App /></MemoryRouter>); });
+  expect(await screen.findByRole('region', { name: 'Debug' })).toBeTruthy();
+  expect(screen.queryByText('Test push notifications')).toBeNull();
 });
 
 it('omits Development mode from the staff header even when testing mode is enabled', async () => {

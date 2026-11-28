@@ -40,7 +40,7 @@ async function exercise(modulePath) {
     await call('/auth/login', 'POST', 200, { username: 'test.doctor', password: 'test' });
     await call('/clinic-settings', 'PUT', 200, { timezone: 'UTC', medicationWindow: { start: '08:00', end: '09:00' } });
     const { id: patientId } = await call('/patients', 'POST', 201, {
-      name: 'Fictional runtime patient', medicationWindow: null, ...write(),
+      password: 'test', name: 'Fictional runtime patient', medicationWindow: null, ...write(),
     });
     const { id: medicationId } = await call('/medications', 'POST', 201, {
       name: 'Fictional runtime medication', strengthForm: 'Example form', doseInstructions: 'Example directions',

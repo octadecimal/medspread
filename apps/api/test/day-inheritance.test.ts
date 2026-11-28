@@ -45,7 +45,7 @@ async function setup() {
   const medication = (await api.post('/api/medications').send(medicationInput).expect(201)).body;
   const extra = (await api.post('/api/medications').send({ ...medicationInput, name: 'Example B' }).expect(201)).body;
   const catalogMeeting = (await api.post('/api/meetings').send(meeting).expect(201)).body;
-  const patient = (await api.post('/api/patients').send({ ...key(), name: 'Example patient', medicationWindow: patientWindow })
+  const patient = (await api.post('/api/patients').send({ password: 'test', ...key(), name: 'Example patient', medicationWindow: patientWindow })
     .expect(201)).body;
   const path = '/api/patients/' + patient.id;
   await api.put(path + '/regimen/' + first).send({
@@ -68,10 +68,10 @@ it('returns compact summaries for the active patients on a valid date', async ()
   const { days, path, catalogMeeting } = await setup();
   const day = await createDay(days + first);
   const { body: missing } = await api.post('/api/patients').send({
-    ...key(), name: 'Missing day', medicationWindow: null,
+    password: 'test', ...key(), name: 'Missing day', medicationWindow: null,
   }).expect(201);
   const { body: archived } = await api.post('/api/patients').send({
-    ...key(), name: 'Archived patient', medicationWindow: null,
+    password: 'test', ...key(), name: 'Archived patient', medicationWindow: null,
   }).expect(201);
   await api.post('/api/patients/' + archived.id + '/archive').send(write(archived.version)).expect(200);
   await api.put(path + '/meetings/' + first).send({
@@ -106,7 +106,7 @@ it.each([
   const { days } = await setup();
   const day = await createDay(days + first);
   const { body: other } = await api.post('/api/patients').send({
-    ...key(), name: 'Other patient', medicationWindow: null,
+    password: 'test', ...key(), name: 'Other patient', medicationWindow: null,
   }).expect(201);
   await createDay('/api/patients/' + other.id + '/days/' + first);
   await app.get(DataSource).query(sql, ['{', column === 'dose medication' ? day.obligations[0].id : day.id]);
@@ -124,7 +124,7 @@ it('isolates malformed patient defaults and still distinguishes a missing day', 
   const { days } = await setup();
   const day = await createDay(days + first);
   const addPatient = async (name: string) => (await api.post('/api/patients').send({
-    ...key(), name, medicationWindow: null,
+    password: 'test', ...key(), name, medicationWindow: null,
   }).expect(201)).body;
   const healthy = await addPatient('Healthy plan');
   const missing = await addPatient('Missing plan');
@@ -293,7 +293,7 @@ it('validates overrides and rejects new archived assignments while preserving pa
 });
 
 it('initializes defaults when reopening a database without a clinic settings row', async () => {
-  const patient = (await api.post('/api/patients').send({ ...key(), name: 'Example patient', medicationWindow: null }).expect(201)).body;
+  const patient = (await api.post('/api/patients').send({ password: 'test', ...key(), name: 'Example patient', medicationWindow: null }).expect(201)).body;
   await app.get(DataSource).query('DELETE FROM clinic_settings');
   await app.close();
   app = await createApp(join(folder, 'days.sqlite'));

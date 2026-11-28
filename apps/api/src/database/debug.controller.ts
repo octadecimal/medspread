@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { ConflictException, Controller, Delete, HttpCode, Inject, Post } from '@nestjs/common';
 import type { MedicationInput, MeetingInput } from '@medspread/contracts';
 import { DataSource, IsNull, LessThanOrEqual, type EntityManager } from 'typeorm';
+import { DebugOnly } from '../auth/auth.guard';
+import { AuthService } from '../auth/auth.service';
 import { AdministrationService } from '../administrations/administration.service';
 import { MedicationEntity, MeetingEntity, meetingRules } from '../catalog/catalog.entities';
 import { MedicationsService } from '../catalog/medications.service';
@@ -50,9 +52,11 @@ const dylanMeetings: MeetingInput[] = [
 ];
 
 @Controller('debug')
+@DebugOnly()
 export class DebugController {
   constructor(
     @Inject(DataSource) private readonly database: DataSource,
+    @Inject(AuthService) private readonly auth: AuthService,
     @Inject(MedicationsService) private readonly medications: MedicationsService,
     @Inject(AdministrationService) private readonly administration: AdministrationService,
   ) {}
@@ -196,6 +200,7 @@ export class DebugController {
       for (const { target } of this.database.entityMetadatas) await manager.deleteAll(target);
       await seedClinicSettings(manager);
       await seedDevelopmentStaff(manager);
+      await this.auth.seedHostedAdmin(manager);
       for (const { sql } of guards) await manager.query(sql);
     })).then(() => { myDayChanges(this.database).next({ revoked: true }); });
   }
