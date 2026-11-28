@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Inject, Param, Post, Put, Req, Sse } from '@nestjs/common';
-import { replacementMeals } from '@medspread/contracts';
+import { replacementMeals, type CareRequestInput, type IdempotentWrite } from '@medspread/contracts';
 import { z } from 'zod';
 import { PatientId, PatientOnly, StaffId, StaffOnly } from '../auth/auth.guard';
 import type { AuthRequest } from '../auth/auth.service';
@@ -24,7 +24,14 @@ const mealInput = z.strictObject({
   notes: z.string().trim().max(2000).default(''),
   idempotencyKey: idSchema,
 });
-const statusInput = z.strictObject({ status: z.enum(['in-progress', 'completed']) });
+const visitorInput = z.strictObject({
+  visitorName: z.string().trim().min(1).max(120),
+  relation: z.string().trim().min(1).max(120),
+  over18: z.boolean(),
+});
+const singleVisitorInput = visitorInput.extend({ idempotencyKey: idSchema });
+const visitationInput = z.strictObject({ visitors: z.array(visitorInput).min(1), idempotencyKey: idSchema });
+const statusInput = z.strictObject({ status: z.enum(['in-progress', 'completed', 'approved', 'rejected']) });
 
 @Controller('staff')
 export class StaffController {
@@ -108,7 +115,10 @@ export class PatientRequestsController {
   @Post('requests')
   @PatientOnly()
   send(@PatientId() patientId: string, @Body() body: unknown) {
-    return this.requests.send(patientId, typeof body === 'object' && body !== null && 'meal' in body
-      ? parseBody(mealInput, body) : parseBody(messageInput, body));
+    const input = typeof body !== 'object' || body === null ? messageInput
+      : 'visitors' in body ? visitationInput
+        : 'visitorName' in body ? singleVisitorInput
+          : 'meal' in body ? mealInput : messageInput;
+    return this.requests.send(patientId, parseBody<CareRequestInput & IdempotentWrite>(input, body));
   }
 }

@@ -1,14 +1,18 @@
 import { useHookstate } from '@hookstate/core';
 import { Temporal } from '@js-temporal/polyfill';
-import type { CareRequest, MealReplacementInput, ReplacementMeal } from '@medspread/contracts';
+import type { CareRequest, MealReplacementInput, ReplacementMeal, RequestStatus } from '@medspread/contracts';
 import { useEffect } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router';
 import { apiRequest, jsonRequest } from '../api';
 import { errorMessage } from '../catalog/resource';
-import { RequestList, requestRowId } from './RequestList';
+import { RequestList, requestRowId, visitationRowId } from './RequestList';
 import { useRequests } from './request-resource';
 
-const tabs = ['Messages', 'Meal replacements'] as const;
+const tabs = [
+  { name: 'Messages', value: 'messages', label: 'Assigned requests', empty: 'No requests addressed to you yet.' },
+  { name: 'Meal replacements', value: 'meals', label: 'Meal replacement requests', empty: 'No meal replacement requests yet.' },
+  { name: 'Visitors', value: 'visitors', label: 'Visitation requests', empty: 'No visitation requests yet.' },
+] as const;
 const tabId = (index: number) => 'request-tab-' + index;
 const panelId = (index: number) => 'request-panel-' + index;
 
@@ -46,30 +50,57 @@ export function StaffRequests({ dashboard = false }: { dashboard?: boolean }) {
   const inbox = useRequests(dashboard ? '/staff/requests' : '/staff/requests/all');
   const { hash, key } = useLocation();
   const [search, setSearch] = useSearchParams();
-  const active = search.get('tab') === 'meals' ? 1 : 0;
-  const setActive = (index: number) => setSearch(index === 1 ? { tab: 'meals' } : {}, { replace: true });
+  const active = Math.max(0, tabs.findIndex(({ value }) => value === search.get('tab')));
+  const activeTab = tabs[active] ?? tabs[0];
+  const setActive = (index: number) => setSearch(index === 0 ? {} : { tab: tabs[index]!.value }, { replace: true });
   const update = useHookstate({ busy: '', failure: '', confirmation: '' });
   const requests = inbox.data.get({ noproxy: true });
   const waiting = dashboard ? requests?.filter(({ status }) => status === 'sent').length : 0;
   const visible = dashboard ? requests?.filter(({ status }) => status !== 'completed').slice(0, 3)
-    : requests?.filter((request) => ('meal' in request) === (active === 1));
-  const focused = !dashboard && visible?.find(({ id }) => '#' + encodeURIComponent(requestRowId(id)) === hash)?.id;
+    : requests?.filter((request) =>
+      ('visitorName' in request ? 'visitors' : 'meal' in request ? 'meals' : 'messages') === activeTab.value);
+  const anchor = hash.slice(1);
+  const focused = !dashboard && visible?.some((request) => requestRowId(request.id) === anchor ||
+    ('visitorName' in request && visitationRowId(request.parentId) === anchor));
   useEffect(() => {
-    if (focused) document.getElementById(requestRowId(focused))?.focus();
-  }, [focused, key]);
+    if (focused) document.getElementById(anchor)?.focus();
+  }, [anchor, focused, key]);
 
-  async function advance(request: CareRequest) {
-    if (update.busy.get() || request.status === 'completed') return;
-    const status = request.status === 'sent' ? 'in-progress' : 'completed';
+  async function saveStatus(request: CareRequest, status: Exclude<RequestStatus, 'sent'>) {
+    if (update.busy.get()) return;
+    if ('visitorName' in request) document.getElementById(requestRowId(request.id))?.focus();
     update.set({ busy: request.id, failure: '', confirmation: '' });
     try {
-      await inbox.write(() => apiRequest<CareRequest>('/staff/requests/' + encodeURIComponent(request.id), jsonRequest('PUT', { status })));
-      update.confirmation.set(status === 'completed' ? 'Request marked completed.' : 'Request marked in progress.');
+      const saved = await inbox.write(() => apiRequest<CareRequest>('/staff/requests/' + encodeURIComponent(request.id), jsonRequest('PUT', { status })));
+      if ('visitorName' in saved) {
+        const rows = inbox.data.get({ noproxy: true });
+        if (rows) inbox.replace(rows.map((row) => row.id === saved.id ? saved : row));
+      }
+      update.confirmation.set(status === 'approved' ? 'Visitor approved.' : status === 'rejected' ? 'Visitor rejected.'
+        : status === 'completed' ? 'Request marked completed.' : 'Request marked in progress.');
     } catch (error) {
       update.failure.set(errorMessage(error));
     } finally {
       update.busy.set('');
     }
+  }
+
+  function requestAction(request: CareRequest) {
+    const busy = update.busy.get();
+    if ('visitorName' in request) {
+      return request.status === 'sent' && <div className="actions">
+        <button type="button" disabled={!!busy} aria-label={'Approve ' + request.visitorName}
+          onClick={() => void saveStatus(request, 'approved')}>Approve</button>
+        <button className="text-red-800" type="button" disabled={!!busy} aria-label={'Reject ' + request.visitorName}
+          onClick={() => void saveStatus(request, 'rejected')}>Reject</button>
+        {busy === request.id && <span role="status">Updating…</span>}
+      </div>;
+    }
+    const next = request.status === 'sent' ? 'in-progress' : 'completed';
+    return request.status !== 'completed' &&
+      <button type="button" disabled={!!busy} onClick={() => void saveStatus(request, next)}>
+        {busy === request.id ? 'Updating…' : next === 'in-progress' ? 'Mark in progress' : 'Mark completed'}
+      </button>;
   }
 
   const content = <>
@@ -78,12 +109,9 @@ export function StaffRequests({ dashboard = false }: { dashboard?: boolean }) {
     {visible && <>
         {dashboard && <p className="mb-2">{waiting} {waiting === 1 ? 'request' : 'requests'} waiting for review.</p>}
         {!dashboard && active === 1 && <MealPrep requests={visible} />}
-        {visible.length ? <RequestList requests={visible} label={dashboard || active === 0 ? 'Assigned requests' : 'Meal replacement requests'}
-          action={(request) => request.status !== 'completed' &&
-            <button type="button" disabled={!!update.busy.get()} onClick={() => void advance(request)}>
-              {update.busy.get() === request.id ? 'Updating…' : request.status === 'sent' ? 'Mark in progress' : 'Mark completed'}
-            </button>} /> : <p className="muted">
-          {dashboard ? 'No open requests.' : active === 1 ? 'No meal replacement requests yet.' : 'No requests addressed to you yet.'}
+        {visible.length ? <RequestList requests={visible} label={dashboard ? 'Assigned requests' : activeTab.label}
+          action={requestAction} /> : <p className="muted">
+          {dashboard ? 'No open requests.' : activeTab.empty}
         </p>}
     </>}
   </>;
@@ -91,13 +119,13 @@ export function StaffRequests({ dashboard = false }: { dashboard?: boolean }) {
   return <section className={dashboard ? 'card' : 'staff-requests'} aria-label={dashboard ? 'Assigned requests' : 'Staff requests'}>
     <div className="page-heading">
       {dashboard ? <h2>My requests</h2> : <div className="tabs" role="tablist" aria-label="Request types">
-        {tabs.map((tab, index) => <button key={tab} id={tabId(index)} type="button" role="tab"
+        {tabs.map(({ name }, index) => <button key={name} id={tabId(index)} type="button" role="tab"
           aria-selected={index === active} aria-controls={panelId(index)} tabIndex={index === active ? 0 : -1}
           onClick={() => setActive(index)} onKeyDown={(event) => {
             let next: number;
             switch (event.key) {
-              case 'ArrowLeft':
-              case 'ArrowRight': next = 1 - index; break;
+              case 'ArrowLeft': next = (index + tabs.length - 1) % tabs.length; break;
+              case 'ArrowRight': next = (index + 1) % tabs.length; break;
               case 'Home': next = 0; break;
               case 'End': next = tabs.length - 1; break;
               default: return;
@@ -105,7 +133,7 @@ export function StaffRequests({ dashboard = false }: { dashboard?: boolean }) {
             event.preventDefault();
             setActive(next);
             document.getElementById(tabId(next))?.focus();
-          }}>{tab}</button>)}
+          }}>{name}</button>)}
       </div>}
       <button type="button" className={dashboard ? 'ml-auto' : 'staff-requests-refresh'} disabled={inbox.loading.get() || !!update.busy.get()} onClick={() => {
         update.set({ busy: '', failure: '', confirmation: '' });
@@ -117,8 +145,8 @@ export function StaffRequests({ dashboard = false }: { dashboard?: boolean }) {
     </div>
     {update.failure.get() && <p className="error" role="alert">{update.failure.get()}</p>}
     {update.confirmation.get() && <p role="status">{update.confirmation.get()}</p>}
-    {dashboard ? content : tabs.map((tab, index) =>
-      <div key={tab} id={panelId(index)} role="tabpanel" aria-labelledby={tabId(index)} hidden={active !== index} tabIndex={0}>
+    {dashboard ? content : tabs.map(({ name }, index) =>
+      <div key={name} id={panelId(index)} role="tabpanel" aria-labelledby={tabId(index)} hidden={active !== index} tabIndex={0}>
         {active === index && content}
       </div>)}
     {dashboard && <Link className="nav-link mt-3" to="/staff/requests">View all requests</Link>}

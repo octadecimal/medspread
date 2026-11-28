@@ -1,26 +1,29 @@
 import {
-  replacementMeals, type CareRequest, type CareRequestInput, type ReplacementMeal, type RequestRecipient,
+  replacementMeals, type CareRequestInput, type CareRequestResponse, type ReplacementMeal, type RequestRecipient, type VisitorRequestInput,
 } from '@medspread/contracts';
 import { useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { apiRequest, jsonRequest } from '../api';
 import { errorMessage, LoadError, useResource } from '../catalog/resource';
-import { RequestList } from './RequestList';
+import { RequestList, VisitorDetails } from './RequestList';
 import { useRequests } from './request-resource';
 
-type RequestType = 'meal' | 'message';
+const requestTypes = ['meal', 'message', 'visitor'] as const;
+type RequestType = typeof requestTypes[number];
+const requestTitles: Record<RequestType, string> = {
+  meal: 'Meal replacement', message: 'Message staff', visitor: 'Visitation request',
+};
 
 export function PatientRequests() {
   const history = useRequests('/me/requests');
   const [composing, setComposing] = useState<RequestType>();
   const [confirmation, setConfirmation] = useState('');
   const returnFocus = useRef<RequestType>(undefined);
-  const mealButton = useRef<HTMLButtonElement>(null);
-  const messageButton = useRef<HTMLButtonElement>(null);
+  const buttons = useRef<Partial<Record<RequestType, HTMLButtonElement | null>>>({});
   const requests = history.data.get({ noproxy: true });
 
   useLayoutEffect(() => {
     if (composing || !returnFocus.current) return;
-    (returnFocus.current === 'meal' ? mealButton : messageButton).current?.focus();
+    buttons.current[returnFocus.current]?.focus();
   }, [composing]);
 
   function openComposer(type: RequestType) {
@@ -33,8 +36,9 @@ export function PatientRequests() {
     setComposing(undefined);
   }
 
-  function sent(request: CareRequest) {
-    setConfirmation('meal' in request ? 'Meal replacement request sent.' : 'Request sent to ' + request.recipient.name + '.');
+  function sent(request: CareRequestResponse) {
+    setConfirmation('visitors' in request || 'visitorName' in request ? 'Visitation request sent.'
+      : 'meal' in request ? 'Meal replacement request sent.' : 'Request sent to ' + request.recipient.name + '.');
     closeComposer();
   }
 
@@ -42,10 +46,10 @@ export function PatientRequests() {
     <h1>Requests</h1>
     {confirmation && <p className="card" role="status">{confirmation}</p>}
     {composing ? <RequestComposer type={composing} onClose={closeComposer} onSent={sent}
-      save={(input) => history.write(() => apiRequest<CareRequest>('/me/requests', jsonRequest('POST', input)))} />
-      : <div className="card grid gap-2 sm:grid-cols-2">
-        <button ref={mealButton} type="button" onClick={() => openComposer('meal')}>Meal replacement</button>
-        <button ref={messageButton} type="button" onClick={() => openComposer('message')}>Message staff</button>
+      save={(input) => history.write(() => apiRequest<CareRequestResponse>('/me/requests', jsonRequest('POST', input)))} />
+      : <div className="card grid gap-2 sm:grid-cols-3">
+        {requestTypes.map((type) => <button key={type} type="button" ref={(node) => { buttons.current[type] = node; }}
+          onClick={() => openComposer(type)}>{requestTitles[type]}</button>)}
       </div>}
     <section className="card" aria-labelledby="request-history-heading">
       <div className="page-heading">
@@ -60,8 +64,8 @@ export function PatientRequests() {
 }
 
 function RequestComposer({ type, onClose, onSent, save }: {
-  type: RequestType; onClose: () => void; onSent: (request: CareRequest) => void;
-  save: (input: CareRequestInput & { idempotencyKey: string }) => Promise<CareRequest>;
+  type: RequestType; onClose: () => void; onSent: (request: CareRequestResponse) => void;
+  save: (input: CareRequestInput & { idempotencyKey: string }) => Promise<CareRequestResponse>;
 }) {
   const recipients = useResource<RequestRecipient[]>('/me/request-recipients', [], type === 'message');
   const defaults = useResource<{ mealDate: string } | null>('/me/requests/meal-defaults', null, type === 'meal');
@@ -70,6 +74,11 @@ function RequestComposer({ type, onClose, onSent, save }: {
   const [meal, setMeal] = useState<ReplacementMeal | ''>('');
   const [notes, setNotes] = useState('');
   const [message, setMessage] = useState('');
+  const [visitorName, setVisitorName] = useState('');
+  const [relation, setRelation] = useState('');
+  const [over18, setOver18] = useState(false);
+  const [visitors, setVisitors] = useState<{ id: string; details: VisitorRequestInput }[]>([]);
+  const nameInput = useRef<HTMLInputElement>(null);
   const [sending, setSending] = useState(false);
   const [failure, setFailure] = useState('');
   const inFlight = useRef(false);
@@ -79,7 +88,30 @@ function RequestComposer({ type, onClose, onSent, save }: {
   const people = recipients.data.get({ noproxy: true });
   const date = mealDate ?? defaults.data.get()?.mealDate ?? '';
 
-  async function send(event: FormEvent<HTMLFormElement>, input: CareRequestInput | undefined) {
+  const visitor = { visitorName: visitorName.trim(), relation: relation.trim(), over18 };
+  const editingVisitor = Boolean(visitor.visitorName || visitor.relation || over18);
+  let input: CareRequestInput | undefined;
+  if (type === 'visitor' && visitors.length && !editingVisitor) {
+    input = { visitors: visitors.map(({ details }) => details) };
+  } else if (type === 'meal' && meal && date) {
+    input = { meal, mealDate: date, notes: notes.trim() };
+  } else if (type === 'message' && recipientId && message.trim()) {
+    input = { recipientId, message: message.trim() };
+  }
+
+  function clearVisitor() {
+    setVisitorName('');
+    setRelation('');
+    setOver18(false);
+    nameInput.current?.focus();
+  }
+
+  function addVisitor() {
+    setVisitors([...visitors, { id: crypto.randomUUID(), details: visitor }]);
+    clearVisitor();
+  }
+
+  async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (inFlight.current || !input) return;
     const payload = JSON.stringify(input);
@@ -103,7 +135,7 @@ function RequestComposer({ type, onClose, onSent, save }: {
   const submit = <>
     {failure && <p className="error" role="alert">{failure}</p>}
     <button className="primary justify-self-start" type="submit"
-      disabled={sending || (type === 'meal' ? !meal || !date : !recipientId || !message.trim())}>
+      disabled={sending || !input}>
       {sending ? 'Sending…' : 'Send request'}
     </button>
   </>;
@@ -111,14 +143,44 @@ function RequestComposer({ type, onClose, onSent, save }: {
   return <section className="card request-composer" aria-labelledby="request-composer-heading">
     <div className="page-heading">
       <h2 id="request-composer-heading" tabIndex={-1} ref={heading}>
-        {type === 'meal' ? 'Meal replacement' : 'Message staff'}
+        {requestTitles[type]}
       </h2>
       <button type="button" disabled={sending} onClick={onClose}>Cancel</button>
     </div>
-    {type === 'meal' ? defaults.loading.get() ? <p role="status">Loading meal request…</p>
+    {type === 'visitor' ? <form className="grid gap-3" onSubmit={(event) => void send(event)}>
+      <p className="muted">Add each visitor, then send the list as one request. Staff will review each visitor separately.</p>
+      <label>Name
+        <input ref={nameInput} maxLength={120} value={visitorName} readOnly={sending} onChange={(event) => setVisitorName(event.target.value)} />
+      </label>
+      <label>Relation
+        <input maxLength={120} value={relation} readOnly={sending} onChange={(event) => setRelation(event.target.value)} />
+      </label>
+      <label className="inline-check min-h-11 justify-self-start">
+        <input type="checkbox" checked={over18} disabled={sending} onChange={(event) => setOver18(event.target.checked)} /> Over 18
+      </label>
+      <div className="actions">
+        <button type="button" disabled={sending || !visitor.visitorName || !visitor.relation} onClick={addVisitor}>Add visitor</button>
+        {editingVisitor && <button type="button" disabled={sending} onClick={clearVisitor}>Clear visitor fields</button>}
+      </div>
+      {visitors.length > 0 && <>
+        <h3 id="visitors-to-send">Visitors to send</h3>
+        <ul className="visitors-list" aria-labelledby="visitors-to-send">
+          {visitors.map(({ id, details }) => <li key={id} className="visitor-row">
+            <strong className="wrap-anywhere">{details.visitorName}</strong>
+            <VisitorDetails visitor={details} />
+            <button className="justify-self-start" type="button" aria-label={'Remove ' + details.visitorName} disabled={sending}
+              onClick={() => {
+                setVisitors(visitors.filter((visitor) => visitor.id !== id));
+                nameInput.current?.focus();
+              }}>Remove</button>
+          </li>)}
+        </ul>
+        {editingVisitor && <p className="muted">Add this visitor or clear the fields before sending.</p>}
+      </>}
+      {submit}
+    </form> : type === 'meal' ? defaults.loading.get() ? <p role="status">Loading meal request…</p>
       : defaults.failure.get() ? <LoadError message={defaults.failure.get()} retry={defaults.retry} />
-        : <form className="grid gap-3" onSubmit={(event) =>
-          void send(event, meal && date ? { meal, mealDate: date, notes: notes.trim() } : undefined)}>
+        : <form className="grid gap-3" onSubmit={(event) => void send(event)}>
           <label>Meal date
             <input type="date" required value={date} readOnly={sending} onChange={(event) => setMealDate(event.target.value)} />
           </label>
@@ -136,8 +198,7 @@ function RequestComposer({ type, onClose, onSent, save }: {
         </form>
       : recipients.loading.get() ? <p role="status">Loading staff members…</p>
         : recipients.failure.get() ? <LoadError message={recipients.failure.get()} retry={recipients.retry} />
-          : people.length ? <form className="grid gap-3" onSubmit={(event) =>
-            void send(event, recipientId && message.trim() ? { recipientId, message: message.trim() } : undefined)}>
+          : people.length ? <form className="grid gap-3" onSubmit={(event) => void send(event)}>
             <label>Staff member
               <select required value={recipientId} disabled={sending} onChange={(event) => setRecipientId(event.target.value)}>
                 <option value="" disabled>Choose a staff member</option>

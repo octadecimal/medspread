@@ -1,4 +1,4 @@
-import type { CareRequest } from '@medspread/contracts';
+import type { CareRequest, VisitorRequest } from '@medspread/contracts';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -12,7 +12,7 @@ afterEach(() => {
 it('rolls up open meal replacements by requested date and dish and updates after completion', async () => {
   vi.stubGlobal('EventSource', undefined);
   const base = { mealDate: '2026-11-29', meal: 'Hamburger', status: 'sent', notes: '', createdAt: '2026-11-27T12:00:00Z' } as const;
-  let requests: CareRequest[] = [
+  let requests: Exclude<CareRequest, VisitorRequest>[] = [
     { ...base, id: 'later', patientName: 'Later Patient', mealDate: '2026-11-30' },
     { ...base, id: 'sent', patientName: 'Sent Patient' },
     { ...base, id: 'in-progress', patientName: 'In Progress Patient', status: 'in-progress', notes: 'No onions' },

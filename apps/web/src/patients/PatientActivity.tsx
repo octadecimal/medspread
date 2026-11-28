@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router';
 import { LoadError, useResource } from '../catalog/resource';
 import { clinicTimestamp } from '../days/clinic-time';
 import { doseHeadingId, statusLabels } from '../days/dose-checklist';
-import { requestRowId, requestStatusLabels } from '../requests/RequestList';
+import { requestRowId, requestStatusLabel, visitationRowId, visitationSummary, VisitorDetails } from '../requests/RequestList';
 import { patientUrl } from './patient-tabs';
 
 const scheduleLabels: Record<ScheduleActivityAction, string> = {
@@ -18,20 +18,23 @@ const scheduleLabels: Record<ScheduleActivityAction, string> = {
 function ActivityRow({ entry, patientId, timezone }: { entry: PatientActivityEntry; patientId: string; timezone: string }) {
   const dose = entry.kind === 'administration';
   const schedule = entry.kind === 'schedule';
-  const request = entry.kind === 'meal-request' || entry.kind === 'message-request';
+  const visitor = entry.kind === 'visitor-request';
+  const request = !dose && !schedule;
   const zone = dose ? entry.timezone : timezone;
   const title = dose ? (entry.eventKind === 'correction' ? 'Corrected outcome' : 'Recorded outcome')
     : schedule ? scheduleLabels[entry.action]
-      : entry.kind === 'meal-request' ? 'Meal replacement requested' : 'Message request sent';
+      : visitor ? 'Visitation requested' : entry.kind === 'meal-request' ? 'Meal replacement requested' : 'Message request sent';
   const link = dose || schedule
     ? patientUrl(patientId, 'Schedule', entry.dayDate) + (entry.obligationId ? '#' + encodeURIComponent(doseHeadingId(entry.obligationId)) : '')
-    : '/staff/requests' + (entry.kind === 'meal-request' ? '?tab=meals' : '') + '#' + encodeURIComponent(requestRowId(entry.id));
+    : '/staff/requests' + (visitor ? '?tab=visitors' : entry.kind === 'meal-request' ? '?tab=meals' : '') + '#' +
+      encodeURIComponent(visitor ? visitationRowId(entry.id) : requestRowId(entry.id));
   return <li className="patient-activity-entry">
     <header>
       <h3>{title}</h3>
-      {(dose || request) && <span className="status-tag" data-status={entry.status}>
-        {dose ? statusLabels[entry.status] : <><span className="sr-only">Current status · </span>{requestStatusLabels[entry.status]}</>}
-      </span>}
+      {visitor ? <span className="status-tag">{visitationSummary(entry.visitors)}</span>
+        : (dose || request) && <span className="status-tag" data-status={entry.status}>
+          {dose ? statusLabels[entry.status] : <><span className="sr-only">Current status · </span>{requestStatusLabel(entry.status, false)}</>}
+        </span>}
     </header>
     {dose && <p>{[entry.medicationName, 'Dose ' + entry.ordinal].filter(Boolean).join(' · ')}</p>}
     {schedule && <p>Patient day <time dateTime={entry.dayDate}>{entry.dayDate}</time></p>}
@@ -39,6 +42,15 @@ function ActivityRow({ entry, patientId, timezone }: { entry: PatientActivityEnt
       <p>{entry.meal} · <time dateTime={entry.mealDate}>{entry.mealDate}</time></p>
       {entry.notes && <p className="patient-activity-note">{entry.notes}</p>}
     </>}
+    {visitor && <ul className="visitors-list" aria-label="Visitors">
+      {entry.visitors.map((person) => <li key={person.id} className="visitor-row">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <strong className="wrap-anywhere">{person.visitorName}</strong>
+          <span className="status-tag" data-status={person.status}>{requestStatusLabel(person.status, true)}</span>
+        </div>
+        <VisitorDetails visitor={person} />
+      </li>)}
+    </ul>}
     {entry.kind === 'message-request' && <p className="patient-activity-note">{entry.message}</p>}
     <footer>
       <div className="muted">

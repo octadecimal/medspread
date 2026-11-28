@@ -33,7 +33,10 @@ import { CareRequests1795564800010 } from './migrations/CareRequests';
 import { MealReplacementRequests1795564800012 } from './migrations/MealReplacementRequests';
 import { CorrectionMedicationSnapshot1795564800013 } from './migrations/CorrectionMedicationSnapshot';
 import { ScheduleOverrides1795564800015 } from './migrations/ScheduleOverrides';
-import { CareRequestEntity, StaffMemberEntity } from '../requests/request.entities';
+import { VisitorRequests1795564800019 } from './migrations/VisitorRequests';
+import { VisitationBatches1795564800020 } from './migrations/VisitationBatches';
+import { VisitorRejections1795564800021 } from './migrations/VisitorRejections';
+import { CareRequestEntity, StaffMemberEntity, VisitationRequestEntity } from '../requests/request.entities';
 
 export function databaseOptions(database: string): DataSourceOptions {
   return {
@@ -49,7 +52,7 @@ export function databaseOptions(database: string): DataSourceOptions {
       MedicationSeparationEntity, MedicationWindowEntity, MeetingEntity,
       PatientEntity, PatientRegimenRevisionEntity, PatientMeetingRevisionEntity, PatientWindowRevisionEntity,
       DayPlanEntity, DayMedicationEntity, DayMeetingEntity, DoseObligationEntity, MutationReceiptEntity, ScheduleProposalEntity,
-      AdministrationEventEntity, AdministrationDiscrepancyEntity, StaffMemberEntity, CareRequestEntity,
+      AdministrationEventEntity, AdministrationDiscrepancyEntity, StaffMemberEntity, CareRequestEntity, VisitationRequestEntity,
       NotificationDeliveryEntity, NotificationDeviceEntity, NotificationPreferenceEntity,
       GroupAttendanceEntity,
       PatientScheduleActivityEntity,
@@ -74,6 +77,9 @@ export function databaseOptions(database: string): DataSourceOptions {
       PatientPasswords1795564800017,
       MeetingWeekdays1795564800017,
       CustomEvents1795564800018,
+      VisitorRequests1795564800019,
+      VisitationBatches1795564800020,
+      VisitorRejections1795564800021,
     ],
   };
 }

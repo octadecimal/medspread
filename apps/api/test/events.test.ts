@@ -6,10 +6,12 @@ import type { EventAudience } from '@medspread/contracts';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { CustomEvents1795564800018 } from '../src/database/migrations/CustomEvents';
 import { myDayChanges } from '../src/days/my-day-changes';
 import { createApp } from '../src/main';
 import { readNotificationCandidates } from '../src/notifications/notification-candidates';
 import { PatientEntity } from '../src/patients/patient.entities';
+import { rollBackTo } from './roll-back-to';
 import { staffSession } from './staff-session';
 
 let folder: string;
@@ -252,7 +254,9 @@ it('keeps grouped attendance on cancellation and rejects data-losing rollback be
   expect(remaining.participants).toMatchObject([{ patientId: second }]);
   const database = app.get(DataSource);
   expect(await database.query('SELECT status FROM group_attendance')).toEqual([{ status: 'attended' }]);
+  await rollBackTo(database, CustomEvents1795564800018.name);
   await expect(database.undoLastMigration()).rejects.toThrow('Custom events cannot be represented');
+  await database.runMigrations();
   await api.post('/api/debug/seed-patient').expect(204);
   expect(await database.query('SELECT meeting_id FROM patient_meeting_revision WHERE meeting_id = ?', [event.id])).toEqual([]);
   await api.delete('/api/debug/database').expect(204);

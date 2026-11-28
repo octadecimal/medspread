@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { Temporal } from '@js-temporal/polyfill';
 import type {
-  CareRequest, CareRequestInput, IdempotentWrite, MealReplacementInput, RequestRecipient, RequestStatus, StaffMember,
+  CareRequest, CareRequestInput, CareRequestResponse, IdempotentWrite, MealReplacementInput, RequestRecipient,
+  RequestStatus, StaffMember, VisitorRequest,
 } from '@medspread/contracts';
 import { ConflictException, Inject, Injectable, NotFoundException, type MessageEvent } from '@nestjs/common';
 import { Subject, filter, map } from 'rxjs';
@@ -12,12 +13,13 @@ import { clinicSettings } from '../days/days.service';
 import { availableAccountUsername } from '../patients/patient-username';
 import { findPatient, requireActivePatient } from '../patients/patients.service';
 import { localDateAt } from '../scheduling/schedule-time';
-import { CareRequestEntity, StaffMemberEntity } from './request.entities';
+import { CareRequestEntity, StaffMemberEntity, VisitationRequestEntity } from './request.entities';
 
 type Owner = 'patient_id' | 'recipient_id' | 'staff';
-type RequestRow = Pick<CareRequestEntity, 'id' | 'status' | 'createdAt'> & { patientName: string } & (
-  { recipientId: string; name: string; jobTitle: string; message: string; meal: null }
-  | (Required<MealReplacementInput> & { recipientId: null })
+type RequestRow = Pick<CareRequestEntity, 'id' | 'createdAt'> & { patientName: string } & (
+  { recipientId: string; name: string; jobTitle: string; message: string; visitorName: null; status: RequestStatus }
+  | (Required<MealReplacementInput> & { recipientId: null; visitorName: null; status: RequestStatus })
+  | (Omit<VisitorRequest, 'over18'> & { recipientId: null; over18: 0 | 1 })
 );
 
 function recipient({ id, name, jobTitle }: RequestRecipient): RequestRecipient {
@@ -28,7 +30,9 @@ async function readRequests(manager: EntityManager, owner: Owner, ownerId: strin
   const scope = owner === 'staff' ? '(r.recipient_id = ? OR r.recipient_id IS NULL)' : `r.${owner} = ?`;
   const rows: RequestRow[] = await manager.query(`
     SELECT r.id, r.message, r.status, r.created_at AS createdAt, p.name AS patientName,
-      r.recipient_id AS recipientId, s.name, s.job_title AS jobTitle, r.meal_date AS mealDate, r.meal, r.notes
+      r.recipient_id AS recipientId, s.name, s.job_title AS jobTitle, r.meal_date AS mealDate, r.meal, r.notes,
+      r.visitor_name AS visitorName, r.relation, r.over_18 AS over18,
+      r.visitation_id AS parentId, r.visitation_position AS position
     FROM care_request r
     JOIN patient p ON p.id = r.patient_id
     LEFT JOIN staff_member s ON s.id = r.recipient_id
@@ -38,6 +42,10 @@ async function readRequests(manager: EntityManager, owner: Owner, ownerId: strin
   return rows.map((row) => {
     const { id, status, createdAt, patientName } = row;
     const common = { id, status, createdAt, patientName };
+    if (row.visitorName !== null) {
+      const { visitorName, relation, over18, parentId, position } = row;
+      return { ...common, status: row.status, visitorName, relation, over18: over18 === 1, parentId, position };
+    }
     return row.recipientId === null
       ? { ...common, mealDate: row.mealDate, meal: row.meal, notes: row.notes }
       : { ...common, message: row.message, recipient: { id: row.recipientId, name: row.name, jobTitle: row.jobTitle } };
@@ -95,14 +103,25 @@ export class RequestsService {
     );
   }
 
-  async send(patientId: string, input: CareRequestInput & IdempotentWrite): Promise<CareRequest> {
+  async send(patientId: string, input: CareRequestInput & IdempotentWrite): Promise<CareRequestResponse> {
     let inserted = false;
-    const result = await idempotentWrite<CareRequest>(this.database, 'care-request:send:' + patientId, input, async (manager) => {
+    const result = await idempotentWrite<CareRequestResponse>(this.database, 'care-request:send:' + patientId, input, async (manager) => {
       const patient = await findPatient(manager, patientId);
       requireActivePatient(patient);
       const record = { id: randomUUID(), patientId, createdAt: new Date().toISOString(), status: 'sent' as const };
       const { id, createdAt, status } = record;
       const common = { id, createdAt, status, patientName: patient.name };
+      if ('visitors' in input || 'visitorName' in input) {
+        const people = 'visitors' in input ? input.visitors : [input];
+        const visitors = people.map(({ visitorName, relation, over18 }, position) => ({
+          ...common, id: people.length === 1 ? id : randomUUID(), visitorName, relation, over18, parentId: id, position,
+        }));
+        await manager.insert(VisitationRequestEntity, { id, patientId, createdAt });
+        await manager.insert(CareRequestEntity, visitors.map((visitor) => ({ ...visitor, patientId })));
+        inserted = true;
+        return 'visitors' in input ? { id, patientName: patient.name, createdAt, visitors }
+          : { ...common, visitorName: input.visitorName, relation: input.relation, over18: input.over18 };
+      }
       if ('meal' in input) {
         const { mealDate, meal, notes = '' } = input;
         await manager.insert(CareRequestEntity, { ...record, mealDate, meal, notes });
@@ -124,12 +143,17 @@ export class RequestsService {
     const { item, patientId, recipientId } = await onConnection(this.database, () => this.database.transaction(async (manager) => {
       const [item] = await readRequests(manager, 'staff', staffId, id);
       if (!item) throw new NotFoundException('Request not found.');
+      const visitorDecision = status === 'approved' || status === 'rejected';
+      const updated = 'visitorName' in item
+        ? visitorDecision ? { ...item, status } : undefined
+        : visitorDecision ? undefined : { ...item, status };
+      if (!updated) throw new ConflictException('That status is unavailable for this request.');
       if (item.status === status) return { item };
-      const previous = status === 'in-progress' ? 'sent' : 'in-progress';
+      const previous = status === 'completed' ? 'in-progress' : 'sent';
       if (item.status !== previous) throw new ConflictException('This request has changed. Refresh to see its current status.');
       const { patientId, recipientId } = await manager.findOneByOrFail(CareRequestEntity, { id });
       await manager.update(CareRequestEntity, { id }, { status });
-      return { item: { ...item, status }, patientId, recipientId };
+      return { item: updated, patientId, recipientId };
     }));
     if (patientId !== undefined) this.changes.next({ patient_id: patientId, recipient_id: recipientId });
     return item;

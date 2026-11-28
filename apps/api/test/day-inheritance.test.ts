@@ -5,8 +5,10 @@ import { join } from 'node:path';
 import type { MedicationInput } from '@medspread/contracts';
 import { DataSource } from 'typeorm';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { MeetingWeekdays1795564800017 } from '../src/database/migrations/MeetingWeekdays';
 import { DaysService } from '../src/days/days.service';
 import { createApp } from '../src/main';
+import { rollBackTo } from './roll-back-to';
 import { staffSession } from './staff-session';
 
 const settings = { timezone: 'America/Los_Angeles', medicationWindow: { start: '08:00', end: '19:00' } };
@@ -440,6 +442,6 @@ it('refuses to roll back weekdays still present in a patient day snapshot', asyn
   }).expect(200);
   const database = app.get(DataSource);
   await database.query("UPDATE patient_meeting_revision SET rules = json_remove(rules, '$.weekdays') WHERE rules IS NOT NULL");
-  await database.undoLastMigration();
+  await rollBackTo(database, MeetingWeekdays1795564800017.name);
   await expect(database.undoLastMigration()).rejects.toThrow('Event weekdays cannot be represented');
 });

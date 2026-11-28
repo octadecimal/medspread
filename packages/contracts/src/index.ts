@@ -83,7 +83,7 @@ export interface StaffMember extends RequestRecipient {
   username: string;
 }
 
-export type RequestStatus = 'sent' | 'in-progress' | 'completed';
+export type RequestStatus = 'sent' | 'in-progress' | 'completed' | 'approved' | 'rejected';
 
 export const replacementMeals = ['Hamburger', 'Chicken & Rice', 'Grilled Cheese'] as const;
 export type ReplacementMeal = typeof replacementMeals[number];
@@ -94,14 +94,32 @@ export interface MealReplacementInput {
   notes?: string;
 }
 
-export type CareRequestInput = { recipientId: string; message: string } | MealReplacementInput;
+export interface VisitorRequestInput {
+  visitorName: string;
+  relation: string;
+  over18: boolean;
+}
 
-export type CareRequest = {
-  id: string;
-  patientName: string;
-  status: RequestStatus;
-  createdAt: string;
-} & ({ recipient: RequestRecipient; message: string } | Required<MealReplacementInput>);
+export interface VisitationRequestInput {
+  visitors: VisitorRequestInput[];
+}
+
+export type CareRequestInput = { recipientId: string; message: string } | MealReplacementInput | VisitorRequestInput | VisitationRequestInput;
+
+type RequestDetails = { id: string; patientName: string; createdAt: string };
+
+export type VisitorRequest = RequestDetails & VisitorRequestInput & {
+  status: 'sent' | 'approved' | 'rejected';
+  parentId: string;
+  position: number;
+};
+
+export type VisitationRequest = RequestDetails & { visitors: VisitorRequest[] };
+
+export type CareRequest = VisitorRequest | (RequestDetails & { status: RequestStatus } &
+  ({ recipient: RequestRecipient; message: string } | Required<MealReplacementInput>));
+
+export type CareRequestResponse = CareRequest | Omit<VisitorRequest, 'parentId' | 'position'> | VisitationRequest;
 
 export interface PatientInput {
   name: string;

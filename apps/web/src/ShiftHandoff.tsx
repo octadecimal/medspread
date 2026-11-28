@@ -8,6 +8,7 @@ import { useDayRefresh } from './days/day-refresh';
 import { clinicDate } from './days/day-store';
 import { doseHeadingId } from './days/dose-checklist';
 import { patientUrl } from './patients/patient-tabs';
+import { groupRequests, requestStatusLabel, visitationRowId, VisitorDetails } from './requests/RequestList';
 
 const linkClass = 'font-semibold text-blue-800 underline';
 const outcomes: Record<AdministrationStatus, string> = {
@@ -81,7 +82,7 @@ function ScheduleReview({ date, timezone }: { date: string; timezone: string }) 
 
 function OpenRequests({ timezone }: { timezone: string }) {
   const resource = useResource<CareRequest[]>('/staff/requests/all', []);
-  const rows = resource.data.get({ noproxy: true }).filter(({ status }) => status !== 'completed');
+  const rows = groupRequests(resource.data.get({ noproxy: true }).filter(({ status }) => status === 'sent' || status === 'in-progress'));
   const loading = resource.loading.get();
   const failure = resource.failure.get();
   return <section className="card" aria-labelledby="handoff-requests">
@@ -90,14 +91,22 @@ function OpenRequests({ timezone }: { timezone: string }) {
       Open requests could not be loaded. {failure} Use Refresh handoff to retry.
     </p> : rows.length ? <ul className="daily-list">
       {rows.map((row) => <li key={row.id}>
-        <strong>{row.patientName}</strong> · {row.status === 'sent' ? 'Sent' : 'In progress'}
-        {'meal' in row ? <>
+        <strong>{row.patientName}</strong> · {'visitors' in row
+          ? row.visitors.length + (row.visitors.length === 1 ? ' visitor' : ' visitors') + ' pending approval'
+          : requestStatusLabel(row.status, false)}
+        {'visitors' in row ? <ul className="visitors-list" aria-label="Pending visitors">
+          {row.visitors.map((visitor) => <li key={visitor.id} className="visitor-row">
+            <strong className="wrap-anywhere">{visitor.visitorName}</strong>
+            <VisitorDetails visitor={visitor} />
+          </li>)}
+        </ul> : 'meal' in row ? <>
           <p>{row.meal} replacement · <time dateTime={row.mealDate}>{row.mealDate}</time></p>
           {row.notes && <p className="whitespace-pre-wrap">{row.notes}</p>}
         </> : <p className="whitespace-pre-wrap">{row.message}</p>}
         <p className="muted">Requested <Timestamp instant={row.createdAt} timezone={timezone} /></p>
-        <Link className={linkClass} to={'meal' in row ? '/staff/requests?tab=meals' : '/staff/requests'}>
-          {'meal' in row ? 'Meal replacement requests' : 'Messages'}
+        <Link className={linkClass} to={'visitors' in row ? '/staff/requests?tab=visitors#' + encodeURIComponent(visitationRowId(row.id))
+          : 'meal' in row ? '/staff/requests?tab=meals' : '/staff/requests'}>
+          {'visitors' in row ? 'Visitation requests' : 'meal' in row ? 'Meal replacement requests' : 'Messages'}
         </Link>
       </li>)}
     </ul> : <p className="muted">No open requests.</p>}

@@ -26,7 +26,7 @@ test('open patient history, staff dashboard and staff list update across session
     await expect(dashboard.getByText('0 requests waiting for review.')).toBeVisible();
     const messages = inbox.getByRole('tab', { name: 'Messages' });
     const meals = inbox.getByRole('tab', { name: 'Meal replacements' });
-    await expect(inbox.getByRole('tab')).toHaveText(['Messages', 'Meal replacements']);
+    await expect(inbox.getByRole('tab')).toHaveText(['Messages', 'Meal replacements', 'Visitors']);
     await expect(messages).toHaveAttribute('aria-selected', 'true');
     await messages.focus();
     await messages.press('ArrowRight');
@@ -329,4 +329,139 @@ mobileTest('patient sends a request on mobile and the named staff member complet
   await expect(page.getByRole('heading', { name: 'My Day' })).toBeVisible();
   await requests.click();
   await expect(history.getByText('Completed', { exact: true })).toHaveCount(4);
+});
+
+test('patient submits a batch and staff decides separately for each visitor', async ({ page, browser, baseURL }) => {
+  const patient = await browser.newPage({ baseURL, viewport: { width: 390, height: 670 } });
+  try {
+    await expect(await page.request.post('/api/auth/login', {
+      data: { username: 'test.doctor', password: 'test' },
+    })).toBeOK();
+    const created = await page.request.post('/api/patients', {
+      data: { name: 'Visitation Example', password: 'test', medicationWindow: null, idempotencyKey: randomUUID() },
+    });
+    expect(created.status()).toBe(201);
+    const { id, username } = await created.json();
+    await expect(await patient.request.post('/api/auth/login', { data: { username, password: 'test' } })).toBeOK();
+    await Promise.all([patient.goto('/requests'), page.goto('/staff/requests')]);
+
+    const messages = page.getByRole('tab', { name: 'Messages' });
+    const visitors = page.getByRole('tab', { name: 'Visitors' });
+    await messages.press('End');
+    await expect(visitors).toBeFocused();
+    await expect(visitors).toHaveAttribute('aria-selected', 'true');
+    await expect(page).toHaveURL('/staff/requests?tab=visitors');
+
+    const open = patient.getByRole('button', { name: 'Visitation request' });
+    const send = patient.getByRole('button', { name: 'Send request' });
+    const add = patient.getByRole('button', { name: 'Add visitor' });
+    const name = patient.getByRole('textbox', { name: 'Name', exact: true });
+    const relation = patient.getByRole('textbox', { name: 'Relation', exact: true });
+    const over18 = patient.getByRole('checkbox', { name: 'Over 18' });
+    const draft = patient.getByRole('list', { name: 'Visitors to send' });
+    await open.click();
+    await expect(patient.getByRole('heading', { name: 'Visitation request' })).toBeFocused();
+    await expect(send).toBeDisabled();
+    await expect(over18).not.toBeChecked();
+    await name.fill('Robin Rivera');
+    await expect(add).toBeDisabled();
+    await relation.fill('Friend');
+    await add.click();
+    await expect(name).toBeFocused();
+    await expect(name).toHaveValue('');
+    await expect(draft.getByText('Robin Rivera')).toBeVisible();
+    await expect(send).toBeEnabled();
+
+    await name.fill('Unfinished visitor');
+    await expect(send).toBeDisabled();
+    await patient.getByRole('button', { name: 'Clear visitor fields' }).click();
+    await expect(send).toBeEnabled();
+
+    await name.fill('Remove Me');
+    await relation.fill('Friend');
+    await add.click();
+    await draft.getByRole('button', { name: 'Remove Remove Me' }).click();
+    await expect(draft.getByRole('listitem')).toHaveCount(1);
+
+    await name.fill('Jamie Rivera');
+    await relation.fill('Sibling');
+    await over18.check();
+    await add.click();
+    await expect(over18).not.toBeChecked();
+    await expect(draft.getByRole('listitem')).toHaveCount(2);
+    await expect(page.getByText('No visitation requests yet.')).toBeVisible();
+
+    const attempts: { visitors: unknown[]; idempotencyKey: string }[] = [];
+    await patient.route('**/api/me/requests', async (route) => {
+      if (route.request().method() !== 'POST') return route.continue();
+      attempts.push(route.request().postDataJSON());
+      if (attempts.length !== 1) return route.continue();
+      await route.fetch();
+      await route.abort();
+    });
+    await send.click();
+    await expect(patient.getByRole('alert')).toContainText('Check your connection and try again.');
+    await expect(draft.getByRole('listitem')).toHaveCount(2);
+    await send.click();
+    await expect(patient.getByText('Visitation request sent.')).toHaveRole('status');
+    await expect(open).toBeFocused();
+    expect(attempts).toHaveLength(2);
+    expect(attempts[0]).toEqual(attempts[1]);
+    expect(attempts[0]?.visitors).toEqual([
+      { visitorName: 'Robin Rivera', relation: 'Friend', over18: false },
+      { visitorName: 'Jamie Rivera', relation: 'Sibling', over18: true },
+    ]);
+
+    const inbox = page.getByRole('list', { name: 'Visitation requests' });
+    const card = inbox.locator(':scope > li');
+    await expect(card).toHaveCount(1);
+    const people = card.getByRole('list', { name: 'Visitors' });
+    const robin = people.getByRole('listitem').filter({ hasText: 'Robin Rivera' });
+    const jamie = people.getByRole('listitem').filter({ hasText: 'Jamie Rivera' });
+    await expect(robin).toContainText('Over 18 · No');
+    await expect(jamie).toContainText('Over 18 · Yes');
+    await expect(robin).toContainText('Pending approval');
+    await expect(robin.getByRole('button', { name: 'Approve Robin Rivera' })).toBeEnabled();
+    await robin.getByRole('button', { name: 'Reject Robin Rivera' }).click();
+    await expect(page.getByText('Visitor rejected.')).toHaveRole('status');
+    await expect(robin).toBeFocused();
+    await expect(robin.getByText('Rejected', { exact: true })).toBeVisible();
+    await expect(robin.getByRole('button')).toHaveCount(0);
+    await expect(jamie.getByText('Pending approval', { exact: true })).toBeVisible();
+
+    const history = patient.getByRole('list', { name: 'Request history' });
+    await expect(history.locator(':scope > li')).toHaveCount(1);
+    await expect(history.getByText('0 approved · 1 rejected · 1 pending')).toBeVisible();
+    const historyVisitors = history.getByRole('list', { name: 'Visitors' });
+    await expect(historyVisitors.getByRole('listitem').filter({ hasText: 'Robin Rivera' }).getByText('Rejected', { exact: true })).toBeVisible();
+    await expect(historyVisitors.getByRole('listitem').filter({ hasText: 'Jamie Rivera' })).toContainText('Pending approval');
+    const childAnchor = await robin.getAttribute('id');
+    await page.goto('/staff/handoff');
+    const openRequests = page.getByRole('region', { name: 'Open requests' });
+    await expect(openRequests.getByText(/Jamie Rivera/)).toBeVisible();
+    await expect(openRequests.getByText(/Robin Rivera/)).toHaveCount(0);
+    await openRequests.getByRole('link', { name: 'Visitation requests' }).click();
+    await jamie.getByRole('button', { name: 'Approve Jamie Rivera' }).click();
+    await expect(page.getByText('Visitor approved.')).toHaveRole('status');
+    await expect(jamie).toBeFocused();
+    await expect(jamie.getByText('Approved', { exact: true })).toBeVisible();
+    await expect(jamie.getByRole('button')).toHaveCount(0);
+    await expect(history.getByText('1 approved · 1 rejected')).toBeVisible();
+    await page.goto('/staff/handoff');
+    await expect(openRequests.getByText('No open requests.')).toBeVisible();
+    await page.goto('/patients/' + id + '/activity');
+    const activity = page.getByRole('list', { name: 'Activity entries' }).locator(':scope > li')
+      .filter({ has: page.getByRole('heading', { name: 'Visitation requested' }) });
+    await expect(activity).toHaveCount(1);
+    await expect(activity).toContainText('1 approved · 1 rejected');
+    await expect(activity.getByText('Rejected', { exact: true })).toBeVisible();
+    await expect(activity).toContainText('Jamie Rivera');
+    await activity.getByRole('link', { name: 'Open request' }).click();
+    await expect(visitors).toHaveAttribute('aria-selected', 'true');
+    await expect(card).toBeFocused();
+    await page.goto('/staff/requests?tab=visitors#' + childAnchor);
+    await expect(robin).toBeFocused();
+  } finally {
+    await patient.close();
+  }
 });

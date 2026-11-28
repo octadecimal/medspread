@@ -7,6 +7,8 @@ import { DataSource } from 'typeorm';
 import { expect, it, vi } from 'vitest';
 import { databaseOptions } from '../src/database/data-source';
 import { MealReplacementRequests1795564800012 } from '../src/database/migrations/MealReplacementRequests';
+import { VisitationBatches1795564800020 } from '../src/database/migrations/VisitationBatches';
+import { VisitorRequests1795564800019 } from '../src/database/migrations/VisitorRequests';
 import { createApp } from '../src/main';
 import { rollBackTo } from './roll-back-to';
 
@@ -177,6 +179,185 @@ it('shares meal replacements with all staff while keeping patient history privat
     });
   } finally {
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    await app.close();
+  }
+});
+
+it('shares visitor requests with staff and approves only the selected visitor', async () => {
+  vi.stubEnv('NODE_ENV', 'development');
+  const app = await createApp(':memory:');
+  const login = async (username: string) => {
+    const agent = request.agent(app.getHttpServer());
+    await agent.post('/api/auth/login').send({ username, password: 'test' }).expect(200);
+    return agent;
+  };
+  const key = () => ({ idempotencyKey: randomUUID() });
+  const path = '/api/me/requests';
+  try {
+    await app.init();
+    const doctor = await login('test.doctor');
+    const nurse = await login('test.nurse');
+    const addPatient = async (name: string) => {
+      const { body } = await doctor.post('/api/patients')
+        .send({ name, password: 'test', medicationWindow: null, ...key() }).expect(201);
+      return { agent: await login(body.username), id: body.id };
+    };
+    const { agent: patient, id: patientId } = await addPatient('Visitor Example');
+    const { agent: otherPatient } = await addPatient('Other Visitor Example');
+    const visitor = { visitorName: '  Robin Rivera  ', relation: '  Friend  ', over18: false, ...key() };
+    for (const invalid of [
+      { ...visitor, visitorName: '  ' }, { ...visitor, relation: 'x'.repeat(121) },
+      { ...visitor, over18: 'false' }, { ...visitor, over18: undefined }, { ...visitor, patientId },
+      { ...visitor, meal: 'Hamburger', mealDate: '2026-11-27' },
+    ]) {
+      await patient.post(path).send(invalid).expect(400);
+    }
+    const { body: first } = await patient.post(path).send(visitor).expect(201);
+    expect(first).toMatchObject({
+      patientName: 'Visitor Example', visitorName: 'Robin Rivera', relation: 'Friend', over18: false, status: 'sent',
+    });
+    await patient.post(path).send(visitor).expect(201, first);
+    const firstRow = { ...first, parentId: first.id, position: 0 };
+    const { body: second } = await patient.post(path)
+      .send({ visitorName: 'Jamie Rivera', relation: 'Sibling', over18: true, ...key() }).expect(201);
+    const secondRow = { ...second, parentId: second.id, position: 0 };
+    const { body: meal } = await patient.post(path)
+      .send({ meal: 'Hamburger', mealDate: '2026-11-27', ...key() }).expect(201);
+    await patient.get(path).expect(200, []);
+    await otherPatient.get(path + '/all').expect(200, []);
+    await nurse.get('/api/staff/requests').expect(200, []);
+    await doctor.get('/api/staff/requests/all').expect(200).expect(({ body }) => {
+      expect(body).toHaveLength(3);
+      expect(body).toEqual(expect.arrayContaining([firstRow, secondRow, meal]));
+    });
+    const approval = '/api/staff/requests/' + first.id;
+    await patient.put(approval).send({ status: 'approved' }).expect(403);
+    await nurse.put(approval).send({ status: 'in-progress' }).expect(409);
+    await nurse.put('/api/staff/requests/' + meal.id).send({ status: 'approved' }).expect(409);
+    await nurse.put('/api/staff/requests/' + meal.id).send({ status: 'rejected' }).expect(409);
+    const approved = { ...firstRow, status: 'approved' };
+    await nurse.put(approval).send({ status: 'approved' }).expect(200, approved);
+    await doctor.put(approval).send({ status: 'approved' }).expect(200, approved);
+    await patient.get(path + '/all').expect(200).expect(({ body }) => {
+      expect(body).toHaveLength(3);
+      expect(body).toEqual(expect.arrayContaining([approved, secondRow, meal]));
+    });
+    await nurse.get('/api/patients/' + patientId + '/activity').expect(200).expect(({ body }) => {
+      expect(body.entries).toEqual(expect.arrayContaining([
+        expect.objectContaining({
+          kind: 'visitor-request', id: first.id, visitors: [expect.objectContaining({
+            id: first.id, visitorName: first.visitorName, relation: first.relation, over18: false, status: 'approved',
+          })],
+        }),
+      ]));
+    });
+    const database = app.get(DataSource);
+    await rollBackTo(database, VisitorRequests1795564800019.name);
+    await expect(database.undoLastMigration()).rejects.toThrow('Visitor requests cannot be represented');
+    await database.runMigrations();
+    await patient.post(path).send(visitor).expect(201, first);
+    await patient.get(path + '/all').expect(200).expect(({ body }) => {
+      expect(body).toHaveLength(3);
+      expect(body).toEqual(expect.arrayContaining([approved, secondRow, meal]));
+    });
+    expect(await database.query('PRAGMA foreign_key_check')).toEqual([]);
+  } finally {
+    vi.unstubAllEnvs();
+    await app.close();
+  }
+});
+
+it('submits a batch atomically and keeps approval on each visitor', async () => {
+  vi.stubEnv('NODE_ENV', 'development');
+  const app = await createApp(':memory:');
+  const login = async (username: string) => {
+    const agent = request.agent(app.getHttpServer());
+    await agent.post('/api/auth/login').send({ username, password: 'test' }).expect(200);
+    return agent;
+  };
+  const path = '/api/me/requests';
+  try {
+    await app.init();
+    const staff = await login('test.nurse');
+    const { body: person } = await staff.post('/api/patients').send({
+      name: 'Batch Example', password: 'test', medicationWindow: null, idempotencyKey: randomUUID(),
+    }).expect(201);
+    const patient = await login(person.username);
+    const visitors = [
+      { visitorName: '  Robin Rivera  ', relation: '  Friend  ', over18: false },
+      { visitorName: 'Jamie Rivera', relation: 'Sibling', over18: true },
+    ];
+    const payload = { visitors, idempotencyKey: randomUUID() };
+    await patient.post(path).send({ ...payload, visitors: [] }).expect(400);
+    await patient.post(path).send({
+      ...payload, visitors: [visitors[0], { ...visitors[1], over18: 'false' }],
+    }).expect(400);
+    await patient.get(path + '/all').expect(200, []);
+    const { body: batch } = await patient.post(path).send(payload).expect(201);
+    const [robin, jamie] = batch.visitors;
+    expect(robin).toMatchObject({
+      visitorName: 'Robin Rivera', relation: 'Friend', over18: false, status: 'sent', parentId: batch.id, position: 0,
+    });
+    expect(jamie).toMatchObject({
+      visitorName: 'Jamie Rivera', relation: 'Sibling', over18: true, status: 'sent', parentId: batch.id, position: 1,
+    });
+    expect(robin.id).not.toBe(jamie.id);
+    await patient.post(path).send(payload).expect(201, batch);
+    await patient.post(path).send({ ...payload, visitors: visitors.toReversed() }).expect(409);
+    const db = app.get(DataSource);
+    expect(await db.query('SELECT id FROM visitation_request WHERE patient_id = ?', [person.id])).toEqual([{ id: batch.id }]);
+    expect(await db.query('SELECT key FROM mutation_receipt WHERE key = ?', [payload.idempotencyKey]))
+      .toEqual([{ key: payload.idempotencyKey }]);
+
+    const failing = { visitors: [visitors[0], { ...visitors[1], visitorName: 'Unwritable Visitor' }], idempotencyKey: randomUUID() };
+    await db.query(`CREATE TEMP TRIGGER reject_visitor BEFORE INSERT ON care_request
+      WHEN NEW.visitor_name = 'Unwritable Visitor' BEGIN SELECT RAISE(ABORT, 'test visitor insert failure'); END`);
+    await patient.post(path).send(failing).expect(500);
+    await db.query('DROP TRIGGER reject_visitor');
+    expect(await db.query('SELECT id FROM visitation_request WHERE patient_id = ?', [person.id])).toEqual([{ id: batch.id }]);
+    expect(await db.query('SELECT key FROM mutation_receipt WHERE key = ?', [failing.idempotencyKey])).toEqual([]);
+
+    await staff.put('/api/staff/requests/' + batch.id).send({ status: 'approved' }).expect(404);
+    const approved = { ...robin, status: 'approved' };
+    await staff.put('/api/staff/requests/' + robin.id).send({ status: 'approved' }).expect(200, approved);
+    await patient.get(path + '/all').expect(200).expect(({ body }) => {
+      expect(body).toHaveLength(2);
+      expect(body).toEqual(expect.arrayContaining([approved, jamie]));
+    });
+    await staff.get('/api/patients/' + person.id + '/activity').expect(200).expect(({ body }) => {
+      expect(body.entries.filter(({ kind }: { kind: string }) => kind === 'visitor-request')).toEqual([
+        expect.objectContaining({ id: batch.id, visitors: [
+          expect.objectContaining({ id: robin.id, status: 'approved', over18: false }),
+          expect.objectContaining({ id: jamie.id, status: 'sent', over18: true }),
+        ] }),
+      ]);
+    });
+    await rollBackTo(db, VisitationBatches1795564800020.name);
+    await expect(db.undoLastMigration()).rejects.toThrow('Visitation batches cannot be represented');
+    await db.runMigrations();
+    await patient.post(path).send(payload).expect(201, batch);
+
+    const review = (id: string, status: string) => staff.put('/api/staff/requests/' + id).send({ status });
+    const rejected = { ...jamie, status: 'rejected' };
+    await review(jamie.id, 'rejected').expect(200, rejected);
+    await review(jamie.id, 'rejected').expect(200, rejected);
+    await review(jamie.id, 'approved').expect(409);
+    await review(robin.id, 'rejected').expect(409);
+    await patient.put('/api/staff/requests/' + jamie.id).send({ status: 'rejected' }).expect(403);
+    await patient.get(path + '/all').expect(200).expect(({ body }) => {
+      expect(body).toHaveLength(2);
+      expect(body).toEqual(expect.arrayContaining([approved, rejected]));
+    });
+    await staff.get('/api/patients/' + person.id + '/activity').expect(200).expect(({ body }) => {
+      expect(body.entries.find(({ id }: { id: string }) => id === batch.id).visitors).toEqual([
+        expect.objectContaining({ id: robin.id, status: 'approved' }),
+        expect.objectContaining({ id: jamie.id, status: 'rejected' }),
+      ]);
+    });
+    await expect(db.undoLastMigration()).rejects.toThrow('Rejected visitors cannot be represented');
+    expect(await db.query('PRAGMA foreign_key_check')).toEqual([]);
+  } finally {
     vi.unstubAllEnvs();
     await app.close();
   }

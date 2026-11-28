@@ -42,18 +42,24 @@ export class PatientActivityController {
         JOIN administration_event event ON event.obligation_id = dose.id
         WHERE day.patient_id = ?
         UNION ALL
-        SELECT CASE WHEN r.recipient_id IS NULL
-          THEN json_object('kind', 'meal-request', 'id', r.id, 'recordedAt', r.created_at,
+        SELECT CASE WHEN r.recipient_id IS NULL THEN json_object('kind', 'meal-request', 'id', r.id, 'recordedAt', r.created_at,
             'meal', r.meal, 'mealDate', r.meal_date, 'notes', r.notes, 'status', r.status)
           ELSE json_object('kind', 'message-request', 'id', r.id, 'recordedAt', r.created_at,
             'message', r.message, 'status', r.status)
           END,
           r.created_at, r.id, 0
         FROM care_request r
-        WHERE r.patient_id = ? AND (r.recipient_id = ? OR r.recipient_id IS NULL)
+        WHERE r.patient_id = ? AND r.visitor_name IS NULL AND (r.recipient_id = ? OR r.recipient_id IS NULL)
+        UNION ALL
+        SELECT json_object('kind', 'visitor-request', 'id', v.id, 'recordedAt', v.created_at, 'visitors', (
+          SELECT json_group_array(json_object('id', r.id, 'visitorName', r.visitor_name, 'relation', r.relation,
+            'over18', json(CASE r.over_18 WHEN 1 THEN 'true' ELSE 'false' END), 'status', r.status) ORDER BY r.visitation_position)
+          FROM care_request r WHERE r.visitation_id = v.id
+        )), v.created_at, v.id, 0
+        FROM visitation_request v WHERE v.patient_id = ?
         ORDER BY recordedAt DESC, sequence DESC, id DESC
         LIMIT ? OFFSET ?
-      `, [patientId, patientId, patientId, staffId, pageSize + 1, (page - 1) * pageSize]);
+      `, [patientId, patientId, patientId, staffId, patientId, pageSize + 1, (page - 1) * pageSize]);
       return {
         entries: rows.slice(0, pageSize).map(({ entry }) => JSON.parse(entry) as PatientActivityEntry),
         hasMore: rows.length > pageSize,
