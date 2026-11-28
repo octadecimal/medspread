@@ -283,7 +283,6 @@
   .timeline-dose-row[data-timing-conflict] { @apply rounded border-l-4 border-amber-600 bg-amber-100 px-2 text-amber-950; }
   .timing-conflict-marker { @apply text-xs font-semibold; }
   :where(#timing-conflicts-heading, .timeline-dose-row[data-timing-conflict]):focus-visible { outline: 2px solid #145abd; outline-offset: 2px; }
-  .meeting-block { @apply rounded-md border-l-4 border-indigo-300 bg-indigo-50 px-2 py-1; }
   .dose-heading { @apply flex flex-wrap items-center justify-between gap-1; }
   .dose-checklist { min-width: 0; }
   :where(.dose-heading h3, #dose-checklist-heading):focus { outline: 2px solid #145abd; outline-offset: 2px; }

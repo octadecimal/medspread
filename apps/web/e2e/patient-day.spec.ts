@@ -118,6 +118,8 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
   const tab = (name: string) => page.getByRole('tab', { name, exact: true });
   const checklist = page.getByRole('region', { name: 'Dose checklist' });
   const timeline = page.getByRole('region', { name: 'Daily timeline' });
+  const meeting = timeline.getByRole('listitem').filter({ hasText: 'Care team check-in' });
+  const medicationSlots = timeline.getByRole('listitem').filter({ hasText: 'Training medication' });
   const dose = (ordinal: number) => checklist.getByRole('listitem', { name: 'Training medication · Dose ' + ordinal });
   const dialog = page.getByRole('dialog');
   const patientRow = page.getByRole('list', { name: 'Patients', exact: true })
@@ -241,7 +243,23 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
   await button('Save meeting').click();
   await tab('Schedule').click();
   await expect(checklist.getByRole('listitem')).toHaveCount(4);
-  await expect(timeline.getByText('12:10 PM · Care team check-in')).toBeVisible();
+  await expect(meeting.getByText('12:10 PM', { exact: true })).toBeVisible();
+  const meetingName = meeting.getByText('Care team check-in', { exact: true });
+  await expect(meetingName).toBeVisible();
+  await expect(meeting.getByText('Meeting · 50 min', { exact: true })).toBeVisible();
+  const medicationBackground = await medicationSlots.first().evaluate((slot) => getComputedStyle(slot).backgroundColor);
+  await expect(meeting).not.toHaveCSS('background-color', medicationBackground);
+  await expect(meeting).toHaveCSS('border-left-width', '0px');
+  const cardEdges = await timeline.evaluate((card) => {
+    const { left, right } = card.getBoundingClientRect();
+    const { borderLeftWidth, borderRightWidth } = getComputedStyle(card);
+    return { left: left + parseFloat(borderLeftWidth), right: right - parseFloat(borderRightWidth) };
+  });
+  const meetingBox = (await meeting.boundingBox())!;
+  expect(meetingBox.x).toBeCloseTo(cardEdges.left);
+  expect(meetingBox.x + meetingBox.width).toBeCloseTo(cardEdges.right);
+  const medicationName = medicationSlots.getByText('Training medication', { exact: true }).first();
+  expect((await meetingName.boundingBox())!.x).toBeCloseTo((await medicationName.boundingBox())!.x);
   await tab('Settings').click();
   await expect(button('Edit patient defaults')).toBeVisible();
   await button('Edit daily window').click();
@@ -288,7 +306,7 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
 
   await button('Generate schedule').click();
   await expect(page.getByText('Schedule ready')).toBeVisible();
-  await expect(timeline.getByText(/^\d{1,2}:\d{2} (?:AM|PM)$/)).toHaveCount(4);
+  await expect(medicationSlots.getByText(/^\d{1,2}:\d{2} (?:AM|PM)$/)).toHaveCount(4);
   await expect(button('Apply schedule')).toHaveCount(0);
   await back.click();
   await expect(patientRow.getByText('0 of 4 given')).toBeVisible();
@@ -378,7 +396,7 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
 
   await page.getByLabel('Patient day', { exact: true }).fill(followingDay);
   await button('Create patient day').click();
-  await expect(timeline.getByText('12:10 PM · Care team check-in')).toBeVisible();
+  await expect(meeting.getByText('12:10 PM', { exact: true })).toBeVisible();
   await expect(checklist.getByRole('listitem')).toHaveCount(4);
   await tab('Settings').click();
   await expect(page.getByText('8:00 AM – 6:00 PM · UTC')).toBeVisible();

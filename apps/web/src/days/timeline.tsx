@@ -22,7 +22,7 @@ export const Timeline = memo(function Timeline({ day, highlighted }: { day: Immu
   }
   const entries = [
     ...[...slots].map(([at, group]) => ({
-      key: 'slot-' + at, when: at ? Date.parse(at) : Infinity,
+      key: 'slot-' + at, when: at ? Date.parse(at) : Infinity, className: undefined,
       content: <>
         <div className="timeline-slot-heading">
           {at ? <strong>{plannedTime(at, day.date, day.timezone)}</strong> : <strong>Without a planned slot</strong>}
@@ -50,12 +50,16 @@ export const Timeline = memo(function Timeline({ day, highlighted }: { day: Immu
       return (occurrences.length ? occurrences : [null]).map((start) => ({
         key: 'meeting-' + id + (start?.offset ?? ''),
         when: start?.epochMilliseconds ?? Infinity,
-        content: <div className="meeting-block">
-          <strong>{formatTime(rules.startTime)} · {rules.name}</strong>
-          <p>Meeting · {rules.durationMinutes} min
-            {occurrences.length > 1 && ' · UTC offset ' + start?.offset}
-            {!start && ' · Nonexistent local start'}</p>
-        </div>,
+        className: '-mx-3 bg-indigo-50 px-3',
+        content: <>
+          <div className="timeline-slot-heading"><strong>{formatTime(rules.startTime)}</strong></div>
+          <div className="timeline-dose-row">
+            <span className="timeline-medication">{rules.name}</span>
+            <span className="timeline-dose-number muted">Meeting · {rules.durationMinutes} min
+              {occurrences.length > 1 && ' · UTC offset ' + start?.offset}
+              {!start && ' · Nonexistent local start'}</span>
+          </div>
+        </>,
       }));
     }),
   ].sort((a, b) => a.when - b.when);
@@ -65,7 +69,7 @@ export const Timeline = memo(function Timeline({ day, highlighted }: { day: Immu
       <h2 id="timeline-heading">Daily timeline</h2>
       {!entries.length && <p className="muted">No doses or meetings on this day.</p>}
       <ol className="daily-list">
-        {entries.map(({ key, content }) => <li key={key}>{content}</li>)}
+        {entries.map(({ key, className, content }) => <li key={key} className={className}>{content}</li>)}
       </ol>
     </section>
   </>;
