@@ -119,7 +119,7 @@ export function App() {
       if (!controller.signal.aborted) setSigningOut(false);
     }
   };
-  const accountControls = <div className="ml-auto flex items-center gap-2">
+  const accountControls = <div className={`ml-auto flex items-center gap-2${account.role === 'staff' ? ' staff-header-account' : ''}`}>
     <span className="muted min-w-0 [overflow-wrap:anywhere]">{account.name}</span>
     <button className="shrink-0" type="button" disabled={signingOut} onClick={() => void signOut()}>Sign out</button>
   </div>;
@@ -222,22 +222,17 @@ function PatientApp({ accountControls, error, username, checkingSession }: AppSh
 
 function StaffApp({ accountControls, error, onDatabaseReset }: AppShellProps & { onDatabaseReset: () => void }) {
   const config = useResource<RuntimeConfig | null>('/runtime-config', null);
-  const developmentMode = config.data.get()?.allowFutureAdministrations === true;
   return (
     <>
       <header className="masthead">
-        <div className="shell">
+        <div className="shell staff-header">
           <Link className="brand" to="/">medspread</Link>
-          <nav className="tabs order-3 w-full sm:order-none sm:w-auto" aria-label="Main navigation">
+          <nav className="tabs staff-header-tabs" aria-label="Main navigation">
             <NavLink className="nav-link" to="/staff/requests">Requests</NavLink>
             {pages.map((label) => (
               <NavLink key={label} className="nav-link" to={'/' + label.toLowerCase()}>{label}</NavLink>
             ))}
           </nav>
-          {developmentMode && (
-            <span className="shrink-0 whitespace-nowrap text-xs text-slate-600"
-              role="status" title="Future administrations allowed for testing">Development mode</span>
-          )}
           {accountControls}
         </div>
       </header>

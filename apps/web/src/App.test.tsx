@@ -6,7 +6,6 @@ import { App } from './App';
 import { apiRequest } from './api';
 import { stubSignedInFetch } from './staff-test-fetch';
 
-const indicatorLabel = 'Development mode';
 const staff = { name: 'Avery Brooks', username: 'avery.brooks', role: 'staff', jobTitle: 'Care coordinator' };
 const patient = { name: 'Alex Example', username: 'alex-example', role: 'patient' };
 
@@ -376,28 +375,9 @@ it.each([[false, true], [true, false]])('hides Settings debug actions with DEV=%
   expect(screen.queryByRole('region', { name: 'Debug' })).toBeNull();
 });
 
-it('keeps the development mode indicator in the header when switching tabs', async () => {
+it('omits Development mode from the staff header even when testing mode is enabled', async () => {
   stubSignedInFetch(vi.fn<typeof fetch>(async (path) => String(path) === '/api/runtime-config'
     ? Response.json({ allowFutureAdministrations: true }) : Response.json([])));
-  render(<MemoryRouter initialEntries={['/patients']}><App /></MemoryRouter>);
-  const indicator = await screen.findByText(indicatorLabel);
-  const header = within(screen.getByRole('banner'));
-  expect(header.getByRole('status')).toBe(indicator);
-  expect(indicator.getAttribute('title')).toBe('Future administrations allowed for testing');
-  expect(screen.getByText(indicatorLabel)).toBe(indicator);
-  await userEvent.click(screen.getByRole('link', { name: 'Medications' }));
-  expect(header.getByText(indicatorLabel)).toBe(indicator);
-  expect(screen.getByText(indicatorLabel)).toBe(indicator);
-});
-
-it.each([
-  ['disabled', () => Response.json({ allowFutureAdministrations: false })],
-  ['unavailable', () => new Response(null, { status: 503 })],
-] as const)('hides the development mode indicator when the API state is %s', async (_state, configResponse) => {
-  const fetch = vi.fn<typeof globalThis.fetch>(async (path) => String(path) === '/api/runtime-config'
-    ? configResponse() : Response.json([]));
-  stubSignedInFetch(fetch);
   await act(async () => { render(<MemoryRouter initialEntries={['/patients']}><App /></MemoryRouter>); });
-  expect(fetch).toHaveBeenCalledWith('/api/runtime-config', expect.anything());
-  expect(screen.queryByText(indicatorLabel)).toBeNull();
+  expect(within(screen.getByRole('banner')).queryByText('Development mode')).toBeNull();
 });

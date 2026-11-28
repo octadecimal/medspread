@@ -15,7 +15,7 @@ In a second terminal, run `npm run dev:web`, then open http://127.0.0.1:5173. Th
 
 To use a different API port, set `MEDSPREAD_API_PORT` to the same port in both terminals before starting `npm run dev:api` and `npm run dev:web`. The API dev launcher also reads the optional `apps/api/.env` file for local Firebase Cloud Messaging settings.
 
-`npm run dev:api` loads `apps/api/development.env` to enable testing mode for fictional data. The API accepts future actual times for administration records and corrections and uses the server clock for the recorded timestamp. The site header shows a **Development mode** indicator when `/api/runtime-config` reports that testing mode is active.
+`npm run dev:api` loads `apps/api/development.env` to enable testing mode for fictional data. The API accepts future actual times for administration records and corrections and uses the server clock for the recorded timestamp.
 
 The API development launcher reloads on TypeScript changes in `apps/api/src` and `packages/contracts/src`.
 

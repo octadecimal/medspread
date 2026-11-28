@@ -6,7 +6,7 @@ test('text size updates immediately and stays on the device across reloads and a
     await expect(await page.request.post('/api/auth/login', { data: { username, password: 'test' } })).toBeOK();
   }
 
-  await signIn('test.doctor');
+  await signIn('test.case.manager');
   const patient = await page.request.post('/api/patients', {
     data: { name: 'Text Size Example', medicationWindow: null, idempotencyKey: randomUUID() },
   });
@@ -19,23 +19,58 @@ test('text size updates immediately and stays on the device across reloads and a
   const medium = size.getByRole('radio', { name: 'Medium', exact: true });
   const large = size.getByRole('radio', { name: 'Large', exact: true });
   const root = page.locator('html');
+  const header = page.getByRole('banner');
+  const navigation = header.getByRole('navigation', { name: 'Main navigation' });
+  const brand = header.getByRole('link', { name: 'medspread' });
+  const accountName = header.getByText('Test Case Manager', { exact: true });
+  const signOut = header.getByRole('button', { name: 'Sign out' });
+  const centerY = (element: Element) => {
+    const { top, height } = element.getBoundingClientRect();
+    return top + height / 2;
+  };
+  async function expectStaffHeader(width: number, inline: boolean) {
+    await page.setViewportSize({ width, height: 650 });
+    const links = navigation.getByRole('link');
+    await expect(links).toHaveCount(5);
+    const tabTops = await links.evaluateAll((elements) => elements.map((link) => link.getBoundingClientRect().top));
+    expect(Math.max(...tabTops) - Math.min(...tabTops)).toBeLessThanOrEqual(1);
+    const accountCenter = await signOut.evaluate(centerY);
+    expect(Math.abs(await accountName.evaluate(centerY) - accountCenter)).toBeLessThanOrEqual(1);
+    expect(Math.abs(await brand.evaluate(centerY) - accountCenter)).toBeLessThanOrEqual(1);
+    if (inline) {
+      expect(Math.abs(await navigation.evaluate(centerY) - accountCenter)).toBeLessThanOrEqual(1);
+    } else {
+      expect(tabTops[0]).toBeGreaterThanOrEqual(await signOut.evaluate((element) => element.getBoundingClientRect().bottom));
+    }
+    expect(await header.evaluate((element) => element.scrollWidth)).toBe(width);
+  }
   await expect(medium).toBeChecked();
   await expect(root).toHaveCSS('font-size', '18px');
+  await expectStaffHeader(953, false);
+  await expectStaffHeader(954, true);
   await medium.press('ArrowLeft');
   await expect(small).toBeChecked();
   await expect(root).toHaveCSS('font-size', '16px');
+  await expectStaffHeader(847, false);
+  await expectStaffHeader(848, true);
   await large.check();
   await expect(root).toHaveCSS('font-size', '20px');
 
   await page.reload();
   await expect(large).toBeChecked();
   await expect(root).toHaveCSS('font-size', '20px');
-  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expectStaffHeader(900, false);
+  await expectStaffHeader(640, false);
+
+  await page.setViewportSize({ width: 320, height: 550 });
+  expect(await navigation.evaluate((element) => element.getBoundingClientRect().top))
+    .toBeGreaterThanOrEqual(await signOut.evaluate((element) => element.getBoundingClientRect().bottom));
+  expect(await header.evaluate((element) => element.scrollWidth)).toBe(320);
+  await signOut.click();
   await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
   await expect(root).toHaveCSS('font-size', '20px');
 
   await signIn(username);
-  await page.setViewportSize({ width: 320, height: 550 });
   await page.goto('/settings');
   await expect(large).toBeChecked();
   await expect(root).toHaveCSS('font-size', '20px');

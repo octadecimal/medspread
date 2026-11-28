@@ -42,6 +42,13 @@
   .shell { @apply mx-auto w-full max-w-[960px] px-4; }
   .masthead { @apply border-b border-slate-200 bg-white; }
   .masthead .shell { @apply flex min-h-14 flex-wrap items-center gap-x-6 gap-y-1 py-2; }
+  .staff-header { container-type: inline-size; }
+  .staff-header-tabs { @apply order-3 w-full; }
+  .staff-header-account { @apply sm:min-w-0 sm:flex-1 sm:justify-end; }
+  /* Measure against text size so the tabs stay together as labels grow. */
+  @container (min-width: 51em) {
+    .staff-header-tabs { @apply order-none w-auto flex-none; }
+  }
   .brand { @apply text-lg font-bold tracking-tight; }
   .tabs { @apply flex flex-wrap items-center gap-1; }
   .nav-link {
