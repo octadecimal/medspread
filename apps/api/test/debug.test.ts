@@ -6,6 +6,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { createApp } from '../src/main';
 import { staffSession } from './staff-session';
 import { MutationReceiptEntity } from '../src/database/versioned-write';
+import { PatientEntity, PatientMeetingRevisionEntity } from '../src/patients/patient.entities';
 import { StaffMemberEntity } from '../src/requests/request.entities';
 import { ClinicSettingsEntity } from '../src/settings/clinic-settings.entity';
 
@@ -157,7 +158,7 @@ it('seeds Austin, Rob, and Chad with their draft days and login credentials, pre
   expect(chad!.medicationWindow).toEqual(dylan.medicationWindow);
   expect(chadDay).toMatchObject({ scheduleStatus: 'draft', medicationWindow: dylanDay.medicationWindow });
   expect(regimen(chadDay)).toEqual(regimen(dylanDay));
-  expect(chadDay.meetings.map(({ rules }) => rules).sort((a, b) => a.name.localeCompare(b.name)))
+  for (const day of [austinDay, robDay, chadDay]) expect(day.meetings.map(({ rules }) => rules).sort((a, b) => a.name.localeCompare(b.name)))
     .toEqual(dylanDay.meetings.map(({ rules }) => rules).sort((a, b) => a.name.localeCompare(b.name)));
 
   const patientPath = '/api/patients/' + austin!.id;
@@ -169,6 +170,66 @@ it('seeds Austin, Rob, and Chad with their draft days and login credentials, pre
   });
   await request(server).post('/api/auth/login').send({ username: 'austin', password: 'test' }).expect(200);
   await api.get('/api/patients').expect(200).expect(({ body }) => expect(body).toHaveLength(4));
+});
+
+it('backfills earlier fixture receipts once and leaves existing days for reviewed refresh', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(testTime));
+  const api = await open(true);
+  const path = '/api/debug/seed-austin-rob-chad';
+  await api.post(path).expect(204);
+  const patients: Patient[] = (await api.get('/api/patients').expect(200)).body;
+  const austin = patients.find(({ username }) => username === 'austin')!;
+  const rob = patients.find(({ username }) => username === 'rob')!;
+  const manager = app!.get(DataSource).manager;
+  // Recreate pre-fix receipts and draft snapshots, which had no assigned events.
+  for (const patient of [austin, rob]) {
+    await manager.delete(PatientMeetingRevisionEntity, { patientId: patient.id });
+    await manager.query('DELETE FROM day_meeting WHERE day_id IN (SELECT id FROM day_plan WHERE patient_id = ?)', [patient.id]);
+  }
+  for (const username of ['austin', 'rob', 'chad']) {
+    await manager.update(MutationReceiptEntity, { key: 'debug:seed-' + username }, { request: JSON.stringify([localDate]) });
+  }
+  const historicalPath = '/api/patients/' + austin.id + '/days/2026-11-25';
+  await api.post(historicalPath).send(key()).expect(201);
+  const historical = (await api.get(historicalPath).expect(200)).body;
+  const robDayPath = '/api/patients/' + rob.id + '/days/' + localDate;
+  await manager.query("UPDATE day_plan SET schedule_status = 'published' WHERE patient_id = ?", [rob.id]);
+  const publishedRows = await manager.query('SELECT * FROM day_plan WHERE patient_id = ?', [rob.id]);
+  const chad = patients.find(({ username }) => username === 'chad')!;
+  await manager.delete(PatientMeetingRevisionEntity, { patientId: chad.id });
+  await manager.update(PatientEntity, { id: chad.id }, { archivedAt: new Date().toISOString() });
+  await api.post(path).expect(204);
+  expect(await manager.countBy(PatientMeetingRevisionEntity, { patientId: chad.id })).toBe(0);
+  expect(await manager.query('SELECT * FROM day_plan WHERE patient_id = ?', [rob.id])).toEqual(publishedRows);
+  await api.get(robDayPath).expect(200).expect(({ body }) => {
+    expect(body.scheduleStatus).toBe('published');
+    expect(body.meetings).toHaveLength(0);
+  });
+  await api.get(historicalPath).expect(200).expect(({ body }) => expect({ ...body, patientVersion: historical.patientVersion }).toEqual(historical));
+  const patientPath = '/api/patients/' + austin.id;
+  const defaultsPath = patientPath + '/meetings/' + localDate;
+  const defaults = (await api.get(defaultsPath).expect(200)).body;
+  expect(defaults.meetings).toHaveLength(8);
+  const dayPath = patientPath + '/days/' + localDate;
+  const before: DayPlan = (await api.get(dayPath).expect(200)).body;
+  expect(before.meetings).toHaveLength(0);
+  expect(before.needsRefresh).toBe(true);
+  const refreshed = (await api.put(dayPath).send({ ...key(), expectedVersion: before.version, kind: 'refresh', baselineToken: before.refreshReview!.token }).expect(200)).body;
+  expect(refreshed.meetings).toHaveLength(8);
+  const removed = defaults.meetings[0];
+  await api.put(defaultsPath).send({ ...key(), expectedVersion: defaults.version, meetingId: removed.meetingId, value: null }).expect(200);
+  const afterRemoval = (await api.get(defaultsPath).expect(200)).body;
+  const editedMeeting = afterRemoval.meetings[0];
+  await api.put(defaultsPath).send({ ...key(), expectedVersion: afterRemoval.version, meetingId: editedMeeting.meetingId,
+    value: { ...editedMeeting.rules, startTime: '11:15' } }).expect(200);
+  const editedDefaults = (await api.get(defaultsPath).expect(200)).body;
+  await api.put('/api/meetings/' + removed.meetingId).send({ ...removed.rules, name: 'Renamed fixture event' }).expect(200);
+  const catalogBeforeRepeat = (await api.get('/api/meetings').expect(200)).body;
+  await api.post(path).expect(204);
+  await api.get('/api/meetings').expect(200, catalogBeforeRepeat);
+  await api.get(defaultsPath).expect(200, editedDefaults);
+  await api.get('/api/patients/' + rob.id + '/meetings/' + localDate).expect(200).expect(({ body }) => expect(body.meetings).toHaveLength(8));
 });
 
 it('preserves an existing account when a patient seed username is taken', async () => {

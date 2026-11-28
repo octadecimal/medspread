@@ -155,7 +155,7 @@ export class DebugController {
     const patientId = await onConnection(this.database, () => this.database.transaction(async (manager) => {
       if (await manager.existsBy(PatientEntity, { name: dylanName, archivedAt: IsNull() })) return;
       return this.seedFixturePatient(manager, 'debug:seed-dylan-heyes', {
-        name: dylanName, medications: dylanMedications, meetings: dylanMeetings, medicationWindow: dylanWindow,
+        name: dylanName, medications: dylanMedications, medicationWindow: dylanWindow,
       });
     }));
     if (patientId) myDayChanges(this.database).next({ patientId });
@@ -166,13 +166,13 @@ export class DebugController {
   async seedAustinRobChad() {
     const patientIds = await onConnection(this.database, () => this.database.transaction(async (manager) => [
       await this.seedFixturePatient(manager, 'debug:seed-austin', {
-        name: 'Austin', medications: austinMedications, medicationWindow: standardSeedWindow, password: 'test',
+        name: 'Austin', medications: austinMedications, backfillEvents: true, medicationWindow: standardSeedWindow, password: 'test',
       }),
       await this.seedFixturePatient(manager, 'debug:seed-rob', {
-        name: 'Rob', medications: robMedications, medicationWindow: standardSeedWindow, password: 'test',
+        name: 'Rob', medications: robMedications, backfillEvents: true, medicationWindow: standardSeedWindow, password: 'test',
       }),
       await this.seedFixturePatient(manager, 'debug:seed-chad', {
-        name: 'Chad', medications: dylanMedications, meetings: dylanMeetings, medicationWindow: dylanWindow, password: 'test',
+        name: 'Chad', medications: dylanMedications, medicationWindow: dylanWindow, password: 'test',
       }),
     ]));
     for (const patientId of patientIds) {
@@ -181,9 +181,20 @@ export class DebugController {
   }
 
   private async seedFixturePatient(manager: EntityManager, key: string, {
-    name, medications, meetings = [], medicationWindow, password,
-  }: { name: string; medications: MedicationInput[]; meetings?: MeetingInput[]; medicationWindow: LocalWindow; password?: string }) {
-    if (await manager.existsBy(MutationReceiptEntity, { key })) return;
+    name, medications, medicationWindow, password, backfillEvents,
+  }: { name: string; medications: MedicationInput[]; medicationWindow: LocalWindow; password?: string; backfillEvents?: boolean }) {
+    const receipt = await manager.findOneBy(MutationReceiptEntity, { key });
+    if (receipt) {
+      const request = JSON.parse(receipt.request) as string[];
+      if (!backfillEvents || request[1] === 'events-v1') return;
+      const patient = await manager.findOneBy(PatientEntity, { id: JSON.parse(receipt.response) as string, archivedAt: IsNull() });
+      if (!patient) return;
+      const clinic = await clinicSettings(manager);
+      const date = localDateAt(Date.now(), clinic.timezone);
+      const added = await this.seedFixtureMeetings(manager, patient, date, true);
+      await manager.update(MutationReceiptEntity, { key }, { request: JSON.stringify([request[0], 'events-v1']) });
+      return added ? patient.id : undefined;
+    }
     const clinic = await clinicSettings(manager);
     const date = localDateAt(Date.now(), clinic.timezone);
     const patient = {
@@ -196,17 +207,30 @@ export class DebugController {
       const rules = { ...input, requiredCount: input.dailyMaximum };
       await addRegimenRevision(manager, patient, date, medicationId, { medicationId, rules, regimenStartAt: null });
     }
-    if (meetings.length) {
-      const catalog = await this.ensureMeetings(manager, meetings);
-      for (const rules of meetings) {
-        const meeting = catalog.find(({ name, archivedAt }) => !archivedAt && name.trim().toLowerCase() === rules.name.toLowerCase());
-        if (!meeting) throw new ConflictException(`${rules.name} is archived. Add an active catalog entry to seed the patient.`);
-        await addMeetingRevision(manager, patient, date, meeting.id, { meetingId: meeting.id, rules });
-      }
-    }
+    await this.seedFixtureMeetings(manager, patient, date);
     await ensurePatientDay(manager, patient, date, clinic);
-    await manager.insert(MutationReceiptEntity, { key, request: JSON.stringify([date]), response: JSON.stringify(patient.id) });
+    await manager.insert(MutationReceiptEntity, { key, request: JSON.stringify([date, 'events-v1']), response: JSON.stringify(patient.id) });
     return patient.id;
+  }
+
+  private async seedFixtureMeetings(
+    manager: EntityManager, patient: PatientEntity, date: string, existing = false,
+  ) {
+    const revisions = await manager.findBy(PatientMeetingRevisionEntity, { patientId: patient.id });
+    const revised = new Set(revisions.map(({ meetingId }) => meetingId));
+    const catalog = await this.ensureMeetings(manager, dylanMeetings);
+    let added = false;
+    for (const rules of dylanMeetings) {
+      const meeting = catalog.find(({ name, archivedAt }) => !archivedAt && name.trim().toLowerCase() === rules.name.toLowerCase());
+      if (!meeting) {
+        if (existing) continue;
+        throw new ConflictException(`${rules.name} is archived. Add an active catalog entry to seed the patient.`);
+      }
+      if (revised.has(meeting.id)) continue;
+      await addMeetingRevision(manager, patient, date, meeting.id, { meetingId: meeting.id, rules });
+      added = true;
+    }
+    return added;
   }
 
   @Post('seed-demo-clinic')
