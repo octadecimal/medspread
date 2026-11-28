@@ -3,14 +3,14 @@ import { useCallback, useEffect, useRef } from 'react';
 import { useResource } from '../catalog/resource';
 import { useEventRefresh } from '../event-refresh';
 
-export function useRequests(path: '/me/requests' | '/staff/requests') {
+export function useRequests(path: '/me/requests' | '/staff/requests' | '/staff/requests/all') {
   const refresh = useRef<() => void>();
   const mutation = useRef({ writing: false, timer: undefined as number | undefined });
   const onEvent = useCallback(() => {
     if (!mutation.current.writing && mutation.current.timer === undefined) refresh.current?.();
   }, []);
   const ready = useEventRefresh(path + '/events', onEvent);
-  const requests = useResource<CareRequest[] | null>(path, null, ready);
+  const requests = useResource<CareRequest[] | null>(path === '/me/requests' ? path + '/all' : path, null, ready);
   const { retry } = requests;
   useEffect(() => {
     refresh.current = retry;

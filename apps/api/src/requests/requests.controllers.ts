@@ -1,8 +1,10 @@
 import { Body, Controller, Get, Inject, Param, Post, Put, Req, Sse } from '@nestjs/common';
+import { replacementMeals } from '@medspread/contracts';
 import { z } from 'zod';
 import { PatientId, PatientOnly, StaffId, StaffOnly } from '../auth/auth.guard';
 import type { AuthRequest } from '../auth/auth.service';
 import { sessionEvents } from '../auth/session-events';
+import { localDate } from '../patients/patient.validation';
 import { idSchema, parseBody } from '../validation';
 import { RequestsService } from './requests.service';
 
@@ -11,9 +13,15 @@ const staffInput = z.strictObject({
   jobTitle: z.string().trim().min(1).max(120),
   idempotencyKey: idSchema,
 });
-const requestInput = z.strictObject({
+const messageInput = z.strictObject({
   recipientId: idSchema,
   message: z.string().trim().min(1).max(2000),
+  idempotencyKey: idSchema,
+});
+const mealInput = z.strictObject({
+  mealDate: localDate,
+  meal: z.enum(replacementMeals),
+  notes: z.string().trim().max(2000).default(''),
   idempotencyKey: idSchema,
 });
 const statusInput = z.strictObject({ status: z.enum(['in-progress', 'completed']) });
@@ -32,15 +40,27 @@ export class StaffController {
     return this.requests.addStaff(parseBody(staffInput, body));
   }
 
+  @Get('requests/all')
+  @StaffOnly()
+  inbox(@StaffId() staffId: string) {
+    return this.requests.list('staff', staffId);
+  }
+
   @Get('requests')
   @StaffOnly()
   assigned(@StaffId() staffId: string) {
     return this.requests.list('recipient_id', staffId);
   }
 
-  @Sse('requests/events')
+  @Sse('requests/all/events')
   @StaffOnly()
   events(@StaffId() staffId: string, @Req() request: AuthRequest) {
+    return sessionEvents(request, this.requests.events('staff', staffId));
+  }
+
+  @Sse('requests/events')
+  @StaffOnly()
+  assignedEvents(@StaffId() staffId: string, @Req() request: AuthRequest) {
     return sessionEvents(request, this.requests.events('recipient_id', staffId));
   }
 
@@ -64,7 +84,19 @@ export class PatientRequestsController {
   @Get('requests')
   @PatientOnly()
   history(@PatientId() patientId: string) {
+    return this.requests.list('patient_id', patientId, true);
+  }
+
+  @Get('requests/all')
+  @PatientOnly()
+  allRequests(@PatientId() patientId: string) {
     return this.requests.list('patient_id', patientId);
+  }
+
+  @Get('requests/meal-defaults')
+  @PatientOnly()
+  mealDefaults() {
+    return this.requests.mealDefaults();
   }
 
   @Sse('requests/events')
@@ -76,6 +108,7 @@ export class PatientRequestsController {
   @Post('requests')
   @PatientOnly()
   send(@PatientId() patientId: string, @Body() body: unknown) {
-    return this.requests.send(patientId, parseBody(requestInput, body));
+    return this.requests.send(patientId, typeof body === 'object' && body !== null && 'meal' in body
+      ? parseBody(mealInput, body) : parseBody(messageInput, body));
   }
 }

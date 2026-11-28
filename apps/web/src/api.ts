@@ -53,7 +53,7 @@ export async function apiRequest<T>(path: string, options?: RequestInit, timeout
 
 async function requestWithDeadline<T>(path: string, options?: RequestInit, timeoutMs?: number): Promise<T> {
   const hasDeadline = path === '/auth/session' || path === '/auth/accounts' || path === '/auth/login'
-    || path === '/me/requests' || path === '/me/request-recipients' || path === '/staff' || path.startsWith('/staff/requests');
+    || path.startsWith('/me/requests') || path === '/me/request-recipients' || path === '/staff' || path.startsWith('/staff/requests');
   const budget = timeoutMs ?? (hasDeadline ? 10_000 : undefined);
   if (budget === undefined) return request<T>(path, options);
 

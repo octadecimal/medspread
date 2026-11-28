@@ -76,14 +76,23 @@ export interface StaffMember extends RequestRecipient {
 
 export type RequestStatus = 'sent' | 'in-progress' | 'completed';
 
-export interface CareRequest {
+export const replacementMeals = ['Hamburger', 'Chicken & Rice', 'Grilled Cheese'] as const;
+export type ReplacementMeal = typeof replacementMeals[number];
+
+export interface MealReplacementInput {
+  mealDate: string;
+  meal: ReplacementMeal;
+  notes?: string;
+}
+
+export type CareRequestInput = { recipientId: string; message: string } | MealReplacementInput;
+
+export type CareRequest = {
   id: string;
-  recipient: RequestRecipient;
   patientName: string;
-  message: string;
   status: RequestStatus;
   createdAt: string;
-}
+} & ({ recipient: RequestRecipient; message: string } | Required<MealReplacementInput>);
 
 export interface PatientInput {
   name: string;

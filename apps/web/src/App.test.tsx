@@ -86,6 +86,7 @@ it('opens the requested staff inbox after login and offers the Today overview an
       case '/api/runtime-config': return Response.json({});
       case '/api/clinic-settings': return Response.json(settings);
       case '/api/patients':
+      case '/api/staff/requests/all':
       case '/api/staff/requests': return Response.json([]);
       default: return new Response(null, { status: 404 });
     }
@@ -94,7 +95,7 @@ it('opens the requested staff inbox after login and offers the Today overview an
   const user = userEvent.setup();
   await screen.findByRole('option', { name: '[Care coordinator] Avery Brooks' });
   await user.click(screen.getByRole('button', { name: 'Sign in' }));
-  await screen.findByRole('heading', { name: 'My requests', level: 1 });
+  await screen.findByRole('heading', { name: 'Requests', level: 1 });
   const nav = within(screen.getByRole('navigation', { name: 'Main navigation' }));
   expect(nav.getByRole('link', { name: 'Requests' }).getAttribute('aria-current')).toBe('page');
   await user.click(screen.getByRole('link', { name: 'medspread' }));
@@ -163,17 +164,17 @@ it.each(['rejected', 'stalled'])('verifies the account before resuming requests 
         return new Promise<Response>((_, reject) => {
           options?.signal?.addEventListener('abort', () => reject(options.signal?.reason), { once: true });
         });
-      case '/api/me/requests': return Response.json([]);
+      case '/api/me/requests/all': return Response.json([]);
       default: return new Response(null, { status: 404 });
     }
   });
   vi.stubGlobal('fetch', fetch);
   await act(async () => { render(<MemoryRouter initialEntries={['/requests']}><App /></MemoryRouter>); });
   fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
-  const protectedRead = apiRequest('/me/requests').catch((error: unknown) => error);
+  const protectedRead = apiRequest('/me/requests/all').catch((error: unknown) => error);
   await act(() => vi.advanceTimersByTimeAsync(10_000));
   expect(screen.getByText('Checking sign-in…')).toBeTruthy();
-  expect(fetch.mock.calls.filter(([path]) => path === '/api/me/requests')).toHaveLength(1);
+  expect(fetch.mock.calls.filter(([path]) => path === '/api/me/requests/all')).toHaveLength(1);
   await act(async () => confirmAccount(Response.json(patient)));
   expect(await protectedRead).toEqual([]);
   expect(screen.getByRole('alert')).toBeTruthy();
@@ -240,14 +241,14 @@ it.each([false, true])('quarantines patient drafts during a cross-tab account ch
     switch (path) {
       case '/api/auth/session': return ++checks === 1 ? Response.json(patient) : check;
       case '/api/me/request-recipients': return Response.json([recipient]);
-      case '/api/me/requests': return ++historyReads === 1 ? history : Response.json([]);
+      case '/api/me/requests/all': return ++historyReads === 1 ? history : Response.json([]);
       default: return new Response(null, { status: 404 });
     }
   });
   vi.stubGlobal('fetch', fetch);
   render(<MemoryRouter initialEntries={['/requests']}><App /></MemoryRouter>);
-  await userEvent.click(await screen.findByRole('button', { name: 'Make a request' }));
-  await userEvent.click(await screen.findByRole('button', { name: /Avery Brooks/ }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Message staff' }));
+  await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Staff member' }), recipient.id);
   const draft = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message' });
   await userEvent.type(draft, 'Keep my unsent request');
   fireEvent(window, new StorageEvent('storage', { key: 'medspread:session-changed', newValue: 'changed' }));

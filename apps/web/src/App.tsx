@@ -238,7 +238,7 @@ function StaffApp({ accountControls, error, onDatabaseReset }: AppShellProps & {
         {error}
         <Routes>
           <Route path="/" element={<><Today /><StaffRequests dashboard /></>} />
-          <Route path="/staff/requests" element={<><h1>My requests</h1><StaffRequests /></>} />
+          <Route path="/staff/requests" element={<><h1>Requests</h1><StaffRequests /></>} />
           <Route path="/requests" element={<Navigate replace to="/" />} />
           <Route path="/patients/:patientId?/:tab?" element={<Patients />} />
           <Route path="/medications" element={<Medications />} />

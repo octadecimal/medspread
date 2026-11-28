@@ -348,7 +348,7 @@ it.each(['Requests', 'Settings'])('opens and reloads My Day when an Android remi
       case '/api/auth/session': return Response.json({ name: 'Alex', username: 'alex', role: 'patient' });
       case '/api/me/day': return Response.json({ date: '2026-11-27', timezone: 'UTC', scheduleStatus: 'unavailable', items: [] });
       case '/api/me/notifications/preferences': return Response.json({ scheduledDoses: true, upcomingGroups: true, closing: true });
-      case '/api/me/requests': return Response.json([]);
+      case '/api/me/requests/all': return Response.json([]);
       default: return new Response(null, { status: 404 });
     }
   });

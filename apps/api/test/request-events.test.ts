@@ -4,7 +4,7 @@ import request from 'supertest';
 import { expect, it, vi } from 'vitest';
 import { createApp } from '../src/main';
 
-it('streams only committed request changes to the owning patient and assigned staff', async () => {
+it('streams committed meals to staff and scopes private messages and patient history', async () => {
   vi.stubEnv('NODE_ENV', 'development');
   const app = await createApp(':memory:');
   const controller = new AbortController();
@@ -61,10 +61,11 @@ it('streams only committed request changes to the owning patient and assigned st
       };
     };
     const own = await open(patientPath, patientCookie);
-    const assigned = await open(staffPath, staffCookie);
+    const assigned = await open(staffPath + '/all', staffCookie);
+    const dashboard = await open(staffPath, staffCookie);
     const unrelatedPatient = await open(patientPath, otherPatientCookie, '?patientId=' + patient.id);
-    const unrelatedStaff = await open(staffPath, otherStaffCookie, '?staffId=' + staff.id);
-    for (const next of [own, assigned, unrelatedPatient, unrelatedStaff]) {
+    const unrelatedStaff = await open(staffPath + '/all', otherStaffCookie, '?staffId=' + staff.id);
+    for (const next of [own, assigned, dashboard, unrelatedPatient, unrelatedStaff]) {
       expect(await next()).toBe(': connected');
     }
     const expectChange = async (next: typeof own) => {
@@ -73,7 +74,7 @@ it('streams only committed request changes to the owning patient and assigned st
     const payload = { recipientId: staff.id, message: 'Private message', ...key() };
     await http.post(patientPath).set('Cookie', patientCookie).send({ ...payload, recipientId: randomUUID() }).expect(404);
     const { body: item } = await http.post(patientPath).set('Cookie', patientCookie).send(payload).expect(201);
-    await Promise.all([expectChange(own), expectChange(assigned)]);
+    await Promise.all([expectChange(own), expectChange(assigned), expectChange(dashboard)]);
     await http.get(staffPath).set('Cookie', staffCookie).expect(200, [item]);
     await http.post(patientPath).set('Cookie', patientCookie).send(payload).expect(201);
 
@@ -82,16 +83,23 @@ it('streams only committed request changes to the owning patient and assigned st
     await update(otherStaffCookie, 'in-progress').expect(404);
     await update(staffCookie, 'completed').expect(409);
     await update(staffCookie, 'in-progress').expect(200);
-    await Promise.all([expectChange(own), expectChange(assigned)]);
+    await Promise.all([expectChange(own), expectChange(assigned), expectChange(dashboard)]);
     await update(staffCookie, 'in-progress').expect(200);
     await update(staffCookie, 'completed').expect(200);
-    await Promise.all([expectChange(own), expectChange(assigned)]);
+    await Promise.all([expectChange(own), expectChange(assigned), expectChange(dashboard)]);
     await http.get(patientPath).set('Cookie', patientCookie).expect(200, [{ ...item, status: 'completed' }]);
+
+    const mealPayload = { meal: 'Hamburger', mealDate: '2026-11-28', ...key() };
+    const { body: meal } = await http.post(patientPath).set('Cookie', patientCookie).send(mealPayload).expect(201);
+    await Promise.all([expectChange(own), expectChange(assigned), expectChange(unrelatedStaff)]);
+    await http.post(patientPath).set('Cookie', patientCookie).send(mealPayload).expect(201, meal);
+    await http.put(staffPath + '/' + meal.id).set('Cookie', otherStaffCookie).send({ status: 'in-progress' }).expect(200);
+    await Promise.all([expectChange(own), expectChange(assigned), expectChange(unrelatedStaff)]);
 
     for (const cookie of [patientCookie, staffCookie, otherPatientCookie, otherStaffCookie]) {
       await http.post('/api/auth/logout').set('Cookie', cookie).expect(204);
     }
-    for (const next of [own, assigned, unrelatedPatient, unrelatedStaff]) {
+    for (const next of [own, assigned, dashboard, unrelatedPatient, unrelatedStaff]) {
       expect(await next()).toBeNull();
     }
   } finally {

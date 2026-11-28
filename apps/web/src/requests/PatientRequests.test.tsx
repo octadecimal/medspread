@@ -2,6 +2,7 @@ import type { CareRequest } from '@medspread/contracts';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { PatientRequests } from './PatientRequests';
+import { MemoryRouter } from 'react-router';
 import { StaffRequests } from './StaffRequests';
 
 afterEach(() => {
@@ -36,7 +37,7 @@ it('refreshes history on open, change and reconnect while preserving a draft and
   let staleSignal: AbortSignal | null | undefined;
   const fetchRequests = vi.fn<typeof fetch>(async (path, options) => {
     if (path === '/api/me/request-recipients') return Response.json([recipient]);
-    expect(path).toBe('/api/me/requests');
+    expect(path).toBe('/api/me/requests/all');
     if (holdNextRead) {
       holdNextRead = false;
       staleSignal = options?.signal;
@@ -54,9 +55,10 @@ it('refreshes history on open, change and reconnect while preserving a draft and
   await act(async () => { stream.dispatchEvent(new Event('open')); });
   expect(fetchRequests).toHaveBeenCalledOnce();
   expect(screen.getByText('In progress', { exact: true })).toBeTruthy();
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Make a request' })); });
-  fireEvent.click(screen.getByRole('button', { name: /Avery Brooks\s*Nurse/ }));
+  expect(screen.getByRole('button', { name: 'Meal replacement' })).toBeTruthy();
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Message staff' })); });
   const draft = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message' });
+  fireEvent.change(screen.getByRole('combobox', { name: 'Staff member' }), { target: { value: recipient.id } });
   fireEvent.change(draft, { target: { value: 'A draft to keep' } });
   draft.focus();
 
@@ -110,7 +112,7 @@ it.each([false, true])('coalesces a staff write with its live event (stream firs
     reads++;
     return Response.json([item]);
   }));
-  await act(async () => { render(<StaffRequests />); });
+  await act(async () => { render(<MemoryRouter><StaffRequests /></MemoryRouter>); });
   await act(async () => { stream.dispatchEvent(new Event('open')); });
   expect(reads).toBe(1);
   fireEvent.click(screen.getByRole('button', { name: 'Mark in progress' }));

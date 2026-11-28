@@ -1,4 +1,4 @@
-import type { RequestStatus, StaffMember } from '@medspread/contracts';
+import type { ReplacementMeal, RequestStatus, StaffMember } from '@medspread/contracts';
 import { Column, Entity, ForeignKey, Index, PrimaryColumn } from 'typeorm';
 import { PatientEntity } from '../patients/patient.entities';
 
@@ -19,8 +19,11 @@ export class StaffMemberEntity implements StaffMember {
 export class CareRequestEntity {
   @PrimaryColumn('text') id!: string;
   @Column('text', { name: 'patient_id' }) patientId!: string;
-  @Column('text', { name: 'recipient_id' }) recipientId!: string;
-  @Column('text') message!: string;
+  @Column('text', { name: 'recipient_id', nullable: true }) recipientId!: string | null;
+  @Column('text', { nullable: true }) message!: string | null;
+  @Column('text', { name: 'meal_date', nullable: true }) mealDate!: string | null;
+  @Column('text', { nullable: true }) meal!: ReplacementMeal | null;
+  @Column('text', { nullable: true }) notes!: string | null;
   @Column('text') status!: RequestStatus;
   @Column('text', { name: 'created_at' }) createdAt!: string;
 }
