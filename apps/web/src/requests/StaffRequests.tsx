@@ -59,6 +59,9 @@ export function StaffRequests({ dashboard = false }: { dashboard?: boolean }) {
   const visible = dashboard ? requests?.filter(({ status }) => status !== 'completed').slice(0, 3)
     : requests?.filter((request) =>
       ('visitorName' in request ? 'visitors' : 'meal' in request ? 'meals' : 'messages') === activeTab.value);
+  if (!dashboard && activeTab.value === 'messages') {
+    visible?.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+  }
   const anchor = hash.slice(1);
   const focused = !dashboard && visible?.some((request) => requestRowId(request.id) === anchor ||
     ('visitorName' in request && visitationRowId(request.parentId) === anchor));

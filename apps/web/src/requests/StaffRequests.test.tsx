@@ -9,6 +9,25 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it('shows staff messages from oldest to newest', async () => {
+  vi.stubGlobal('EventSource', undefined);
+  const message = {
+    patientName: 'Message Patient', status: 'sent',
+    recipient: { id: 'staff', name: 'Avery Brooks', jobTitle: 'Nurse' },
+  } as const;
+  const requests: CareRequest[] = [
+    { ...message, id: 'newer', message: 'Second message', createdAt: '2026-11-28T12:00:00.000Z' },
+    { ...message, id: 'older', message: 'First message', createdAt: '2026-11-27T12:00:00.000Z' },
+  ];
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => Response.json(requests)));
+
+  render(<MemoryRouter initialEntries={['/staff/requests']}><StaffRequests /></MemoryRouter>);
+  const list = await screen.findByRole('list', { name: 'Assigned requests' });
+  const [first, second] = within(list).getAllByRole('listitem');
+  expect(within(first!).getByText('First message')).toBeTruthy();
+  expect(within(second!).getByText('Second message')).toBeTruthy();
+});
+
 it('rolls up open meal replacements by requested date and dish and updates after completion', async () => {
   vi.stubGlobal('EventSource', undefined);
   const base = { mealDate: '2026-11-29', meal: 'Hamburger', status: 'sent', notes: '', createdAt: '2026-11-27T12:00:00Z' } as const;
