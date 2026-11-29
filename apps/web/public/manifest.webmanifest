@@ -1,0 +1,11 @@
+{
+  "id": "/",
+  "name": "Medspread",
+  "short_name": "Medspread",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "icons": [
+    { "src": "/medspread-icon.png", "sizes": "192x192", "type": "image/png" }
+  ]
+}

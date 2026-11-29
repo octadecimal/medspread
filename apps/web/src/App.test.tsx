@@ -462,13 +462,18 @@ it.each([[true, false], [false, true]])('hides Settings debug actions with DEV=%
   expect(screen.queryByRole('region', { name: 'Debug' })).toBeNull();
 });
 
-it('shows server-enabled debug in a compiled client without notification tools', async () => {
+it.each([false, true])('shows hosted admin test push tools with database debug enabled=%s', async (debugTools) => {
   vi.stubEnv('DEV', false);
-  stubSignedInFetch(vi.fn<typeof fetch>(async (path) => String(path) === '/api/runtime-config'
-    ? Response.json({ allowFutureAdministrations: false, debugTools: true, hostedDebug: true }) : Response.json(null)));
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (path) => {
+    if (path === '/api/auth/session') return Response.json({ ...staff, username: 'admin' });
+    if (path === '/api/runtime-config') {
+      return Response.json({ allowFutureAdministrations: false, debugTools, hostedDebug: debugTools });
+    }
+    return Response.json(null);
+  }));
   await act(async () => { render(<MemoryRouter initialEntries={['/settings']}><App /></MemoryRouter>); });
-  expect(await screen.findByRole('region', { name: 'Debug' })).toBeTruthy();
-  expect(screen.queryByText('Test push notifications')).toBeNull();
+  expect(screen.getByText('Test push notifications')).toBeTruthy();
+  expect(!!screen.queryByRole('region', { name: 'Debug' })).toBe(debugTools);
 });
 
 it('omits Development mode from the staff header even when testing mode is enabled', async () => {
@@ -553,4 +558,37 @@ it('requires the saved staff password in the local account picker', async () => 
   await user.click(submit);
   await screen.findByRole('heading', { name: 'Clinic settings' });
   expect(login).toHaveBeenCalledExactlyOnceWith({ username: staff.username, password: 'staff-password' });
+});
+
+it.each([
+  { route: 'patient-requests', account: patient, expected: '/requests' },
+  { route: 'staff-requests', account: staff, expected: '/staff/requests' },
+  { route: 'staff-requests', account: patient, expected: '/' },
+])('handles a signed-out $route notification after a $account.role signs in', async ({ route, account, expected }) => {
+  const originalUrl = location.href;
+  history.replaceState(null, '', '/#medspread-notification&route=' + route);
+  try {
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (path) => {
+      switch (path) {
+        case '/api/auth/accounts': return Response.json([staff, patient]);
+        case '/api/auth/login': return Response.json(account);
+        case '/api/me/day': return Response.json({ date: '2026-11-24', timezone: 'UTC', scheduleStatus: 'unavailable', items: [] });
+        case '/api/me/requests/all':
+        case '/api/staff/requests/all': return Response.json([]);
+        default: return Response.json(null);
+      }
+    }));
+    render(<MemoryRouter><App /></MemoryRouter>);
+    const picker = await screen.findByRole('combobox', { name: 'Account' });
+    const user = userEvent.setup();
+    await user.selectOptions(picker, account.username);
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    await screen.findByRole('heading', { name: expected === '/' ? 'My Day' : 'Requests', level: 1 });
+    const navigation = within(screen.getByRole('navigation', { name: account.role === 'staff' ? 'Main navigation' : 'Patient navigation' }));
+    expect(navigation.getByRole('link', { name: expected === '/' ? 'My Day' : 'Requests' }).getAttribute('aria-current'))
+      .toBe('page');
+    expect(location.hash).toBe('');
+  } finally {
+    history.replaceState(null, '', originalUrl);
+  }
 });

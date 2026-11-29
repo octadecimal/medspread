@@ -9,8 +9,9 @@ import { Medications } from './catalog/Medications';
 import { Meetings } from './catalog/Meetings';
 import { errorMessage, LoadError, useResource } from './catalog/resource';
 import { MyDay } from './MyDay';
-import { clearDeliveredNotifications, useNativeNotifications, type DayNotificationTap } from './native-notifications';
-import { NotificationPreferences, useNotificationPreferences } from './NotificationPreferences';
+import { clearDeliveredNotifications, dayNotificationTap, isAndroidApp, useNativeNotifications, type DayNotificationTap, type NotificationTapData } from './native-notifications';
+import { clearWebNotifications, useWebNotifications, useWebNotificationTaps } from './web-notifications';
+import { DeviceNotificationSettings, NotificationPreferences, useNotificationPreferences } from './NotificationPreferences';
 import { PasswordSettings } from './PasswordSettings';
 import { Patients } from './patients/Patients';
 import { PatientRequests } from './requests/PatientRequests';
@@ -53,23 +54,48 @@ export function App() {
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState('');
   const active = useRef<AuthAccount | null>(null);
+  const [notificationTap, setNotificationTap] = useState<{ data: NotificationTapData; owner: AuthAccount | null }>();
+  const [dayTap, setDayTap] = useState<DayNotificationTap>();
+  const clearDayTap = useCallback(() => setDayTap(undefined), []);
+  const onNotificationTap = useCallback((data: NotificationTapData) => {
+    setNotificationTap({ data, owner: active.current });
+  }, []);
+  useWebNotificationTaps(onNotificationTap);
   const pending = useRef<ReturnType<typeof holdSessionRequests>>();
   const logoutRequest = useRef<AbortController>();
   const verifyLogout = useRef(false);
+  const checking = loading || !!failure;
 
   useLayoutEffect(() => {
-    if (loading || failure || signingOut) return;
+    if (checking || signingOut) return;
     const previous = active.current;
     const sameAccount = previous?.username === account?.username && previous?.role === account?.role;
     active.current = account;
     pending.current?.(sameAccount);
     pending.current = undefined;
-    if (verifyLogout.current && !sameAccount) {
-      notifySessionChange();
+    if (previous && !sameAccount) {
+      setDayTap(undefined);
       void clearDeliveredNotifications().catch(() => {});
+      void clearWebNotifications().catch(() => {});
+      if (verifyLogout.current) notifySessionChange();
     }
     verifyLogout.current = false;
-  }, [account, failure, loading, signingOut]);
+  }, [account, checking, signingOut]);
+
+  useLayoutEffect(() => {
+    if (!notificationTap || checking || signingOut) return;
+    const { data, owner } = notificationTap;
+    if (!account && !owner) return;
+    setNotificationTap(undefined);
+    if (!account || (owner && (owner.username !== account.username || owner.role !== account.role))) return;
+    if (account.role === 'staff' && data.route === 'staff-requests') navigate('/staff/requests');
+    if (account.role !== 'patient') return;
+    if (data.route === 'patient-requests') navigate('/requests');
+    if (data.route === 'my-day') {
+      setDayTap(dayNotificationTap(data));
+      navigate('/');
+    }
+  }, [account, checking, navigate, notificationTap, signingOut]);
 
   useEffect(() => {
     const recheck = (preserve: boolean) => {
@@ -93,7 +119,6 @@ export function App() {
     };
   }, [retrySession]);
 
-  const checking = loading || !!failure;
   const sessionStatus = checking && <>
     <header className="masthead"><div className="shell"><Link className="brand" to="/">medspread</Link></div></header>
     <main className="shell content">
@@ -123,7 +148,6 @@ export function App() {
       await apiRequest('/auth/logout', { method: 'POST', signal: controller.signal }, 10_000);
       if (controller.signal.aborted) return;
       clearSession();
-      void clearDeliveredNotifications().catch(() => {});
     } catch (error) {
       if (controller.signal.aborted) return;
       verifyLogout.current = true;
@@ -145,43 +169,32 @@ export function App() {
     {(!checking || keepShell) && <div hidden={checking} style={{ display: checking ? 'none' : 'contents' }}>
       {account.role === 'patient'
         ? <PatientApp key={account.username} username={account.username}
-            accountControls={accountControls} error={error} checkingSession={checking} />
-        : <StaffApp key={account.username} admin={account.username === 'admin'}
-            accountControls={accountControls} error={error} onDatabaseReset={clearSession} />}
+            accountControls={accountControls} error={error} onNotificationTap={onNotificationTap}
+            dayTap={dayTap} clearDayTap={clearDayTap} />
+        : <StaffApp key={account.username} username={account.username} admin={account.username === 'admin'}
+            accountControls={accountControls} error={error} onNotificationTap={onNotificationTap} onDatabaseReset={clearSession} />}
     </div>}
   </>;
 }
 
-type AppShellProps = { accountControls: ReactNode; error: ReactNode };
+type AppShellProps = {
+  accountControls: ReactNode;
+  error: ReactNode;
+  username: string;
+  onNotificationTap: (data: NotificationTapData) => void;
+};
 
-function PatientApp({ accountControls, error, username, checkingSession }: AppShellProps & { username: string; checkingSession: boolean }) {
+function PatientApp({ accountControls, error, username, dayTap, clearDayTap, onNotificationTap }: AppShellProps & {
+  dayTap?: DayNotificationTap; clearDayTap(): void;
+}) {
   const main = useRef<HTMLElement>(null);
   const navigation = useRef<HTMLElement>(null);
   const { pathname } = useLocation();
   const settingsRoute = useMatch('/settings');
   const preferences = useNotificationPreferences(settingsRoute !== null);
-  const navigate = useNavigate();
-  const [dayTap, setDayTap] = useState<DayNotificationTap>();
-  const clearDayTap = useCallback(() => setDayTap(undefined), []);
-  const showDay = useRef<(tap: DayNotificationTap) => void>();
-  const pendingDayTap = useRef<DayNotificationTap>();
-  // Keep the native listener subscribed across route changes.
-  const openDay = useCallback((tap: DayNotificationTap) => showDay.current?.(tap), []);
-  const notificationDevice = useNativeNotifications(username, openDay);
-  useLayoutEffect(() => {
-    showDay.current = (tap) => {
-      if (checkingSession) pendingDayTap.current = tap;
-      else {
-        setDayTap(tap);
-        if (pathname !== '/') navigate('/');
-      }
-    };
-    if (!checkingSession && pendingDayTap.current) {
-      const tap = pendingDayTap.current;
-      pendingDayTap.current = undefined;
-      showDay.current(tap);
-    }
-  }, [checkingSession, navigate, pathname]);
+  const config = useResource<RuntimeConfig | null>('/runtime-config', null, !isAndroidApp());
+  const nativeDevice = useNativeNotifications(username, onNotificationTap);
+  const webDevice = useWebNotifications(username, config.data.get({ noproxy: true })?.webPush);
   useEffect(() => { main.current?.focus(); }, [pathname]);
   useLayoutEffect(() => {
     const bar = navigation.current!;
@@ -230,7 +243,8 @@ function PatientApp({ accountControls, error, username, checkingSession }: AppSh
           <h1>Settings</h1>
           <TextSizePreferences />
           <PasswordSettings />
-          <NotificationPreferences device={notificationDevice} preferences={preferences} />
+          <NotificationPreferences preferences={preferences} />
+          <DeviceNotificationSettings device={nativeDevice ?? webDevice} />
         </>} />
         <Route path="*" element={<Navigate replace to="/" />} />
       </Routes>
@@ -238,9 +252,12 @@ function PatientApp({ accountControls, error, username, checkingSession }: AppSh
   </>;
 }
 
-function StaffApp({ admin, accountControls, error, onDatabaseReset }: AppShellProps & { admin: boolean; onDatabaseReset: () => void }) {
+function StaffApp({ admin, username, accountControls, error, onNotificationTap, onDatabaseReset }: AppShellProps & { admin: boolean; onDatabaseReset: () => void }) {
   const config = useResource<RuntimeConfig | null>('/runtime-config', null);
-  const runtime = config.data.get();
+  const runtime = config.data.get({ noproxy: true });
+  const showDebug = runtime?.debugTools === true && (import.meta.env.DEV || runtime.hostedDebug === true);
+  const nativeDevice = useNativeNotifications(username, onNotificationTap);
+  const webDevice = useWebNotifications(username, runtime?.webPush);
   const main = useRef<HTMLElement>(null);
   const navigation = useRef<HTMLElement>(null);
   const { pathname, hash } = useLocation();
@@ -315,9 +332,10 @@ function StaffApp({ admin, accountControls, error, onDatabaseReset }: AppShellPr
           <Route path="/medications" element={<Medications />} />
           <Route path="/meetings" element={<Meetings />} />
           <Route path="/settings" element={<ClinicSettings
-            showDebug={runtime?.debugTools === true && (import.meta.env.DEV || runtime.hostedDebug === true)}
-            showDebugNotifications={runtime?.hostedDebug !== true} onDatabaseReset={onDatabaseReset}>
+            showDebug={showDebug}
+            showDebugNotifications={admin || showDebug} onDatabaseReset={onDatabaseReset}>
             <PasswordSettings admin={admin} />
+            <DeviceNotificationSettings device={nativeDevice ?? webDevice} />
           </ClinicSettings>} />
           <Route path="/settings/staff" element={<StaffDirectory />} />
           <Route path="*" element={<RouteError message="Page not found." />} />

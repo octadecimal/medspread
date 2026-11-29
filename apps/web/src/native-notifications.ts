@@ -9,29 +9,46 @@ const support = registerPlugin<{ check(): Promise<{ available: boolean; enabled:
 const devicePath = '/me/notifications/device';
 const lastDeviceTokenKey = 'medspread:notification-device';
 const permissionRequestedKey = 'medspread:notification-permission-requested';
-type DeviceStatus = 'checking' | 'registering' | 'enabled' | 'blocked' | 'unavailable' | 'failed';
+export type DeviceStatus = 'checking' | 'registering' | 'enabled' | 'blocked' | 'unavailable' | 'failed';
 export type DayNotificationTap = { target?: MyDayReminderTarget };
+export type NotificationTapData = Record<string, unknown>;
+
+export function dayNotificationTap(data: NotificationTapData): DayNotificationTap {
+  const { dayId, date, itemId, scheduledAt, meetingAssignmentId } = data;
+  const target = typeof dayId === 'string' && dayId && typeof itemId === 'string' && itemId
+    && typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date)
+    && typeof scheduledAt === 'string' && Number.isFinite(Date.parse(scheduledAt))
+    && new Date(scheduledAt).toISOString() === scheduledAt
+    ? { dayId, date, itemId, scheduledAt,
+        ...(typeof meetingAssignmentId === 'string' && meetingAssignmentId && { meetingAssignmentId }),
+      } : undefined;
+  return { target };
+}
+
+function androidPushBlocked() {
+  return hasAndroidServerSwitcher() && location.protocol !== 'https:';
+}
 
 export function isAndroidApp() {
   return Capacitor.getPlatform() === 'android';
 }
 
 export function notificationDeviceToken() {
-  return isAndroidApp() && !hasAndroidServerSwitcher() ? localStorage.getItem(lastDeviceTokenKey) : null;
+  return isAndroidApp() && !androidPushBlocked() ? localStorage.getItem(lastDeviceTokenKey) : null;
 }
 
 export async function clearDeliveredNotifications() {
   if (isAndroidApp()) await PushNotifications.removeAllDeliveredNotifications();
 }
 
-export function useNativeNotifications(username: string, openDay: (tap: DayNotificationTap) => void) {
+export function useNativeNotifications(username: string, onTap: (data: NotificationTapData) => void) {
   const android = isAndroidApp();
-  const switchable = hasAndroidServerSwitcher();
-  const [status, setStatus] = useState<DeviceStatus>(switchable ? 'unavailable' : 'checking');
+  const blocked = androidPushBlocked();
+  const [status, setStatus] = useState<DeviceStatus>(blocked ? 'unavailable' : 'checking');
   const enable = useRef<() => void>();
 
   useEffect(() => {
-    if (!android || switchable) return;
+    if (!android || blocked) return;
     const storageKey = 'medspread:notification-device:' + username;
     const controller = new AbortController();
     const { signal } = controller;
@@ -52,16 +69,7 @@ export function useNativeNotifications(username: string, openDay: (tap: DayNotif
     };
     const action = PushNotifications.addListener('pushNotificationActionPerformed', (event) => {
       const data = event.notification.data;
-      if (signal.aborted || event.actionId !== 'tap' || data?.route !== 'my-day') return;
-      const { dayId, date, itemId, scheduledAt, meetingAssignmentId } = data;
-      const target = typeof dayId === 'string' && dayId && typeof itemId === 'string' && itemId
-        && typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date)
-        && typeof scheduledAt === 'string' && Number.isFinite(Date.parse(scheduledAt))
-        && new Date(scheduledAt).toISOString() === scheduledAt
-        ? { dayId, date, itemId, scheduledAt,
-            ...(typeof meetingAssignmentId === 'string' && meetingAssignmentId && { meetingAssignmentId }),
-          } : undefined;
-      openDay({ target });
+      if (!signal.aborted && event.actionId === 'tap' && data) onTap(data);
     });
     const registration = PushNotifications.addListener('registration', ({ value: token }) => {
       if (signal.aborted || !accepting) return;
@@ -69,7 +77,7 @@ export function useNativeNotifications(username: string, openDay: (tap: DayNotif
         if (signal.aborted || !accepting || token === bound) return;
         // A later sign-in can unlink this token if the server registers it but the response is lost.
         localStorage.setItem(lastDeviceTokenKey, token);
-        await apiRequest(devicePath, { ...jsonRequest('POST', { token }), signal }, 10_000);
+        await apiRequest(devicePath, { ...jsonRequest('POST', { token, username }), signal }, 10_000);
         if (signal.aborted) return;
         bound = enrolled = token;
         localStorage.setItem(storageKey, token);
@@ -111,7 +119,7 @@ export function useNativeNotifications(username: string, openDay: (tap: DayNotif
           await writes;
           bound = undefined;
           if (enrolled && !signal.aborted) {
-            await apiRequest(devicePath, { ...jsonRequest('DELETE', { token: enrolled }), signal }, 10_000);
+            await apiRequest(devicePath, { ...jsonRequest('DELETE', { token: enrolled, username }), signal }, 10_000);
             if (!signal.aborted) {
               localStorage.removeItem(storageKey);
               enrolled = null;
@@ -144,7 +152,7 @@ export function useNativeNotifications(username: string, openDay: (tap: DayNotif
       document.removeEventListener('visibilitychange', resumed);
       for (const listener of listeners) void listener.then((handle) => handle.remove()).catch(() => {});
     };
-  }, [android, username, openDay, switchable]);
+  }, [android, blocked, onTap, username]);
 
   return android ? { status, enable: () => enable.current?.() } : null;
 }

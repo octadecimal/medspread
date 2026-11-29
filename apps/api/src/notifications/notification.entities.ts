@@ -1,4 +1,5 @@
 import { Column, Entity, ForeignKey, Index, PrimaryColumn } from 'typeorm';
+import { StaffMemberEntity } from '../requests/request.entities';
 import { PatientEntity } from '../patients/patient.entities';
 
 @Entity('notification_preference')
@@ -12,11 +13,14 @@ export class NotificationPreferenceEntity {
 
 @Entity('notification_device')
 @ForeignKey(() => PatientEntity, ['patientId'], ['id'], { onDelete: 'CASCADE' })
+@ForeignKey(() => StaffMemberEntity, ['staffId'], ['id'], { onDelete: 'CASCADE' })
+@Index('notification_device_staff', ['staffId'])
 @Index('notification_device_patient', ['patientId'])
 @Index('notification_device_session', ['sessionKey'], { unique: true })
 export class NotificationDeviceEntity {
   @PrimaryColumn('text') token!: string;
-  @Column('text', { name: 'patient_id' }) patientId!: string;
+  @Column('text', { name: 'patient_id', nullable: true }) patientId!: string | null;
+  @Column('text', { name: 'staff_id', nullable: true }) staffId!: string | null;
   @Column('text', { name: 'session_key' }) sessionKey!: string;
 }
 

@@ -101,6 +101,7 @@ export function ClinicSettings({ showDebug, showDebugNotifications, onDatabaseRe
         </form>
       )}
       {children}
+      {showDebugNotifications && <DebugNotifications disabled={controlsDisabled} />}
       {showDebug && <section className="card" aria-labelledby="debug-heading">
         <h2 id="debug-heading">Debug</h2>
         <fieldset className="mt-2 divide-y divide-slate-200" disabled={controlsDisabled}>
@@ -130,7 +131,6 @@ export function ClinicSettings({ showDebug, showDebugNotifications, onDatabaseRe
         </fieldset>
         {debug.failure.get() && <p className="error" role="alert">{debug.failure.get()}</p>}
         {debug.message.get() && <p role="status">{debug.message.get()}</p>}
-        {showDebugNotifications && <DebugNotifications disabled={controlsDisabled} />}
         <div className="mt-3 border-t border-slate-200 pt-3">
           <button type="button" className="text-red-800" disabled={controlsDisabled} onClick={() => void runDebug('database', 'DELETE')}>Drop database</button>
         </div>

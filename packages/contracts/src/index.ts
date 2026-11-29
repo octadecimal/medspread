@@ -1,9 +1,18 @@
 import type { EventDefinition, EventException, EventOccurrence, EventRevision } from './events';
 
+export interface WebPushConfig {
+  apiKey: string;
+  appId: string;
+  projectId: string;
+  messagingSenderId: string;
+  vapidKey: string;
+}
+
 export interface RuntimeConfig {
   allowFutureAdministrations: boolean;
   debugTools: boolean;
   hostedDebug: boolean;
+  webPush?: WebPushConfig;
 }
 
 export interface LocalWindow {

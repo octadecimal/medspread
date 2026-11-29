@@ -5,6 +5,7 @@ import { AndroidServer } from './AndroidServer';
 import { ApiError, apiRequest, jsonRequest } from './api';
 import { errorMessage, LoadError, useResource } from './catalog/resource';
 import { clearDeliveredNotifications, notificationDeviceToken } from './native-notifications';
+import { clearWebNotifications, webDeviceToken } from './web-notifications';
 
 export function SignIn({ onSignedIn }: { onSignedIn: (account: AuthAccount) => void }) {
   const hosted = location.protocol === 'https:';
@@ -26,11 +27,11 @@ export function SignIn({ onSignedIn }: { onSignedIn: (account: AuthAccount) => v
     setBusy(true);
     setError('');
     try {
-      const token = notificationDeviceToken();
+      const token = notificationDeviceToken() ?? webDeviceToken();
       const account = await apiRequest<AuthAccount>('/auth/login', jsonRequest('POST', {
         username, password: needsPassword ? password : 'test', ...(token ? { notificationDeviceToken: token } : {}),
       }));
-      await clearDeliveredNotifications().catch(() => {});
+      await Promise.allSettled([clearDeliveredNotifications(), clearWebNotifications()]);
       onSignedIn(account);
     } catch (failure) {
       setError(errorMessage(failure));

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { apiRequest, jsonRequest } from './api';
 import { errorMessage, LoadError, useResource } from './catalog/resource';
-import type { useNativeNotifications } from './native-notifications';
+import { isAndroidApp, type DeviceStatus } from './native-notifications';
 
 type Preferences = { scheduledDoses: boolean; upcomingGroups: boolean; closing: boolean };
 const path = '/me/notifications/preferences';
@@ -74,9 +74,7 @@ export function useNotificationPreferences(open: boolean) {
     retry: preferences.retry, saving: optimistic !== undefined, save, saveError };
 }
 
-export function NotificationPreferences({ device, preferences }: {
-  device: ReturnType<typeof useNativeNotifications>; preferences: ReturnType<typeof useNotificationPreferences>;
-}) {
+export function NotificationPreferences({ preferences }: { preferences: ReturnType<typeof useNotificationPreferences> }) {
   const { settings, failure, loading, saving, save, saveError, retry } = preferences;
   return <>
     {failure ? <LoadError message={failure} retry={retry} />
@@ -95,17 +93,30 @@ export function NotificationPreferences({ device, preferences }: {
         </section>)}
     {saving && <p role="status">Saving reminder preferences…</p>}
     {saveError && <p className="error" role="alert">{saveError}</p>}
-    {device && <>
-      <div aria-live="polite">
-        {device.status === 'checking' && <p>Checking notification availability…</p>}
-        {device.status === 'registering' && <p>Enabling notifications…</p>}
-        {device.status === 'enabled' && <p>Notifications are enabled on this device.</p>}
-        {device.status === 'blocked' && <p>Allow Medspread notifications in Android settings, then return to this screen.</p>}
-        {device.status === 'unavailable' && <p>This app build does not have push notifications configured.</p>}
-        {device.status === 'failed' && <p className="error">Could not enable notifications. Try again.</p>}
-      </div>
-      {(device.status === 'failed' || device.status === 'blocked') &&
-        <div><button type="button" onClick={device.enable}>Enable notifications on this device</button></div>}
-    </>}
   </>;
+}
+
+export function DeviceNotificationSettings({ device }: {
+  device: { status: DeviceStatus | 'prompt' | 'permission'; enable(): void } | null;
+}) {
+  if (!device) return null;
+  const android = isAndroidApp();
+  return <section className="card" aria-labelledby="push-notifications-heading">
+    <h2 id="push-notifications-heading">Push notifications</h2>
+    <div aria-live="polite">
+      {device.status === 'checking' && <p>Checking notification availability…</p>}
+      {device.status === 'permission' && <p>Choose Allow in your browser’s notification prompt. If you see a bell in the address bar, open it to allow notifications. You can also allow notifications in this site’s browser permissions.</p>}
+      {device.status === 'registering' && <p>Enabling notifications…</p>}
+      {device.status === 'enabled' && <p>Notifications are enabled on this device.</p>}
+      {device.status === 'blocked' && <p>{android
+        ? 'Allow Medspread notifications in Android settings, then return to this screen.'
+        : 'Open the bell in the address bar if it appears, or allow notifications for Medspread in your browser or device settings. Then return to this screen.'}</p>}
+      {device.status === 'unavailable' && <p>{android
+        ? 'This app build does not have push notifications configured.'
+        : 'Push notifications are unavailable here. On iPhone or iPad, open Medspread from your Home Screen.'}</p>}
+      {device.status === 'failed' && <p className="error">Could not enable notifications. Try again.</p>}
+    </div>
+    {(device.status === 'prompt' || device.status === 'permission' || device.status === 'failed' || device.status === 'blocked') &&
+      <div><button type="button" onClick={device.enable}>Enable notifications on this device</button></div>}
+  </section>;
 }

@@ -22,6 +22,13 @@ type RequestRow = Pick<CareRequestEntity, 'id' | 'createdAt'> & { patientName: s
   | (Omit<VisitorRequest, 'over18'> & { recipientId: null; over18: 0 | 1 })
 );
 
+async function queueRequestNotification(manager: EntityManager, id: string, status: RequestStatus) {
+  const now = Date.now();
+  await manager.query('DELETE FROM request_notification WHERE expires_at <= ?', [now]);
+  await manager.query('INSERT INTO request_notification (request_id, status, expires_at) VALUES (?, ?, ?)',
+    [id, status, now + 15 * 60_000]);
+}
+
 function recipient({ id, name, jobTitle }: RequestRecipient): RequestRecipient {
   return { id, name, jobTitle };
 }
@@ -132,6 +139,7 @@ export class RequestsService {
       const staff = await manager.findOneBy(StaffMemberEntity, { id: recipientId });
       if (!staff) throw new NotFoundException('Staff member not found.');
       await manager.insert(CareRequestEntity, { ...record, recipientId, message });
+      await queueRequestNotification(manager, id, status);
       inserted = true;
       return { ...common, recipient: recipient(staff), message };
     }, async (manager) => requireActivePatient(await findPatient(manager, patientId)));
@@ -153,6 +161,7 @@ export class RequestsService {
       if (item.status !== previous) throw new ConflictException('This request has changed. Refresh to see its current status.');
       const { patientId, recipientId } = await manager.findOneByOrFail(CareRequestEntity, { id });
       await manager.update(CareRequestEntity, { id }, { status });
+      await queueRequestNotification(manager, id, status);
       return { item: updated, patientId, recipientId };
     }));
     if (patientId !== undefined) this.changes.next({ patient_id: patientId, recipient_id: recipientId });

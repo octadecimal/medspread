@@ -10,6 +10,8 @@
     "build": "vite build"
   },
   "dependencies": {
+    "@firebase/app": "0.16.7",
+    "@firebase/messaging": "0.13.3",
     "@hookstate/core": "4.0.2",
     "@js-temporal/polyfill": "0.5.1",
     "@medspread/contracts": "0.1.0",

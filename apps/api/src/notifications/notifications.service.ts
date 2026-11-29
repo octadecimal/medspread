@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto';
 import { Inject, Injectable, Logger, NotFoundException, UnauthorizedException, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import { DataSource, IsNull, LessThanOrEqual, type EntityManager } from 'typeorm';
+import { publicStaffUsername } from '../auth/auth.service';
 import { onConnection } from '../database/connection-queue';
+import { CareRequestEntity, StaffMemberEntity } from '../requests/request.entities';
 import { PatientEntity } from '../patients/patient.entities';
 import { PUSH_TRANSPORT, type NotificationText, type PushOutcome, type PushTransport } from './firebase-push';
 import { readNotificationCandidates, readyBody, type NotificationCandidate } from './notification-candidates';
@@ -9,17 +11,33 @@ import { NotificationDeliveryEntity, NotificationDeviceEntity, NotificationPrefe
 
 type Preferences = Omit<NotificationPreferenceEntity, 'patientId'>;
 type LegacyPreferences = { upcoming: boolean; closing: boolean };
-type DeviceSession = { deviceSessionKey: string; lifetime: AbortController; expiresAt: number };
-type TestNotification = { patientId: string; kind: keyof typeof testNotifications };
+type DeviceSession = { patientId: string | null; staffId: string | null; deviceSessionKey: string; lifetime: AbortController; expiresAt: number };
+type TestNotification =
+  | { patientId: string; kind: NotificationCandidate['kind'] | 'request-updated' }
+  | { staffId: string; kind: 'request-assigned' };
 type Recipient = Pick<PatientEntity, 'id' | 'name' | 'username'> & { deviceCount: number };
 
 const defaults: Preferences = { scheduledDoses: true, upcomingGroups: true, closing: true };
+const requestUpdate = {
+  title: 'Medspread', body: 'You have a request update.', route: 'patient-requests',
+} satisfies NotificationText;
 const testNotifications = {
+  'request-assigned': {
+    title: 'Medspread test · Alex Example', body: 'Could we talk about my schedule?', route: 'staff-requests',
+  },
+  'request-updated': { ...requestUpdate, title: 'Medspread test · Request update' },
   medication: { title: 'Medspread test · Upcoming medication', body: 'Example medication is scheduled for 9:00 AM.' },
   ready: { title: 'Medspread test · Medication is ready now', body: readyBody('9:00 AM') },
   group: { title: 'Medspread test · Upcoming event', body: 'Example event starts at 10:00 AM.' },
   closing: { title: 'Medspread test · Window closing', body: 'Example medication window closes at 10:30 AM.' },
-} satisfies Record<NotificationCandidate['kind'], NotificationText>;
+} satisfies Record<TestNotification['kind'], NotificationText>;
+
+function notificationPreview(value: string, limit: number) {
+  const text = value.replace(/\s+/gu, ' ').trim();
+  const characters = [...text];
+  if (characters.length <= limit) return text;
+  return characters.slice(0, limit - 1).join('').trimEnd() + '…';
+}
 
 function activePatient(manager: EntityManager, id: string) {
   return manager.findOneBy(PatientEntity, { id, archivedAt: IsNull() });
@@ -30,10 +48,19 @@ const category = {
   ready: 'scheduledDoses',
   group: 'upcomingGroups',
   closing: 'closing',
-} satisfies Record<TestNotification['kind'], keyof Preferences>;
+} satisfies Record<NotificationCandidate['kind'], keyof Preferences>;
 
 export function toLegacyPreferences({ scheduledDoses, upcomingGroups, closing }: Preferences): LegacyPreferences {
   return { upcoming: scheduledDoses || upcomingGroups, closing };
+}
+
+async function testOwner(manager: EntityManager, input: TestNotification) {
+  if ('staffId' in input) {
+    if (!await manager.existsBy(StaffMemberEntity, { id: input.staffId })) throw new NotFoundException('Staff member not found.');
+    return { staffId: input.staffId };
+  }
+  if (!await activePatient(manager, input.patientId)) throw new NotFoundException('Patient not found.');
+  return { patientId: input.patientId };
 }
 
 function deviceKey(token: string) {
@@ -94,55 +121,64 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  registerDevice(patientId: string, session: DeviceSession, token: string) {
+  registerDevice(session: DeviceSession, token: string) {
     return onConnection(this.database, () => this.database.transaction(async (manager) => {
-      const patient = await activePatient(manager, patientId);
-      if (!patient || session.lifetime.signal.aborted || session.expiresAt <= performance.now()) throw new UnauthorizedException();
-      const sessionKey = session.deviceSessionKey;
+      const { patientId, staffId, deviceSessionKey: sessionKey } = session;
+      const active = patientId ? await activePatient(manager, patientId)
+        : staffId && await manager.existsBy(StaffMemberEntity, { id: staffId });
+      if (!active || session.lifetime.signal.aborted || session.expiresAt <= performance.now()) throw new UnauthorizedException();
       const previous = await manager.findOneBy(NotificationDeviceEntity, { sessionKey });
       if (previous && previous.token !== token) {
-        await manager.query(`
+        if (patientId) await manager.query(`
           INSERT INTO notification_delivery (patient_id, occurrence_id, device_key, expires_at)
           SELECT patient_id, occurrence_id, ?, expires_at FROM notification_delivery
           WHERE patient_id = ? AND device_key = ? AND expires_at > ?
           ON CONFLICT (patient_id, occurrence_id, device_key) DO NOTHING
         `, [deviceKey(token), patientId, deviceKey(previous.token), Date.now()]);
-        await manager.delete(NotificationDeviceEntity, previous);
+        await manager.delete(NotificationDeviceEntity, { token: previous.token, sessionKey });
       }
-      await manager.upsert(NotificationDeviceEntity, { token, patientId, sessionKey }, ['token']);
+      await manager.upsert(NotificationDeviceEntity, { token, patientId, staffId, sessionKey }, ['token']);
     }));
   }
 
-  unregisterDevice(patientId: string, token: string) {
+  unregisterDevice(sessionKey: string, token: string) {
     return onConnection(this.database, async () => {
-      await this.database.manager.delete(NotificationDeviceEntity, { patientId, token });
+      await this.database.manager.delete(NotificationDeviceEntity, { sessionKey, token });
     });
   }
 
-  recipients(): Promise<Recipient[]> {
-    return onConnection(this.database, () => this.database.query(`
-      SELECT id, name, username, COUNT(device.token) AS deviceCount FROM patient
-      LEFT JOIN notification_device AS device ON device.patient_id = patient.id
-      WHERE patient.archived_at IS NULL GROUP BY patient.id ORDER BY name, username
+  async recipients(role: 'staff' | 'patient'): Promise<Recipient[]> {
+    const table = role === 'staff' ? 'staff_member' : 'patient';
+    const recipients: Recipient[] = await onConnection(this.database, () => this.database.query(`
+      SELECT id, name, username, COUNT(device.token) AS deviceCount FROM ${table} AS account
+      LEFT JOIN notification_device AS device ON device.${role}_id = account.id
+      ${role === 'patient' ? 'WHERE account.archived_at IS NULL' : ''}
+      GROUP BY account.id ORDER BY name, username
     `));
+    return role === 'staff' ? recipients.map(({ username, ...recipient }) => ({
+      ...recipient, username: publicStaffUsername(username),
+    })) : recipients;
   }
 
-  previewTest({ patientId, kind }: TestNotification) {
+  previewTest(input: TestNotification) {
     return onConnection(this.database, async () => {
-      if (!await activePatient(this.database.manager, patientId)) throw new NotFoundException('Patient not found.');
-      return testNotifications[kind];
+      await testOwner(this.database.manager, input);
+      return testNotifications[input.kind];
     });
   }
 
-  async sendTest({ patientId, kind }: TestNotification) {
+  async sendTest(input: TestNotification) {
     const transport = this.transport;
     const pending = await onConnection(this.database, async () => {
       const { manager } = this.database;
-      if (!await activePatient(manager, patientId)) throw new NotFoundException('Patient not found.');
-      const preferences = await manager.findOneBy(NotificationPreferenceEntity, { patientId }) ?? defaults;
-      if (!preferences[category[kind]]) return 'This patient has this reminder category turned off.';
-      const devices = await manager.findBy(NotificationDeviceEntity, { patientId });
-      if (!devices.length) return 'This patient has no registered devices.';
+      const owner = await testOwner(manager, input);
+      const { kind } = input;
+      if ('patientId' in input && input.kind !== 'request-updated') {
+        const preferences = await manager.findOneBy(NotificationPreferenceEntity, { patientId: input.patientId }) ?? defaults;
+        if (!preferences[category[input.kind]]) return 'This patient has this reminder category turned off.';
+      }
+      const devices = await manager.findBy(NotificationDeviceEntity, owner);
+      if (!devices.length) return 'This recipient has no registered devices.';
       if (!transport) return 'Push delivery is disabled.';
       const expiresAt = Date.now() + 60_000;
       return devices.map((device) => this.deliver(transport, device, testNotifications[kind], expiresAt));
@@ -168,11 +204,44 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     });
     const pending: Promise<PushOutcome>[] = [];
     try {
+      await this.startRequestDeliveries(transport, pending);
       for (const { id } of patients) await this.startPatientDeliveries(id, transport, pending);
     } finally {
       const outcomes = await Promise.all(pending);
-      if (outcomes.includes('failed')) this.logger.warn('Push provider did not confirm a scheduled notification.');
+      if (outcomes.includes('failed')) this.logger.warn('Push provider did not confirm a notification.');
     }
+  }
+
+  private startRequestDeliveries(transport: PushTransport, pending: Promise<PushOutcome>[]) {
+    return onConnection(this.database, async () => {
+      const { manager } = this.database;
+      // shortcut: claim before sending, add provider receipts before retrying uncertain sends.
+      const events: { request_id: string; status: string; expires_at: number }[] = await manager.query(
+        'DELETE FROM request_notification RETURNING request_id, status, expires_at',
+      );
+      for (const event of events) {
+        if (event.expires_at <= Date.now()) continue;
+        const request = await manager.findOneBy(CareRequestEntity, { id: event.request_id });
+        if (!request) continue;
+        const patient = await activePatient(manager, request.patientId);
+        if (!patient) continue;
+        const { recipientId, message } = request;
+        const delivery = event.status === 'sent'
+          ? recipientId && message && {
+            owner: { staffId: recipientId },
+            text: {
+              title: notificationPreview(patient.name, 100),
+              body: notificationPreview(message, 160),
+              route: 'staff-requests',
+            } satisfies NotificationText,
+          }
+          : { owner: { patientId: patient.id }, text: requestUpdate };
+        if (!delivery) continue;
+        for (const device of await manager.findBy(NotificationDeviceEntity, delivery.owner)) {
+          pending.push(this.deliver(transport, device, delivery.text, event.expires_at));
+        }
+      }
+    });
   }
 
   private startPatientDeliveries(id: string, transport: PushTransport, pending: Promise<PushOutcome>[]) {
@@ -203,7 +272,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     try {
       const outcome = await transport(device.token, text, expiresAt);
       if (outcome === 'unregistered') {
-        await onConnection(this.database, async () => { await this.database.manager.delete(NotificationDeviceEntity, device); });
+        await onConnection(this.database, async () => { await this.database.manager.delete(NotificationDeviceEntity, { token: device.token, sessionKey: device.sessionKey }); });
       }
       return outcome;
     } catch {

@@ -9,7 +9,7 @@ import { ALLOW_FUTURE_ADMINISTRATIONS, AdministrationService } from './administr
 import { GroupAttendanceController } from './attendance/group-attendance.controller';
 import { GroupAttendanceService } from './attendance/group-attendance.service';
 import { AuthController } from './auth/auth.controller';
-import { AuthGuard, Public } from './auth/auth.guard';
+import { AuthGuard, Public, SignedIn } from './auth/auth.guard';
 import {
   AuthService, DEV_AUTH, HOSTED_DEV_ADMIN_PASSWORD_HASH, HOSTED_DEV_ORIGIN, HOSTED_DEV_PASSWORD_HASH, readHostedPasswordHash, type AuthRequest,
 } from './auth/auth.service';
@@ -22,7 +22,7 @@ import { MyDayController } from './days/my-day.controller';
 import { MyDayService } from './days/my-day.service';
 import { EventsController } from './events/events.controller';
 import { EventsService } from './events/events.service';
-import { firebasePushTransport, PUSH_TRANSPORT } from './notifications/firebase-push';
+import { firebasePushTransport, PUSH_TRANSPORT, webPushConfig, type PushTransport } from './notifications/firebase-push';
 import { DebugNotificationsController, NotificationsController } from './notifications/notifications.controller';
 import { NotificationsService } from './notifications/notifications.service';
 import { ADMIN_USERNAME } from './patients/patient-username';
@@ -50,17 +50,21 @@ const DEBUG_TOOLS = Symbol('DEBUG_TOOLS');
 class RuntimeConfigController {
   constructor(
     @Inject(ALLOW_FUTURE_ADMINISTRATIONS) private readonly allowFutureAdministrations: boolean,
+    @Inject(PUSH_TRANSPORT) private readonly pushTransport: PushTransport | null,
     @Inject(DEBUG_TOOLS) private readonly debugTools: boolean,
     @Inject(AuthService) private readonly auth: AuthService,
   ) {}
 
   @Get()
+  @SignedIn()
   @Header('Cache-Control', 'no-store')
   config(@Req() request: AuthRequest): RuntimeConfig {
     const hostedDebug = this.debugTools && !!this.auth.hostedOrigin && request.identity?.account.username === ADMIN_USERNAME;
+    const webPush = this.pushTransport && webPushConfig();
     return {
+      ...(webPush && { webPush }),
       allowFutureAdministrations: this.allowFutureAdministrations,
-      debugTools: hostedDebug || (this.debugTools && !this.auth.hostedOrigin),
+      debugTools: hostedDebug || (this.debugTools && !this.auth.hostedOrigin && request.identity?.account.role === 'staff'),
       hostedDebug,
     };
   }
@@ -110,7 +114,10 @@ export class AppModule {
     return {
       module: AppModule,
       imports: [TypeOrmModule.forRoot(databaseOptions(database))],
-      controllers: [...(debugTools ? [DebugController] : []), ...(localDebug ? [DebugNotificationsController] : [])],
+      controllers: [
+        ...(debugTools ? [DebugController] : []),
+        ...(localDebug || hostedAdminPasswordHash ? [DebugNotificationsController] : []),
+      ],
       providers: [
         { provide: ALLOW_FUTURE_ADMINISTRATIONS, useValue: allowFutureAdministrations },
         { provide: DEV_AUTH, useValue: development },

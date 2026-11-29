@@ -54,8 +54,12 @@ function patientAccount({ username, name }: Pick<PatientEntity, 'username' | 'na
   return { username, name, role: 'patient' };
 }
 
+export function publicStaffUsername(username: string) {
+  return username === hostedAdminStaffUsername ? ADMIN_USERNAME : username;
+}
+
 function staffAccount({ username, name, jobTitle }: StaffMemberEntity): AuthAccount {
-  return { username: username === hostedAdminStaffUsername ? ADMIN_USERNAME : username, name, jobTitle, role: 'staff' };
+  return { username: publicStaffUsername(username), name, jobTitle, role: 'staff' };
 }
 
 function sessionToken(request: AuthRequest) {
@@ -211,10 +215,11 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
         await manager.update(StaffMemberEntity, id, { passwordHash });
       } else {
         await manager.update(PatientEntity, id, { passwordHash });
-        await manager.delete(NotificationDeviceEntity, {
-          patientId: id, ...(keep ? { sessionKey: Not(keep.deviceSessionKey) } : {}),
-        });
       }
+      await manager.delete(NotificationDeviceEntity, {
+        ...(account.role === 'staff' ? { staffId: id } : { patientId: id }),
+        ...(keep ? { sessionKey: Not(keep.deviceSessionKey) } : {}),
+      });
     });
     for (const [token, session] of this.sessions) {
       if (session !== keep && (account.role === 'patient' ? session.patientId : session.staffId) === id) {

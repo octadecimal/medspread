@@ -68,12 +68,22 @@ public class DevelopmentServer extends Plugin {
                 .setTitle("Development server")
                 .setSingleChoiceItems(new String[] { "Local (USB)", "Cloud" }, cloud ? 1 : 0, (dialog, choice) -> {
                     boolean useCloud = choice == 1;
-                    preferences(getContext()).edit().putBoolean(CLOUD_SELECTED, useCloud).apply();
                     dialog.dismiss();
-                    if (useCloud != cloud) getActivity().recreate();
+                    if (useCloud == cloud) {
+                        call.resolve();
+                        return;
+                    }
+                    // The same installation must never receive pushes from both servers.
+                    NotificationSupport.revokeForSwitch(getContext(), cloud)
+                        .addOnSuccessListener(unused -> {
+                            preferences(getContext()).edit().putBoolean(CLOUD_SELECTED, useCloud).apply();
+                            call.resolve();
+                            getActivity().recreate();
+                        })
+                        .addOnFailureListener(error -> call.reject("Could not revoke the previous push registration.", error));
                 })
-                .setNegativeButton(android.R.string.cancel, null)
-                .setOnDismissListener(dialog -> call.resolve())
+                .setNegativeButton(android.R.string.cancel, (dialog, choice) -> call.resolve())
+                .setOnCancelListener(dialog -> call.resolve())
                 .show();
         });
     }

@@ -20,7 +20,7 @@ const config: CapacitorConfig = {
     SystemBars: { style: 'LIGHT' },
     PushNotifications: { presentationOptions: ['alert'] },
   },
-  server: hostname === undefined ? { hostname: 'localhost', androidScheme: 'http' } : { hostname, androidScheme: 'https' },
+  server: hostname === undefined ? { hostname: 'localhost:18080', androidScheme: 'http' } : { hostname, androidScheme: 'https' },
 };
 
 export default config;

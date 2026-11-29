@@ -18,9 +18,10 @@ public class MainActivity extends BridgeActivity {
         if (BuildConfig.DEBUG) {
             config = CapConfig.loadDefault(this);
             if (DevelopmentServer.isSwitchable(config)) {
-                NotificationSupport.disableForDevelopment(this);
                 registerPlugin(DevelopmentServer.class);
                 if (!DevelopmentServer.cloudSelected(this)) {
+                    NotificationSupport.revokeForSwitch(this, false).addOnFailureListener(error ->
+                        Log.w("Medspread", "Could not revoke the previous push registration."));
                     try {
                         config = DevelopmentServer.localConfig(this);
                     } catch (IOException | JSONException error) {

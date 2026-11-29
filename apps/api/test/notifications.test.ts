@@ -48,6 +48,9 @@ it('persists only the signed-in patient’s own notification options', async () 
   const defaults = { upcoming: true, closing: true };
   await request(app.getHttpServer()).get(preferences).expect(401);
   await staff.get(preferences).expect(403);
+  await first.api.get('/api/runtime-config').expect(200, {
+    allowFutureAdministrations: true, debugTools: false, hostedDebug: false,
+  });
   await first.api.get(preferences).expect(200, defaults);
   await first.api.put(preferences).send({ upcoming: true, closing: false, patientId: second.patient.id }).expect(400);
   const options = { upcoming: true, closing: false };
@@ -305,4 +308,65 @@ it('reports partial provider outcomes and removes an unregistered token', async 
   expect((await notifications.sendTest(input)).message).toMatch(/accepted 1 of 2/i);
   expect((await notifications.sendTest(input)).message).toMatch(/accepted 1 of 1/i);
   expect(transport.mock.calls.map(([token]) => token).toSorted()).toEqual(['invalid-device', 'live-device', 'live-device']);
+});
+
+it('delivers request changes once to the assigned staff and the owning patient only', async () => {
+  const staff = await staffSession(app);
+  const { api } = await addPatient(staff, 'Request owner');
+  const other = await addPatient(staff, 'Unrelated patient');
+  const { body: directory } = await staff.get('/api/staff').expect(200);
+  const assigned = directory.find(({ username }: { username: string }) => username === 'test.doctor');
+  await staff.post(device).send({ token: 'assigned-staff', username: 'stale-account' }).expect(409);
+  await staff.post(device).send({ token: 'assigned-staff', username: 'test.doctor' }).expect(204);
+  await staff.get(debug + '/recipients?role=staff').expect(200)
+    .expect(({ body }) => expect(body).toContainEqual(expect.objectContaining({ id: assigned.id, deviceCount: 1 })));
+  await api.post(device).send({ token: 'owning-patient' }).expect(204);
+  await other.api.post(device).send({ token: 'unrelated-patient' }).expect(204);
+  const unrelatedStaff = request.agent(app.getHttpServer());
+  await unrelatedStaff.post('/api/auth/login').send({ username: 'test.nurse', password: 'test' }).expect(200);
+  await unrelatedStaff.post(device).send({ token: 'unrelated-staff' }).expect(204);
+  const transport = vi.fn<PushTransport>().mockResolvedValue('accepted');
+  const notifications = new NotificationsService(app.get(DataSource), transport);
+
+  const prefix = 'Could we meet? I have a question. ';
+  const fill = 'a'.repeat(158 - prefix.length);
+  const preview = prefix + fill + '🙂…';
+  const input = {
+    recipientId: assigned.id, message: 'Could we meet?\nI have a question. ' + fill + '🙂 Follow-up',
+    idempotencyKey: randomUUID(),
+  };
+  const { body: item } = await api.post('/api/me/requests').send(input).expect(201);
+  await api.post('/api/me/requests').send(input).expect(201);
+  const visitor = await api.post('/api/me/requests').send({
+    visitorName: 'Private visitor', relation: 'Family', over18: true, idempotencyKey: randomUUID(),
+  }).expect(201);
+  await notifications.dispatch();
+  expect(transport.mock.calls.map(([token, text]) => [token, text])).toEqual([
+    ['assigned-staff', { title: 'Request owner', body: preview, route: 'staff-requests' }],
+  ]);
+
+  await staff.put('/api/staff/requests/' + item.id).send({ status: 'in-progress' }).expect(200);
+  await staff.put('/api/staff/requests/' + item.id).send({ status: 'in-progress' }).expect(200);
+  await staff.put('/api/staff/requests/' + visitor.body.id).send({ status: 'approved' }).expect(200);
+  await notifications.dispatch();
+  await notifications.dispatch();
+  expect(transport.mock.calls.map(([token, text]) => [token, text])).toEqual([
+    ['assigned-staff', { title: 'Request owner', body: preview, route: 'staff-requests' }],
+    ['owning-patient', { title: 'Medspread', body: 'You have a request update.', route: 'patient-requests' }],
+    ['owning-patient', { title: 'Medspread', body: 'You have a request update.', route: 'patient-requests' }],
+  ]);
+
+  await staff.post(debug + '/preview').send({ staffId: assigned.id, kind: 'request-assigned' }).expect(200, {
+    title: 'Medspread test · Alex Example', body: 'Could we talk about my schedule?', route: 'staff-requests',
+  });
+
+  await staff.post('/api/auth/logout').expect(204);
+  const secondStaff = await staffSession(app);
+  await api.post('/api/me/requests').send({ ...input, idempotencyKey: randomUUID() }).expect(201);
+  await notifications.dispatch();
+  expect(transport).toHaveBeenCalledTimes(3);
+
+  await api.post('/api/me/requests').send({ ...input, idempotencyKey: randomUUID() }).expect(201);
+  await secondStaff.delete('/api/debug/database').expect(204);
+  expect(await app.get(DataSource).query('SELECT request_id FROM request_notification')).toEqual([]);
 });

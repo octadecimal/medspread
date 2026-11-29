@@ -89,6 +89,7 @@ it('keeps push unavailable on switchable Android builds', async () => {
 it.each(['/settings/', '/Settings'])('loads reminder preferences directly at %s', async (path) => {
   const fetch = vi.fn<typeof globalThis.fetch>(async (url) => {
     if (url === '/api/auth/session') return Response.json({ name: 'Alex', username: 'alex', role: 'patient' });
+    if (url === '/api/runtime-config') return Response.json({});
     expect(url).toBe('/api/me/notifications/preferences');
     return Response.json(disabledReminders);
   });
@@ -221,7 +222,7 @@ it.each(['sign out', 'session expiry', 'a lost registration response'])('keeps A
   await screen.findByText(lostResponse ? /Could not enable notifications/ : 'Notifications are enabled on this device.');
   expect(PushNotifications.requestPermissions).toHaveBeenCalledTimes(1);
   expect(fetch).toHaveBeenCalledWith('/api/me/notifications/device', expect.objectContaining({
-    method: 'POST', body: JSON.stringify({ token: 'android-token' }),
+    method: 'POST', body: JSON.stringify({ token: 'android-token', username: 'alex' }),
   }));
   await user.click(screen.getByRole('checkbox', { name: 'Scheduled doses' }));
   await waitFor(() => expect(settings).toEqual({ ...disabledReminders, scheduledDoses: true }));
@@ -249,7 +250,7 @@ it.each(['sign out', 'session expiry', 'a lost registration response'])('keeps A
   expect(fetch).toHaveBeenCalledWith('/api/auth/login', expect.objectContaining({
     body: JSON.stringify({ username: nextAccount.username, password: 'test', notificationDeviceToken: 'android-token' }),
   }));
-  expect(PushNotifications.removeAllDeliveredNotifications).toHaveBeenCalledTimes(expired ? 1 : 2);
+  expect(PushNotifications.removeAllDeliveredNotifications).toHaveBeenCalledTimes(2);
   expect(PushNotifications.requestPermissions).toHaveBeenCalledTimes(1);
   expect((await screen.findByRole<HTMLInputElement>('checkbox', { name: 'Scheduled doses' })).checked).toBe(lostResponse);
   await act(async () => previousRegistration?.({ value: 'late-token' } as never));
@@ -515,3 +516,35 @@ it.each(['exact', 'moved repeat', 'wrong assignment', 'ambiguous', 'other patien
     }
   },
 );
+
+it('opens staff Requests only for a staff request notification tap on Android', async () => {
+  const callbacks = new Map<string, (event: never) => void>();
+  vi.mocked(Capacitor.getPlatform).mockReturnValue('android');
+  vi.mocked(PushNotifications.addListener).mockImplementation(async (name, callback) => {
+    callbacks.set(name, callback);
+    return { remove: async () => { callbacks.delete(name); } };
+  });
+  vi.mocked(PushNotifications.checkPermissions).mockResolvedValue({ receive: 'granted' });
+  vi.mocked(PushNotifications.register).mockImplementation(async () => {
+    callbacks.get('registration')?.({ value: 'staff-device' } as Token as never);
+  });
+  const fetch = vi.fn<typeof globalThis.fetch>(async (path) => {
+    if (path === '/api/staff/requests/all') return Response.json([]);
+    if (path === '/api/me/notifications/device') return new Response(null, { status: 204 });
+    return Response.json(null);
+  });
+  stubSignedInFetch(fetch);
+  render(<MemoryRouter initialEntries={['/settings']}><App /></MemoryRouter>);
+  await screen.findByText('Notifications are enabled on this device.');
+  expect(fetch).toHaveBeenCalledWith('/api/me/notifications/device', expect.objectContaining({
+    method: 'POST', body: JSON.stringify({ token: 'staff-device', username: 'test.doctor' }),
+  }));
+
+  const tap = async (route: string) => act(async () => callbacks.get('pushNotificationActionPerformed')?.({
+    actionId: 'tap', notification: { id: '1', data: { route } },
+  } as ActionPerformed as never));
+  await tap('patient-requests');
+  expect(screen.getByRole('heading', { name: 'Clinic settings' })).toBeTruthy();
+  await tap('staff-requests');
+  expect(await screen.findByRole('heading', { name: 'Requests', level: 1 })).toBeTruthy();
+});

@@ -36,6 +36,7 @@ import { ScheduleOverrides1795564800015 } from './migrations/ScheduleOverrides';
 import { VisitorRequests1795564800019 } from './migrations/VisitorRequests';
 import { VisitationBatches1795564800020 } from './migrations/VisitationBatches';
 import { VisitorRejections1795564800021 } from './migrations/VisitorRejections';
+import { RequestNotifications1795564800023 } from './migrations/RequestNotifications';
 import { StaffPasswords1795564800022 } from './migrations/StaffPasswords';
 import { CareRequestEntity, StaffMemberEntity, VisitationRequestEntity } from '../requests/request.entities';
 
@@ -82,6 +83,7 @@ export function databaseOptions(database: string): DataSourceOptions {
       VisitationBatches1795564800020,
       VisitorRejections1795564800021,
       StaffPasswords1795564800022,
+      RequestNotifications1795564800023,
     ],
   };
 }
