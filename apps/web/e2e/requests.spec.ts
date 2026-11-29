@@ -36,7 +36,7 @@ test('open patient history, staff dashboard and staff list update across session
     await meals.press('Home');
     await expect(messages).toBeFocused();
     await expect(messages).toHaveAttribute('aria-selected', 'true');
-    await expect(inbox.getByText('No requests addressed to you yet.')).toBeVisible();
+    await expect(inbox.getByText('No open requests addressed to you yet.')).toBeVisible();
     const compose = async (message: string) => {
       await patient.getByRole('button', { name: 'Message staff' }).click();
       await patient.getByRole('combobox', { name: 'Staff member' }).selectOption({ label: 'Live Requests Nurse (Nurse)' });
@@ -56,7 +56,7 @@ test('open patient history, staff dashboard and staff list update across session
     await inbox.setViewportSize({ width: 1280, height: 720 });
     await page.goto('/staff/requests?tab=messages');
     await expect(page.getByRole('tab', { name: 'Messages' })).toHaveAttribute('aria-selected', 'true');
-    await expect(page.getByRole('tabpanel', { name: 'Messages' }).getByText('No requests addressed to you yet.')).toBeVisible();
+    await expect(page.getByRole('tabpanel', { name: 'Messages' }).getByText('No open requests addressed to you yet.')).toBeVisible();
     await page.getByRole('tab', { name: 'Meal replacements' }).click();
 
     await compose('An unsent follow-up');
@@ -303,11 +303,16 @@ mobileTest('patient sends a request on mobile and the named staff member complet
   await expect(page.getByRole('heading', { name: 'Requests' })).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Messages' })).toHaveAttribute('aria-selected', 'true');
   const assigned = page.getByRole('list', { name: 'Assigned requests' });
+  const show = page.getByRole('combobox', { name: 'Show' });
+  await expect(show).toHaveValue('open');
+  await expect(assigned.getByText('Completed', { exact: true })).toHaveCount(0);
+  await show.selectOption('completed');
   await expect(assigned.getByText('Completed', { exact: true })).toHaveCount(3);
   for (const row of await assigned.getByRole('listitem').all()) {
     await expect(row).toHaveCSS('padding-bottom', '18px');
     await expect(row).toHaveCSS('border-bottom-width', '1px');
   }
+  await show.selectOption('open');
   const original = assigned.getByRole('listitem').filter({ hasText: 'Could we talk after lunch?' });
   await expect(original.getByText('Request Example', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Mark in progress' }).click();
@@ -318,6 +323,9 @@ mobileTest('patient sends a request on mobile and the named staff member complet
   await staffNav.getByRole('link', { name: 'Requests' }).click();
   await expect(page.getByRole('tab', { name: 'Messages' })).toHaveAttribute('aria-selected', 'true');
   await page.getByRole('button', { name: 'Mark completed' }).click();
+  await expect(original).toHaveCount(0);
+  await expect(page.getByRole('status').filter({ hasText: 'Request marked completed.' })).toBeVisible();
+  await page.getByRole('button', { name: 'View completed' }).click();
   await expect(original.getByText('Completed', { exact: true })).toBeVisible();
   await page.getByRole('link', { name: 'medspread' }).click();
   await expect(page.getByText('0 requests waiting for review.')).toBeVisible();
