@@ -412,11 +412,11 @@ it('runs the Settings debug actions and signs staff out after a confirmed reset'
   await user.click(debug.getByRole('button', { name: 'Seed events' }));
   await debug.findByText('Events seeded.');
   expect(fetch).toHaveBeenCalledWith('/api/debug/seed-meetings', { method: 'POST' });
-  await user.click(debug.getByRole('button', { name: 'Seed patient' }));
-  await debug.findByText('Test patient and today’s day plan are ready.');
-  expect(fetch).toHaveBeenCalledWith('/api/debug/seed-patient', { method: 'POST' });
+  await user.click(debug.getByRole('button', { name: 'Seed clinic' }));
+  await debug.findByText('Clinic dataset is ready for today.');
+  expect(fetch).toHaveBeenCalledWith('/api/debug/seed-clinic', { method: 'POST' });
   await user.click(debug.getByRole('button', { name: 'Seed staff' }));
-  await debug.findByText('Test staff accounts are ready.');
+  await debug.findByText('Clinic staff accounts are ready.');
   expect(fetch).toHaveBeenCalledWith('/api/debug/seed-staff', { method: 'POST' });
   const drop = debug.getByRole('button', { name: 'Drop database' });
   await user.click(drop);

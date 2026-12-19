@@ -10,7 +10,7 @@ import { PatientEntity } from '../patients/patient.entities';
 import { findPatient, requireActivePatient } from '../patients/patients.service';
 import { GroupAttendanceEntity } from './group-attendance.entity';
 
-function sessionId(meetingId: string, { date, timezone }: Pick<DayPlanEntity, 'date' | 'timezone'>, rules: MeetingInput) {
+export function sessionId(meetingId: string, { date, timezone }: Pick<DayPlanEntity, 'date' | 'timezone'>, rules: MeetingInput) {
   return createHash('sha256').update(JSON.stringify([meetingId, date, timezone, rules.startTime, rules.durationMinutes])).digest('hex');
 }
 
