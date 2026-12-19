@@ -24,46 +24,34 @@ function mount(showDebug: boolean) {
   return fetch;
 }
 
-it('seeds the clinic and overnight handoff independently from Debug', async () => {
+it('seeds the clinic dataset and catalog resources independently from Debug', async () => {
   const fetch = mount(true);
   const user = userEvent.setup();
   const debug = within(screen.getByRole('region', { name: 'Debug' }));
-  const scenarios = within(debug.getByRole('group', { name: 'Demo scenarios' }));
-  await user.click(scenarios.getByRole('button', { name: 'Seed demo clinic' }));
-  expect((await debug.findByRole('status')).textContent).toBe('Demo clinic is ready for today.');
-  expect(fetch).toHaveBeenCalledWith('/api/debug/seed-demo-clinic', { method: 'POST' });
-  expect(fetch).not.toHaveBeenCalledWith('/api/debug/seed-overnight-handoff', { method: 'POST' });
+  const dataset = within(debug.getByRole('group', { name: 'Clinic dataset' }));
+  await user.click(dataset.getByRole('button', { name: 'Seed clinic' }));
+  expect((await debug.findByRole('status')).textContent).toBe('Clinic dataset is ready for today.');
+  expect(fetch).toHaveBeenCalledWith('/api/debug/seed-clinic', { method: 'POST' });
 
-  await user.click(scenarios.getByRole('button', { name: 'Seed overnight handoff' }));
-  expect((await debug.findByRole('status')).textContent).toBe('Overnight handoff is ready.');
-  expect(fetch).toHaveBeenCalledWith('/api/debug/seed-overnight-handoff', { method: 'POST' });
-});
+  const catalog = within(debug.getByRole('group', { name: 'Catalog and staff' }));
+  await user.click(catalog.getByRole('button', { name: 'Seed medications' }));
+  expect((await debug.findByRole('status')).textContent).toBe('Medications seeded.');
+  expect(fetch).toHaveBeenCalledWith('/api/debug/seed-medications', { method: 'POST' });
 
-it('seeds Dylan Heyes directly from Patient seeds', async () => {
-  const fetch = mount(true);
-  const user = userEvent.setup();
-  const group = within(screen.getByRole('group', { name: 'Patient seeds' }));
-  expect(group.getByRole('button', { name: 'Seed patient' })).toBeTruthy();
-  await user.click(group.getByRole('button', { name: 'Seed Dylan Heyes' }));
-  expect(fetch).toHaveBeenCalledWith('/api/debug/seed-dylan-heyes', { method: 'POST' });
-  await screen.findByText('Dylan Heyes is ready.');
-  expect(fetch.mock.calls.map(([path]) => path)).not.toContain('/api/patients');
-});
+  await user.click(catalog.getByRole('button', { name: 'Seed events' }));
+  expect((await debug.findByRole('status')).textContent).toBe('Events seeded.');
+  expect(fetch).toHaveBeenCalledWith('/api/debug/seed-meetings', { method: 'POST' });
 
-it('seeds Austin, Rob, and Chad together from Patient seeds', async () => {
-  const fetch = mount(true);
-  const user = userEvent.setup();
-  const group = within(screen.getByRole('group', { name: 'Patient seeds' }));
-  await user.click(group.getByRole('button', { name: 'Seed Austin, Rob, and Chad' }));
-  await screen.findByText('Austin, Rob, and Chad are ready.');
-  expect(fetch).toHaveBeenCalledWith('/api/debug/seed-austin-rob-chad', { method: 'POST' });
+  await user.click(catalog.getByRole('button', { name: 'Seed staff' }));
+  expect((await debug.findByRole('status')).textContent).toBe('Clinic staff accounts are ready.');
+  expect(fetch).toHaveBeenCalledWith('/api/debug/seed-staff', { method: 'POST' });
 });
 
 it('hides the seeds when Debug is unavailable', async () => {
   mount(false);
   await screen.findByRole('button', { name: 'Save clinic settings' });
-  expect(screen.queryByRole('button', { name: 'Seed demo clinic' })).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Seed overnight handoff' })).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Seed Dylan Heyes' })).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Seed Austin, Rob, and Chad' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Seed clinic' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Seed medications' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Seed events' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Seed staff' })).toBeNull();
 });

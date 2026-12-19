@@ -257,7 +257,7 @@ it('keeps grouped attendance on cancellation and rejects data-losing rollback be
   await rollBackTo(database, CustomEvents1795564800018.name);
   await expect(database.undoLastMigration()).rejects.toThrow('Custom events cannot be represented');
   await database.runMigrations();
-  await api.post('/api/debug/seed-patient').expect(204);
+  await api.post('/api/debug/seed-clinic').expect(204);
   expect(await database.query('SELECT meeting_id FROM patient_meeting_revision WHERE meeting_id = ?', [event.id])).toEqual([]);
   await api.delete('/api/debug/database').expect(204);
   const signedBackIn = await staffSession(app);

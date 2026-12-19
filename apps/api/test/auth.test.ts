@@ -363,7 +363,7 @@ it('restricts hosted database debug tools to the opted-in admin and restores acc
   const disabled = await open('development', ':memory:', hostedOrigin, demoFile, adminFile);
   const disabledCookie = (await login(disabled, 'admin', adminPassword).set('Host', host).expect(200)).get('Set-Cookie')![0]!.split(';')[0]!;
   await disabled.get('/api/debug/notifications/recipients').set('Host', host).set('Cookie', disabledCookie).expect(200);
-  await disabled.post('/api/debug/seed-patient').set('Host', host).set('Cookie', disabledCookie).expect(404);
+  await disabled.post('/api/debug/seed-clinic').set('Host', host).set('Cookie', disabledCookie).expect(404);
   await app.close();
   const api = await open('development', ':memory:', hostedOrigin, demoFile, adminFile, true);
   const staffCookie = (await login(api, doctor.username, fixturePassword).set('Host', host).expect(200)).get('Set-Cookie')![0]!.split(';')[0]!;
@@ -372,12 +372,10 @@ it('restricts hosted database debug tools to the opted-in admin and restores acc
     .expect({ allowFutureAdministrations: false, debugTools: false, hostedDebug: false });
   await api.get('/api/runtime-config').set('Host', host).set('Cookie', adminCookie).expect(200)
     .expect({ allowFutureAdministrations: false, debugTools: true, hostedDebug: true });
-  await api.post('/api/debug/seed-patient').set('Host', host).set('Cookie', staffCookie).expect(403);
-  await api.post('/api/debug/seed-patient').set('Host', host).set('Cookie', adminCookie).expect(204);
-  await api.post('/api/debug/seed-austin-rob-chad').set('Host', host).set('Cookie', staffCookie).expect(403);
-  await api.post('/api/debug/seed-austin-rob-chad').set('Host', host).set('Cookie', adminCookie).expect(204);
-  await login(api, 'austin', fixturePassword).set('Host', host).expect(401);
-  await login(api, 'austin', 'test').set('Host', host).expect(200, { username: 'austin', name: 'Austin', role: 'patient' });
+  await api.post('/api/debug/seed-clinic').set('Host', host).set('Cookie', staffCookie).expect(403);
+  await api.post('/api/debug/seed-clinic').set('Host', host).set('Cookie', adminCookie).expect(204);
+  await login(api, 'elena.alvarez', 'test').set('Host', host).expect(401);
+  await login(api, 'elena.alvarez', fixturePassword).set('Host', host).expect(200, { username: 'elena.alvarez', name: 'Elena Alvarez', role: 'patient' });
   await api.get('/api/debug/notifications/recipients').set('Host', host).set('Cookie', staffCookie).expect(403);
   await api.get('/api/debug/notifications/recipients?role=staff').set('Host', host).set('Cookie', adminCookie).expect(200)
     .expect(({ body }) => expect(body).toContainEqual(expect.objectContaining({ username: 'admin', name: 'Admin' })));

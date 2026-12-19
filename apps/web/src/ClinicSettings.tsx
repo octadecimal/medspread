@@ -105,19 +105,10 @@ export function ClinicSettings({ showDebug, showDebugNotifications, onDatabaseRe
       {showDebug && <section className="card" aria-labelledby="debug-heading">
         <h2 id="debug-heading">Debug</h2>
         <fieldset className="mt-2 divide-y divide-slate-200" disabled={controlsDisabled}>
-          <div role="group" aria-labelledby="debug-patient-seeds" className="grid gap-2 py-3 sm:grid-cols-[9rem_minmax(0,1fr)]">
-            <h3 id="debug-patient-seeds" className="font-semibold">Patient seeds</h3>
+          <div role="group" aria-labelledby="debug-clinic-seed" className="grid gap-2 py-3 sm:grid-cols-[9rem_minmax(0,1fr)]">
+            <h3 id="debug-clinic-seed" className="font-semibold">Clinic dataset</h3>
             <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => void runDebug('seed-patient', 'POST', 'Test patient and today’s day plan are ready.')}>Seed patient</button>
-              <button type="button" onClick={() => void runDebug('seed-dylan-heyes', 'POST', 'Dylan Heyes is ready.')}>Seed Dylan Heyes</button>
-              <button type="button" onClick={() => void runDebug('seed-austin-rob-chad', 'POST', 'Austin, Rob, and Chad are ready.')}>Seed Austin, Rob, and Chad</button>
-            </div>
-          </div>
-          <div role="group" aria-labelledby="debug-scenarios" className="grid gap-2 py-3 sm:grid-cols-[9rem_minmax(0,1fr)]">
-            <h3 id="debug-scenarios" className="font-semibold">Demo scenarios</h3>
-            <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => void runDebug('seed-demo-clinic', 'POST', 'Demo clinic is ready for today.')}>Seed demo clinic</button>
-              <button type="button" onClick={() => void runDebug('seed-overnight-handoff', 'POST', 'Overnight handoff is ready.')}>Seed overnight handoff</button>
+              <button type="button" onClick={() => void runDebug('seed-clinic', 'POST', 'Clinic dataset is ready for today.')}>Seed clinic</button>
             </div>
           </div>
           <div role="group" aria-labelledby="debug-catalog" className="grid gap-2 py-3 sm:grid-cols-[9rem_minmax(0,1fr)]">
@@ -125,7 +116,7 @@ export function ClinicSettings({ showDebug, showDebugNotifications, onDatabaseRe
             <div className="flex flex-wrap gap-2">
               <button type="button" onClick={() => void runDebug('seed-medications', 'POST', 'Medications seeded.')}>Seed medications</button>
               <button type="button" onClick={() => void runDebug('seed-meetings', 'POST', 'Events seeded.')}>Seed events</button>
-              <button type="button" onClick={() => void runDebug('seed-staff', 'POST', 'Test staff accounts are ready.')}>Seed staff</button>
+              <button type="button" onClick={() => void runDebug('seed-staff', 'POST', 'Clinic staff accounts are ready.')}>Seed staff</button>
             </div>
           </div>
         </fieldset>
