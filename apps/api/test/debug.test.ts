@@ -52,8 +52,9 @@ it('seeds a realistic clinic dataset covering all entities and preserves changes
   await Promise.all([api.post(path).expect(204), api.post(path).expect(204)]);
 
   const { body: staff }: { body: StaffMember[] } = await api.get('/api/staff').expect(200);
-  expect(staff).toHaveLength(18);
+  expect(staff).toHaveLength(19);
   expect(staff).toEqual(expect.arrayContaining([
+    expect.objectContaining({ name: 'Demo Staff', username: 'demo', jobTitle: 'Doctor' }),
     expect.objectContaining({ name: 'Dr. Elena Morales', jobTitle: 'Doctor' }),
     expect.objectContaining({ name: 'Hannah Cho', jobTitle: 'Nurse' }),
     expect.objectContaining({ name: 'Claire Bennett', jobTitle: 'Therapist' }),
@@ -75,16 +76,17 @@ it('seeds a realistic clinic dataset covering all entities and preserves changes
   expect(templates).toHaveLength(10);
 
   const { body: scheduledEvents }: { body: ScheduledEvent[] } = await api.get('/api/events').expect(200);
-  expect(scheduledEvents).toHaveLength(4);
+  expect(scheduledEvents).toHaveLength(5);
   const townHall = scheduledEvents.find(({ revisions }) => revisions[0]?.definition?.name === 'All-House Community Town Hall')!;
   expect(townHall.exceptions).toHaveLength(1);
 
   const { body: patients }: { body: Patient[] } = await api.get('/api/patients').expect(200);
-  expect(patients).toHaveLength(13);
-  expect(patients.filter(({ archivedAt }) => archivedAt === null)).toHaveLength(12);
+  expect(patients).toHaveLength(14);
+  expect(patients.filter(({ archivedAt }) => archivedAt === null)).toHaveLength(13);
   expect(patients.filter(({ archivedAt }) => archivedAt !== null)).toMatchObject([{ name: 'Avery Kim' }]);
 
   const byName = (name: string) => patients.find((patient) => patient.name === name)!;
+  const demoPatient = byName('Demo Patient');
   const elena = byName('Elena Alvarez');
   const marcus = byName('Marcus Chen');
   const hannah = byName('Hannah Brooks');
@@ -93,6 +95,33 @@ it('seeds a realistic clinic dataset covering all entities and preserves changes
   const noah = byName('Noah Lindqvist');
   const caleb = byName('Caleb Washington');
   const grace = byName('Grace Osei');
+
+  // Demo Staff (demo / demo) and Demo Patient (demo.patient / demo) sign in with dedicated passwords and rich seeded data.
+  const demoStaffSession = request.agent(server);
+  await demoStaffSession.post('/api/auth/login').send({ username: 'demo', password: 'wrong' }).expect(401);
+  await demoStaffSession.post('/api/auth/login').send({ username: 'demo', password: 'demo' }).expect(200)
+    .expect(({ body }) => expect(body).toMatchObject({ username: 'demo', name: 'Demo Staff', role: 'staff', jobTitle: 'Doctor' }));
+  await demoStaffSession.get('/api/staff/requests').expect(200).expect(({ body }) => {
+    expect(body.length).toBeGreaterThanOrEqual(3);
+  });
+
+  const demoPatientSession = request.agent(server);
+  await demoPatientSession.post('/api/auth/login').send({ username: 'demo.patient', password: 'wrong' }).expect(401);
+  await demoPatientSession.post('/api/auth/login').send({ username: 'demo.patient', password: 'demo' }).expect(200)
+    .expect(({ body }) => expect(body).toMatchObject({ username: 'demo.patient', name: 'Demo Patient', role: 'patient' }));
+  await demoPatientSession.post(path).expect(403);
+  await demoPatientSession.get('/api/me/day').expect(200).expect(({ body }) => {
+    expect(body.scheduleStatus).toBe('approved');
+    expect(body.items.some(({ kind, name }: { kind: string; name: string }) => kind === 'meeting' && name === 'Check-In with Care Coordinator')).toBe(true);
+    expect(body.items.filter(({ kind }: { kind: string }) => kind === 'medication')).toHaveLength(7);
+  });
+  await demoPatientSession.get('/api/me/requests/all').expect(200).expect(({ body }) => {
+    expect(body.some((req: CareRequest) => 'message' in req)).toBe(true);
+    expect(body.some((req: CareRequest) => 'meal' in req && req.meal === 'Chicken & Rice')).toBe(true);
+    expect(body.some((req: CareRequest) => 'visitorName' in req && req.visitorName === 'Sam Taylor' && req.status === 'approved')).toBe(true);
+    expect(body.some((req: CareRequest) => 'visitorName' in req && req.visitorName === 'Riley Taylor' && req.status === 'sent')).toBe(true);
+  });
+  expect(demoPatient.username).toBe('demo.patient');
 
   // Seeded patient accounts can sign in and cannot invoke debug endpoints.
   const patientSession = request.agent(server);
@@ -198,7 +227,7 @@ it('seeds a realistic clinic dataset covering all entities and preserves changes
   await api.put(`/api/staff/requests/${openMeal.id}`).send({ status: 'in-progress' }).expect(200);
   await api.post(path).expect(204);
   await api.get(elenaPath).expect(200).expect(({ body }) => expect(body.name).toBe('Edited Elena'));
-  await api.get('/api/patients').expect(200).expect(({ body }) => expect(body).toHaveLength(13));
+  await api.get('/api/patients').expect(200).expect(({ body }) => expect(body).toHaveLength(14));
   await api.get(`/api/patients/${elena.id}/days/${localDate}`).expect(200).expect(({ body }) => expect(body.version).toBe(elenaDay.version));
   await api.get(`/api/doses/${overnightDose.id}/events`).expect(200, overnightHistory);
   expect(await app!.get(DataSource).query('PRAGMA foreign_key_check')).toEqual([]);
@@ -241,10 +270,11 @@ it('keeps the six startup staff and seeds the twelve clinic staff idempotently v
 
   await Promise.all([api.post(path).expect(204), otherStaffSession.post(path).expect(204)]);
   const { body: records }: { body: StaffMember[] } = await api.get('/api/staff').expect(200);
-  expect(records).toHaveLength(19);
+  expect(records).toHaveLength(20);
   expect(records).toContainEqual(staff);
   expect(records).toEqual(expect.arrayContaining([
     expect.objectContaining({ name: 'Test Doctor', jobTitle: 'Doctor', username: 'test.doctor' }),
+    expect.objectContaining({ name: 'Demo Staff', jobTitle: 'Doctor', username: 'demo' }),
     expect.objectContaining({ name: 'Dr. Elena Morales', jobTitle: 'Doctor', username: 'dr.elena.morales' }),
     expect.objectContaining({ name: 'Hannah Cho', jobTitle: 'Nurse', username: 'hannah.cho' }),
     expect.objectContaining({ name: 'Rosa Delgado', jobTitle: 'Kitchen', username: 'rosa.delgado' }),
@@ -351,7 +381,7 @@ it('resets application data and sessions and restores access through seeded staf
     timezone: 'America/Los_Angeles', medicationWindow: { start: '06:00', end: '22:00' },
   });
   await signedBackIn.post('/api/debug/seed-clinic').expect(204);
-  await signedBackIn.get('/api/patients').expect(200).expect(({ body }) => expect(body).toHaveLength(13));
+  await signedBackIn.get('/api/patients').expect(200).expect(({ body }) => expect(body).toHaveLength(14));
   await signedBackIn.get('/api/patients/' + caleb.id).expect(404);
   expect(await db.query(guardQuery)).toEqual(guards);
   expect(await db.query('PRAGMA foreign_key_check')).toEqual([]);

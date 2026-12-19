@@ -10,7 +10,7 @@ test('walks through a realistic seeded clinic shift and overnight handoff', asyn
   await page.goto('/settings');
   const debug = page.getByRole('region', { name: 'Debug', exact: true });
   const names = new Set([
-    'Elena Alvarez', 'Marcus Chen', 'Hannah Brooks', 'Devon Ramirez', 'Maya Patel', 'Noah Lindqvist',
+    'Demo Patient', 'Elena Alvarez', 'Marcus Chen', 'Hannah Brooks', 'Devon Ramirez', 'Maya Patel', 'Noah Lindqvist',
     'Sofia Kowalski', 'Caleb Washington', 'Grace Osei', 'Owen Gallagher', 'Priya Subramanian', 'Lucas Morales', 'Avery Kim',
   ]);
 
@@ -129,6 +129,14 @@ test('walks through a realistic seeded clinic shift and overnight handoff', asyn
     const applied = page.getByRole('list', { name: 'Activity entries' }).getByRole('listitem').filter({ hasText: 'Schedule applied' }).first();
     await applied.getByRole('link', { name: 'Open patient schedule' }).click();
     await expect(page.getByRole('tab', { name: 'Schedule', selected: true })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Sign out' }).click();
+    await page.getByRole('button', { name: 'Login as Demo Patient' }).click();
+    await expect(page.getByRole('heading', { name: 'My Day' })).toBeVisible();
+    await expect(page.getByText('Check-In with Care Coordinator')).toBeVisible();
+    await page.getByRole('button', { name: 'Sign out' }).click();
+    await page.getByRole('button', { name: 'Login as Demo Staff' }).click();
+    await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible();
   } finally {
     const response = await page.request.get('/api/staff/requests/all');
     await expect(response).toBeOK();

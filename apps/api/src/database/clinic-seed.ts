@@ -10,13 +10,14 @@ import { appendScheduleActivity } from '../activity/schedule-activity';
 import type { AdministrationService } from '../administrations/administration.service';
 import { GroupAttendanceEntity } from '../attendance/group-attendance.entity';
 import { sessionId as groupSessionId } from '../attendance/group-attendance.service';
+import { hashPatientPassword } from '../auth/patient-password';
 import { MedicationEntity, MeetingEntity, meetingRules } from '../catalog/catalog.entities';
 import type { MedicationsService } from '../catalog/medications.service';
 import { DayMeetingEntity, DayPlanEntity, DoseObligationEntity } from '../days/day.entities';
 import { clinicSettings, ensurePatientDay, readScheduleDay } from '../days/days.service';
 import { ScheduledEventEntity, ScheduledEventExceptionEntity, ScheduledEventRevisionEntity } from '../events/event.entities';
 import { catalogMeetings } from '../events/event-occurrences';
-import { availableAccountUsername } from '../patients/patient-username';
+import { availableAccountUsername, usedAccountUsernames } from '../patients/patient-username';
 import { PatientEntity } from '../patients/patient.entities';
 import { addMeetingRevision, addRegimenRevision } from '../patients/patients.service';
 import { CareRequestEntity, StaffMemberEntity, VisitationRequestEntity } from '../requests/request.entities';
@@ -28,6 +29,9 @@ import { MutationReceiptEntity, readReceipt } from './versioned-write';
 
 const CLINIC_STAFF_KEY = 'debug:seed-clinic-staff';
 const CLINIC_DATASET_KEY = 'debug:seed-clinic';
+const DEMO_STAFF_USERNAME = 'demo';
+const DEMO_PATIENT_USERNAME = 'demo.patient';
+const DEMO_PASSWORD = 'demo';
 const WEEKDAYS: Weekday[] = [1, 2, 3, 4, 5];
 const WEEKEND: Weekday[] = [6, 7];
 
@@ -194,6 +198,18 @@ export async function seedClinicStaff(manager: EntityManager) {
   if (await readReceipt<null>(manager, CLINIC_STAFF_KEY, input) !== undefined) return;
   const existing = await manager.find(StaffMemberEntity);
   const byName = new Set(existing.map(({ name }) => byKey(name)));
+  const used = await usedAccountUsernames(manager);
+  if (!used.has(DEMO_STAFF_USERNAME) && !byName.has(byKey('Demo Staff'))) {
+    await manager.insert(StaffMemberEntity, {
+      id: randomUUID(),
+      name: 'Demo Staff',
+      username: DEMO_STAFF_USERNAME,
+      jobTitle: 'Doctor',
+      passwordHash: await hashPatientPassword(DEMO_PASSWORD),
+    });
+    used.add(DEMO_STAFF_USERNAME);
+    byName.add(byKey('Demo Staff'));
+  }
   for (const { name, jobTitle } of CLINIC_STAFF) {
     if (byName.has(byKey(name))) continue;
     const username = await availableAccountUsername(manager, name, 'staff');
@@ -301,16 +317,24 @@ async function createSeedPatient(
   medications: RegimenMedication[],
   meetings: AssignedMeeting[],
   archivedAt: string | null = null,
+  options?: { username?: string; password?: string },
 ) {
+  const used = options?.username ? await usedAccountUsernames(manager) : null;
+  const username = options?.username && !used!.has(options.username)
+    ? options.username
+    : await availableAccountUsername(manager, name, 'patient');
   const patient: PatientEntity = {
     id: randomUUID(),
     name,
-    username: await availableAccountUsername(manager, name, 'patient'),
+    username,
     archivedAt,
     version: 1,
     medicationWindow,
   };
-  await manager.insert(PatientEntity, patient);
+  await manager.insert(PatientEntity, {
+    ...patient,
+    passwordHash: options?.password ? await hashPatientPassword(options.password) : null,
+  });
   for (const medication of medications) {
     await addRegimenRevision(manager, patient, effectiveDate, medication.medicationId, medication);
   }
@@ -472,6 +496,7 @@ export async function seedClinicDataset(
     ?? staffRows.find((s) => byKey(s.jobTitle) === byKey(fallbackTitle))
     ?? staffRows[0]!;
 
+  const demoStaff = staffRows.find((s) => s.username === DEMO_STAFF_USERNAME) ?? pickStaff('Demo Staff', 'Doctor');
   const drMorales = pickStaff('Dr. Elena Morales', 'Doctor');
   const nurseCho = pickStaff('Hannah Cho', 'Nurse');
   const nurseVance = pickStaff('Marcus Vance', 'Nurse');
@@ -482,6 +507,15 @@ export async function seedClinicDataset(
   const cmAlvarez = pickStaff('Jordan Alvarez', 'Case Manager');
 
   const standardEvents = CLINIC_MEETING_TEMPLATES.map(({ name }) => meetingEntry(meetingCatalog, name));
+
+  // 0. Demo Patient (demo.patient / demo) — full showcase profile with multi-day schedule, separations, custom event, attendance & active requests
+  const demoPatient = await createSeedPatient(manager, 'Demo Patient', yesterday, STANDARD_WINDOW, [
+    regimenEntry(medCatalog, 'Levothyroxine'),
+    regimenEntry(medCatalog, 'Sertraline'),
+    regimenEntry(medCatalog, 'Gabapentin'),
+    regimenEntry(medCatalog, 'Magnesium Oxide'),
+    regimenEntry(medCatalog, 'Naltrexone'),
+  ], standardEvents, null, { username: DEMO_PATIENT_USERNAME, password: DEMO_PASSWORD });
 
   // 1. Elena Alvarez — Diazepam taper, Sertraline, Naltrexone; today's dose correction + open meal request
   const elena = await createSeedPatient(manager, 'Elena Alvarez', yesterday, STANDARD_WINDOW, [
@@ -631,7 +665,30 @@ export async function seedClinicDataset(
     schedule: { kind: 'once', date: tomorrow },
   });
 
+  await createCustomEvent(manager, {
+    name: 'Check-In with Care Coordinator',
+    startTime: '16:00',
+    durationMinutes: 30,
+    audience: { kind: 'patients', patientIds: [demoPatient.id] },
+    schedule: { kind: 'once', date: today },
+  });
+
   // --- Day Plans, Schedules & Dose Administrations ---
+
+  // Demo Patient: yesterday (all given) + today (approved, morning Levothyroxine & Sertraline given if elapsed) + tomorrow (approved)
+  const demoYesterday = await ensurePatientDay(manager, demoPatient, yesterday, clinic);
+  await recordPastDayAllGiven(manager, administration, demoYesterday, await approveSchedule(manager, demoYesterday), nurseCho.name, now);
+  const demoToday = await ensurePatientDay(manager, demoPatient, today, clinic);
+  const demoTodaySlots = await approveSchedule(manager, demoToday);
+  const levoId = requireActiveMed(medCatalog, 'Levothyroxine').id;
+  const sertralineId = requireActiveMed(medCatalog, 'Sertraline').id;
+  for (const slot of demoTodaySlots.filter((s) => s.medicationId === levoId || s.medicationId === sertralineId)) {
+    await recordGivenIfElapsed(manager, administration, demoToday, slot.obligationId, slot.scheduledAt, nurseCho.name, now,
+      slot.medicationId === levoId ? 'Taken on an empty stomach before breakfast.' : 'Taken with water after breakfast.');
+  }
+  await restoreApproved(manager, demoToday);
+  const demoTomorrow = await ensurePatientDay(manager, demoPatient, tomorrow, clinic);
+  await approveSchedule(manager, demoTomorrow);
 
   // Elena Alvarez: yesterday (all given) + today (1st Diazepam missed -> corrected to refused; Sertraline given if elapsed)
   const elenaYesterday = await ensurePatientDay(manager, elena, yesterday, clinic);
@@ -641,7 +698,6 @@ export async function seedClinicDataset(
   const elenaToday = await ensurePatientDay(manager, elena, today, clinic);
   const elenaSlots = await approveSchedule(manager, elenaToday);
   const diazepamId = requireActiveMed(medCatalog, 'Diazepam').id;
-  const sertralineId = requireActiveMed(medCatalog, 'Sertraline').id;
   const elenaFirstDiazepam = elenaSlots
     .filter((s) => s.medicationId === diazepamId)
     .toSorted((a, b) => a.scheduledAt.localeCompare(b.scheduledAt))[0]!;
@@ -735,7 +791,6 @@ export async function seedClinicDataset(
   await recordPastDayAllGiven(manager, administration, mayaYesterday, await approveSchedule(manager, mayaYesterday), nurseNair.name, now);
   const mayaToday = await ensurePatientDay(manager, maya, today, clinic);
   const mayaSlots = await approveSchedule(manager, mayaToday);
-  const levoId = requireActiveMed(medCatalog, 'Levothyroxine').id;
   const mayaLevo = mayaSlots.find((s) => s.medicationId === levoId);
   if (mayaLevo) {
     await recordGivenIfElapsed(manager, administration, mayaToday, mayaLevo.obligationId,
@@ -845,6 +900,9 @@ export async function seedClinicDataset(
 
   // --- Group Attendance (yesterday & today's morning sessions) ---
   const yesterdayAttendance: ReadonlyArray<[DayPlanEntity, string, GroupAttendanceStatus]> = [
+    [demoYesterday, 'Breakfast', 'attended'],
+    [demoYesterday, 'Morning Check-In & Goals', 'attended'],
+    [demoYesterday, 'Weekend Community Meeting', 'attended'],
     [elenaYesterday, 'Breakfast', 'attended'],
     [elenaYesterday, 'Morning Check-In & Goals', 'attended'],
     [elenaYesterday, 'Weekend Community Meeting', 'attended'],
@@ -865,6 +923,7 @@ export async function seedClinicDataset(
     await insertAttendance(manager, day, groupName, status);
   }
   const todayAttendance: ReadonlyArray<[DayPlanEntity, string, GroupAttendanceStatus]> = [
+    [demoToday, 'Breakfast', 'attended'],
     [elenaToday, 'Breakfast', 'attended'],
     [marcusToday, 'Breakfast', 'attended'],
     [hannahToday, 'Breakfast', 'attended'],
@@ -886,6 +945,26 @@ export async function seedClinicDataset(
   const staffMessages: ReadonlyArray<{
     patientId: string; recipientId: string; status: RequestStatus; createdAt: string; message: string;
   }> = [
+    {
+      patientId: demoPatient.id, recipientId: demoStaff.id, status: 'sent', createdAt: reqTime(15),
+      message: 'Could we review my afternoon Gabapentin spacing before tomorrow’s group?',
+    },
+    {
+      patientId: elena.id, recipientId: demoStaff.id, status: 'sent', createdAt: reqTime(20),
+      message: 'Checking in on my evening Diazepam taper window — does 8:00 PM still look good tonight?',
+    },
+    {
+      patientId: owen.id, recipientId: demoStaff.id, status: 'in-progress', createdAt: reqTime(85),
+      message: 'Following up on yesterday’s blood pressure check before morning Lisinopril.',
+    },
+    {
+      patientId: demoPatient.id, recipientId: therapistBennett.id, status: 'in-progress', createdAt: reqTime(125),
+      message: 'Looking forward to this afternoon’s session — I brought my coping-skills worksheet.',
+    },
+    {
+      patientId: demoPatient.id, recipientId: drMorales.id, status: 'completed', createdAt: reqTime(720),
+      message: 'Morning Levothyroxine timing has been working smoothly before breakfast.',
+    },
     {
       patientId: devon.id, recipientId: drMorales.id, status: 'sent', createdAt: reqTime(25),
       message: 'I woke up at 11:30 AM after a rough night and missed my morning round. Can you adjust today’s remaining schedule?',
@@ -921,6 +1000,10 @@ export async function seedClinicDataset(
     patientId: string; status: RequestStatus; createdAt: string; mealDate: string; meal: ReplacementMeal; notes: string;
   }> = [
     {
+      patientId: demoPatient.id, status: 'sent', createdAt: reqTime(30),
+      mealDate: tomorrow, meal: 'Chicken & Rice', notes: 'Extra vegetables if available.',
+    },
+    {
       patientId: elena.id, status: 'sent', createdAt: reqTime(35),
       mealDate: tomorrow, meal: 'Grilled Cheese', notes: 'Mild nausea this afternoon; hoping for something light tomorrow.',
     },
@@ -935,6 +1018,10 @@ export async function seedClinicDataset(
   ];
   await manager.insert(CareRequestEntity, mealRequests.map((meal) => ({ id: randomUUID(), ...meal })));
 
+  await insertVisitationBatch(manager, demoPatient.id, reqTime(40), [
+    { visitorName: 'Sam Taylor', relation: 'Spouse', over18: true, status: 'approved' },
+    { visitorName: 'Riley Taylor', relation: 'Sibling', over18: true, status: 'sent' },
+  ]);
   await insertVisitationBatch(manager, hannah.id, reqTime(55), [
     { visitorName: 'Rachel Brooks', relation: 'Sister', over18: true, status: 'sent' },
     { visitorName: 'Owen Brooks', relation: 'Nephew', over18: false, status: 'sent' },
@@ -948,7 +1035,7 @@ export async function seedClinicDataset(
   ]);
 
   const activePatientIds = [
-    elena.id, marcus.id, hannah.id, devon.id, maya.id, noah.id,
+    demoPatient.id, elena.id, marcus.id, hannah.id, devon.id, maya.id, noah.id,
     sofia.id, caleb.id, grace.id, owen.id, priya.id, lucas.id,
   ];
   await manager.insert(MutationReceiptEntity, {

@@ -592,3 +592,49 @@ it.each([
     history.replaceState(null, '', originalUrl);
   }
 });
+
+it('signs directly into the seeded demo staff and patient accounts from the Sign in card', async () => {
+  const demoStaff = { username: 'demo', name: 'Demo Staff', role: 'staff' as const, jobTitle: 'Doctor' };
+  const demoPatient = { username: 'demo.patient', name: 'Demo Patient', role: 'patient' as const };
+  let account: typeof demoStaff | typeof demoPatient | null = null;
+  const fetch = vi.fn<typeof globalThis.fetch>(async (input, options) => {
+    const path = String(input);
+    switch (path) {
+      case '/api/auth/session': return Response.json(account);
+      case '/api/auth/accounts': return Response.json([demoStaff, demoPatient]);
+      case '/api/auth/login': {
+        const body = JSON.parse(String(options?.body)) as { username: string; password: string };
+        account = body.username === 'demo' ? demoStaff : demoPatient;
+        return Response.json(account);
+      }
+      case '/api/auth/logout':
+        account = null;
+        return new Response(null, { status: 204 });
+      case '/api/runtime-config': return Response.json({ allowFutureAdministrations: false, debugTools: false, hostedDebug: false });
+      case '/api/clinic-settings': return Response.json({ timezone: 'America/Los_Angeles', medicationWindow: { start: '06:00', end: '22:00' } });
+      case '/api/me/day': return Response.json({ date: '2026-11-24', timezone: 'America/Los_Angeles', scheduleStatus: 'approved', items: [] });
+      case '/api/me/notifications/preferences': return Response.json({ doseReminders: true, windowClosingReminders: true, groupReminders: true });
+      case '/api/patients': return Response.json([]);
+      case '/api/staff/requests':
+      case '/api/staff/requests/all':
+      case '/api/staff/handoff/corrections': return Response.json([]);
+    }
+    return Response.json([]);
+  });
+  vi.stubGlobal('fetch', fetch);
+  const user = userEvent.setup();
+  render(<MemoryRouter><App /></MemoryRouter>);
+
+  await user.click(await screen.findByRole('button', { name: 'Login as Demo Staff' }));
+  await screen.findByRole('heading', { name: 'Today' });
+  expect(fetch).toHaveBeenCalledWith('/api/auth/login', expect.objectContaining({
+    method: 'POST', body: JSON.stringify({ username: 'demo', password: 'demo' }),
+  }));
+
+  await user.click(screen.getByRole('button', { name: 'Sign out' }));
+  await user.click(await screen.findByRole('button', { name: 'Login as Demo Patient' }));
+  await screen.findByRole('heading', { name: 'My Day' });
+  expect(fetch).toHaveBeenCalledWith('/api/auth/login', expect.objectContaining({
+    method: 'POST', body: JSON.stringify({ username: 'demo.patient', password: 'demo' }),
+  }));
+});

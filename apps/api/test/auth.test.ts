@@ -376,6 +376,13 @@ it('restricts hosted database debug tools to the opted-in admin and restores acc
   await api.post('/api/debug/seed-clinic').set('Host', host).set('Cookie', adminCookie).expect(204);
   await login(api, 'elena.alvarez', 'test').set('Host', host).expect(401);
   await login(api, 'elena.alvarez', fixturePassword).set('Host', host).expect(200, { username: 'elena.alvarez', name: 'Elena Alvarez', role: 'patient' });
+  const demoStaffCookie = (await login(api, 'demo', 'demo').set('Host', host).expect(200, {
+    username: 'demo', name: 'Demo Staff', jobTitle: 'Doctor', role: 'staff',
+  })).get('Set-Cookie')![0]!.split(';')[0]!;
+  await api.post('/api/debug/seed-clinic').set('Host', host).set('Cookie', demoStaffCookie).expect(403);
+  await login(api, 'demo.patient', 'demo').set('Host', host).expect(200, {
+    username: 'demo.patient', name: 'Demo Patient', role: 'patient',
+  });
   await api.get('/api/debug/notifications/recipients').set('Host', host).set('Cookie', staffCookie).expect(403);
   await api.get('/api/debug/notifications/recipients?role=staff').set('Host', host).set('Cookie', adminCookie).expect(200)
     .expect(({ body }) => expect(body).toContainEqual(expect.objectContaining({ username: 'admin', name: 'Admin' })));

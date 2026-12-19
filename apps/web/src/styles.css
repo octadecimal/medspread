@@ -278,6 +278,11 @@
   .editor fieldset > .actions { margin-top: 12px; }
   .primary { background: #185abd; border-color: #185abd; color: #fff; }
   .primary:hover:enabled { background: #124790; }
+  .demo-signin { @apply mt-4 rounded-md border border-blue-200 bg-blue-50/60 p-3; }
+  .demo-signin-label { @apply mb-2 text-xs font-semibold uppercase tracking-wide text-blue-900; }
+  .demo-signin-actions { @apply grid grid-cols-1 gap-2 sm:grid-cols-2; }
+  .demo-button { background: #fff; border-color: #7da5df; color: #124790; }
+  .demo-button:hover:enabled { background: #e5effd; border-color: #185abd; }
   .muted { color: #475872; }
   .editor .muted { margin: 4px 0; font-weight: 400; }
   .error {
