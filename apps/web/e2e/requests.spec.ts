@@ -38,7 +38,10 @@ test('open patient history, staff dashboard and staff list update across session
     await expect(messages).toHaveAttribute('aria-selected', 'true');
     await expect(inbox.getByText('No open requests addressed to you yet.')).toBeVisible();
     const compose = async (message: string) => {
-      await patient.getByRole('button', { name: 'Message staff' }).click();
+      const tile = patient.getByRole('button', { name: 'Message staff' });
+      await tile.click();
+      await expect(tile).toHaveAttribute('aria-pressed', 'true');
+      await expect(patient.getByRole('button', { name: 'Meal replacement' })).toBeDisabled();
       await patient.getByRole('combobox', { name: 'Staff member' }).selectOption({ label: 'Live Requests Nurse (Nurse)' });
       await patient.getByRole('textbox', { name: 'Message' }).fill(message);
     };
