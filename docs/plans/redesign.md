@@ -381,29 +381,21 @@ versus all-staff counts and live updates across sessions.
 
 ### Slice 10: Rounds, Groups and Shift handoff
 
-- **Status:** in progress
+- **Status:** merged in #12
 - **Merge:** on green
 - **Depends on:** Slice 1
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/medspread/pull/3 (9dbba9c6bcb5bbd851978680b728680d138b8aca) on Dec 19, 2026.
+Medication rounds show timing and remaining work by planned time. Groups put
+session time first and expand to attendance actions. Shift handoff leads with
+recorded and requested times and keeps schedule issues in their own section.
 
-Mockup: [Staff · Rounds and Today · Coming up](mockups/redesign/10.html)
+Rules:
 
-**Outcome** Staff worklists use the shared time headings, controls and feedback.
-
-**Changes for members** Phone users can read each time group and reach its
-actions without hunting across a wide row.
-
-Own `rounds/MedicationRounds.tsx`, `attendance/Groups.tsx` and `ShiftHandoff.tsx`.
-Preserve unscheduled doses, missing schedules, timezone labels, record and
-retry flows, group expansion and attendance saves. Keep shift start validation,
-latest corrections first, schedule issues and open requests distinct.
-
-**Verify** Run `staff-mobile` and `debug-scenarios`. In `rounds/MedicationRounds.test.tsx`
-verify pending doses remain actionable without a chip and delayed states
-remain visible. Test a round through dialog
-return, attendance save and failure, overnight shift, invalid start, partial
-data, refresh and schedule links on touch and keyboard.
+- Compare planned instants for timing cues and preserve each saved timezone.
+  Keep unrecorded doses actionable and retain delayed and recorded outcomes.
+- Keep the shared outcome dialog and existing lock through schedule updates.
+- Preserve attendance version checks, overnight shift starts, latest-first
+  corrections, and links to the records that need attention.
 
 ### Slice 11: Catalogs, scheduled events and patient editors
 
