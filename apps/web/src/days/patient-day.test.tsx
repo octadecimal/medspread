@@ -383,6 +383,7 @@ it('blocks infeasible results and requires another generate after a stale respon
   await user.click(screen.getByRole('button', { name: 'Generate schedule' }));
   await screen.findByText('This day changed. Generate again using the refreshed settings.');
   await screen.findByRole('region', { name: 'Schedule needs review' });
+  expect(screen.getByRole('button', { name: 'Generate schedule' }).classList.contains('primary')).toBe(true);
   expect(applies).toBe(1);
   await user.click(screen.getByRole('button', { name: 'Generate schedule' }));
   await screen.findByText('Schedule ready');

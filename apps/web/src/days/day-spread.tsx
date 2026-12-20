@@ -2,22 +2,25 @@ import { Temporal } from '@js-temporal/polyfill';
 import type { DayNode } from './day-rail';
 import { plannedTime } from './clinic-time';
 
-type Dot = { key: string; when: number; node: DayNode };
+type Dot = { key: string; when: number; node: DayNode; moved?: boolean };
 type Band = { key: string; when: number; duration: number };
 
-export function DaySpread({ date, timezone, window, doses, events = [], now, stacked = false }: {
+export function DaySpread({ date, timezone, window, doses, events = [], now, stacked = false, axis, labelPrefix }: {
   date: string; timezone: string; window?: { start: string; end: string };
   doses: Dot[]; events?: Band[]; now?: number | undefined; stacked?: boolean;
+  axis?: { start: number; end: number }; labelPrefix?: string;
 }) {
   const timed = doses.filter(({ when }) => Number.isFinite(when));
   const bands = events.filter(({ when }) => Number.isFinite(when));
-  if (!timed.length && !bands.length) return null;
+  if (!axis && !timed.length && !bands.length) return null;
   const boundary = (time: string) => Temporal.PlainDateTime.from(date + 'T' + time).toZonedDateTime(timezone).epochMilliseconds;
   const endOf = (event: Band) => event.when + event.duration * 60000;
-  const start = Math.min(window ? boundary(window.start) : Infinity, ...timed.map(d => d.when), ...bands.map(b => b.when));
-  const end = Math.max(window ? boundary(window.end) : start, ...timed.map(d => d.when), ...bands.map(endOf));
+  const first = Math.min(...timed.map(d => d.when), ...bands.map(b => b.when));
+  const last = Math.max(...timed.map(d => d.when), ...bands.map(endOf));
+  const start = Math.min(axis?.start ?? Infinity, window ? boundary(window.start) : Infinity, first);
+  const end = Math.max(axis?.end ?? -Infinity, window ? boundary(window.end) : start, last);
   const label = (ms: number) => plannedTime(new Date(ms).toISOString(), date, timezone);
-  const range = start === end ? label(start) : label(start) + ' to ' + label(end);
+  const range = (a: number, b: number) => a === b ? label(a) : label(a) + ' to ' + label(b);
   const position = (ms: number) => 100 * (ms - start) / Math.max(1, end - start);
   const columns = new Map<number, Dot[]>();
   for (const dose of timed) {
@@ -30,7 +33,9 @@ export function DaySpread({ date, timezone, window, doses, events = [], now, sta
   const counts = new Map<DayNode, number>();
   for (const { node } of timed) counts.set(node, (counts.get(node) ?? 0) + 1);
   const summary = [
-    window ? range : (start === end ? 'Planned placement at ' : 'Planned placements ') + range,
+    ...(labelPrefix ? [labelPrefix] : []),
+    window ? range(start, end) : !Number.isFinite(first) ? 'No planned placements'
+      : (first === last ? 'Planned placement at ' : 'Planned placements ') + range(first, last),
     timed.length + (timed.length === 1 ? ' timed dose' : ' timed doses'),
     ...Array.from(counts, ([node, count]) => count + ' ' + (node === 'overdue' ? 'past planned time' : node)),
     (doses.length - timed.length) + ' without a planned slot',
@@ -44,7 +49,7 @@ export function DaySpread({ date, timezone, window, doses, events = [], now, sta
         left: position(event.when) + '%', width: position(endOf(event)) - position(event.when) + '%',
       }} />)}
       {[...columns].map(([when, group]) => <span className="spread-column" key={when} style={{ left: position(when) + '%' }}>
-        {group.map(dot => <span key={dot.key} data-node={dot.node} />)}
+        {group.map(dot => <span key={dot.key} data-node={dot.node} data-moved={dot.moved} />)}
       </span>)}
       {now !== undefined && now >= start && now <= end && <span className="spread-now" style={{ left: position(now) + '%' }} />}
     </div>

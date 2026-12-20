@@ -172,7 +172,7 @@ export function useScheduleReview({ day: currentDay, archived, busy, onScheduleT
         ? <button type="button" className="primary" disabled={changing} onClick={() => void generate(attempt?.scheduleFrom)}>Retry schedule update</button>
         : attempt?.scheduleFrom
         ? <button type="button" disabled={changing} onClick={(event) => openAdjustment(event.currentTarget, attempt.scheduleFrom)}>Adjust remaining day</button>
-        : <button type="button" className={problems ? undefined : 'primary'} disabled={changing} onClick={() => void generate()}>Generate schedule</button>;
+        : <button type="button" className={stale ? 'primary' : undefined} disabled={changing} onClick={() => void generate()}>Generate schedule</button>;
     }
   } else if (retryAutomatic) {
     reviewAction = <button type="button" className="primary" disabled={changing} onClick={schedule.retry}>Retry schedule update</button>;
@@ -186,20 +186,24 @@ export function useScheduleReview({ day: currentDay, archived, busy, onScheduleT
   const scheduleWarnings = saved && !!result.warnings?.length && <ul className="issue-list" aria-label="Schedule warnings">
     {result.warnings.map(({ message, medicationIds }) => <li key={medicationIds.join(',') + message}>{message}</li>)}
   </ul>;
-  const previewChanges = <button type="button" disabled={changing}
+  const previewChanges = <button type="button" className="ghost" disabled={changing}
     onClick={(event) => setWhatIf(event.currentTarget)}>Preview changes</button>;
 
   const notice = <>
-    {needsReview ? <section className="day-notice" aria-label="Schedule needs review" hidden={adjustmentReview}>
-      <h2>Schedule needs review</h2>
-      {reviewDetails}
+    {needsReview ? <section className="day-notice schedule-review" aria-label="Schedule needs review" hidden={adjustmentReview}>
+      <div className="schedule-bar">
+        <div className="schedule-state">
+          <h2>Schedule needs review</h2>
+          {reviewDetails}
+          {day.scheduleFrom && onScheduleTab && <p>Schedule from {plannedTime(day.scheduleFrom, day.date, day.timezone)}</p>}
+          {day.needsRefresh && onScheduleTab && <p>Inherited settings have changed. Review them in the Settings tab.</p>}
+        </div>
+        {timing && <Link className="nav-link" to={timingHref}>View timing conflicts</Link>}
+        {!archived && reviewAction}
+      </div>
       {issues}
-      {timing && <Link className="nav-link" to={timingHref}>View timing conflicts</Link>}
-      {day.scheduleFrom && onScheduleTab && <p>Schedule from {plannedTime(day.scheduleFrom, day.date, day.timezone)}</p>}
-      {day.needsRefresh && onScheduleTab && <p>Inherited settings have changed. Review them in the Settings tab.</p>}
       {!archived && <>
-        {reviewAction && <div className="actions">{reviewAction}</div>}
-        {onScheduleTab && <details className="mt-2">
+        {onScheduleTab && <details className="disclosure">
           <summary>Schedule options</summary>
           <div className="actions mt-2">
             {offerGenerate && <button type="button" disabled={changing} onClick={() => void generate()}>Generate schedule</button>}
@@ -209,8 +213,8 @@ export function useScheduleReview({ day: currentDay, archived, busy, onScheduleT
           </div>
         </details>}
       </>}
-    </section> : onScheduleTab && <section className="day-notice day-status" data-status={day.scheduleStatus} aria-label="Schedule status">
-      <div role="status">
+    </section> : onScheduleTab && <section className="day-notice schedule-review schedule-bar" data-status={day.scheduleStatus} aria-label="Schedule status">
+      <div role="status" className="schedule-state">
         <strong>{day.scheduleStatus === 'approved' ? 'Schedule ready' : 'No schedule generated'}</strong>
         <p>Plans this day independently. Spacing applies within the day.</p>
         {day.scheduleFrom && <p>Schedule from {plannedTime(day.scheduleFrom, day.date, day.timezone)}</p>}
@@ -219,14 +223,18 @@ export function useScheduleReview({ day: currentDay, archived, busy, onScheduleT
         {scheduleWarnings}
       </div>
       {!archived && <div className="actions">
-        <button type="button" className="primary" disabled={changing} onClick={() => void generate()}>Generate schedule</button>
-        <button type="button" disabled={changing} onClick={(event) => openAdjustment(event.currentTarget)}>Adjust remaining day</button>
         {previewChanges}
+        <button type="button" disabled={changing} onClick={(event) => openAdjustment(event.currentTarget)}>Adjust remaining day</button>
+        <button type="button" className={day.scheduleStatus === 'draft' ? 'primary' : undefined}
+          disabled={changing} onClick={() => void generate()}>Generate schedule</button>
       </div>}
     </section>}
     {!adjusting && progress}
     {adjusting && <DayDialog title="Adjust remaining day" trigger={adjusting.trigger} close={() => setAdjusting(null)} busy={generating}>
-      <p>End of day remains {formatTime(day.medicationWindow.end)}.</p>
+      <div className="record-summary schedule-recap">
+        <strong>End of day remains {formatTime(day.medicationWindow.end)}.</strong>
+        <p>{day.date} · {day.timezone}</p>
+      </div>
       <p className="muted">Set a later start for the remaining doses on this day.</p>
       <form className="dialog-form" onSubmit={adjust}>
         <fieldset disabled={generating}>
@@ -235,9 +243,11 @@ export function useScheduleReview({ day: currentDay, archived, busy, onScheduleT
         {invalid && <p role="alert" className="error">Select an existing local time and its offset.</p>}
         {adjusting.attempted && <>
           {progress}
-          {adjustmentReview && <section className="day-notice" aria-label="Schedule needs review">
-            <h3>Schedule needs review</h3>
-            {reviewDetails}
+          {adjustmentReview && <section className="day-notice schedule-review" aria-label="Schedule needs review">
+            <div className="schedule-state">
+              <h3>Schedule needs review</h3>
+              {reviewDetails}
+            </div>
             {qualifyingResult && <ScheduleIssues day={day} conflicts={qualifyingResult.conflicts} review={issueReview} />}
           </section>}
         </>}
@@ -275,7 +285,11 @@ export function PinDialog({ day, selection, refresh, update, close }: {
     if (instant) void save(instant);
   }
   return <DayDialog title="Set dose time" trigger={selection.trigger} close={close} busy={write.busy}>
-    <p>{initial.dose.medication.rules.name} · Dose {initial.dose.ordinal} · {day.date} · {day.timezone}</p>
+    <div className="record-summary schedule-recap">
+      <strong>{initial.dose.medication.rules.name} · Dose {initial.dose.ordinal}</strong>
+      <p>{day.date} · {day.timezone}</p>
+      {plannedAt && <p>Planned {plannedTime(plannedAt, day.date, day.timezone)}</p>}
+    </div>
     <p className="muted">Choose a half-hour slot for this dose. {day.scheduleStatus === 'draft'
       ? 'The time will be used when you generate this day’s schedule.'
       : 'Saving a change updates the remaining schedule.'}</p>

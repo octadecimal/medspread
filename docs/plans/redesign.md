@@ -238,34 +238,27 @@ history, corrections, dialog dismissal and focus after a trigger disappears.
 
 ### Slice 6: Preview changes and schedule review
 
-- **Status:** in progress
+- **Status:** merged in #19
 - **Merge:** on green
 - **Depends on:** Slice 1
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/medspread/pull/3 (9dbba9c6bcb5bbd851978680b728680d138b8aca) on Dec 19, 2026.
+Staff can compare saved and proposed schedules on a shared axis and see which
+doses move, stay put or remain unresolved. The schedule bar distinguishes a
+draft from a ready day and directs staff to timing conflicts or recovery actions.
+Directory spreads align on clinic-day boundaries and describe each patient's
+actual planned placements.
 
-Mockup: [Staff · Preview changes, Staff · Patient day and Patterns · Dialog](mockups/redesign/6.html)
+Rules:
 
-**Outcome** Shared spreads compare the saved day and its proposal on one axis.
-
-**Changes for members** Staff see when the schedule is ready, what would move
-before applying a preview and which doses need review.
-
-Own `days/what-if-schedule.tsx` and all of `days/schedule-review.tsx`, including
-both branches of the status bar, adjustment, recovery and `PinDialog`.
-Make Generate schedule secondary when ready and primary only before
-generation. Use Slice 1's dialog shell, recap and time fields. Style issue
-lists through the review wrapper without editing Slice 5's checklist copy.
-Use the saved day, draft overrides and result assignments. Pair stacked
-spreads with explicit change rows. Keep unresolved items, warnings, previous
-times, stale results and retries distinct. Use the ember review bar and
-existing conflict links. Slice 5 owns the destination row treatment.
-
-**Verify** Run `patient-day` and `events`. Check ready and ungenerated states,
-pin and unpin, dialog focus and time validation. Cover resume, event and pin changes,
-unchanged doses, infeasible and partial proposals, stale versions, apply,
-cancel and retry. Verify only eligible proposals can apply and conflict links
-reach the correct heading, dose or editor.
+- Pass the same epoch-millisecond bounds to `DaySpread` for tracks that share a
+  time axis. Include outlying dose times and event ends across all tracks.
+- Use consecutive local midnights for the directory, including days when clocks
+  change. Keep the axis separate from a patient's medication window.
+- Compare assignments by instant and show draft overrides separately. Keep
+  unresolved slots off the proposed track and retain their previous times in text.
+- Exclude cancelled doses and label recorded outcomes separately from changes.
+- Offer Apply changes only for a current, complete optimal or feasible preview.
+  Keep Generate schedule secondary on ready days.
 
 ### Slice 7: Patient Week and Activity
 

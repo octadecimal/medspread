@@ -273,6 +273,37 @@ it('summarizes the clinic date, effective outcomes and overlapping carryovers', 
   expect(requests.mock.calls.some(([url]) => String(url).includes('/days/'))).toBe(false);
 });
 
+it('aligns directory clocks across a 25-hour clinic day and extends every row for a retried outlier', async () => {
+  vi.setSystemTime(new Date('2026-11-01T09:30:00Z'));
+  const user = userEvent.setup();
+  const summary = (patientId: string, currentPlannedAt: string) => ({
+    patientId, day: { ...todayPlan, date: '2026-11-01', obligations: [{ ...obligation(patientId, 'pending'), currentPlannedAt }] },
+  });
+  stubSignedInFetch(vi.fn<typeof fetch>(async (input) => {
+    switch (String(input)) {
+      case '/api/clinic-settings': return Response.json(clinic);
+      case '/api/patients': return Response.json([examplePatient,
+        { ...examplePatient, id: 'second', name: 'Second' }, { ...examplePatient, id: 'third', name: 'Third' }]);
+      case '/api/patient-day-summaries?date=2026-11-01': return Response.json([
+        summary('patient', '2026-11-01T08:30:00Z'), summary('second', '2026-11-02T07:00:00Z'),
+        { patientId: 'third', issue: 'Schedule unavailable' },
+      ]);
+      case '/api/patient-day-summaries?date=2026-11-01&patientId=third':
+        return Response.json([summary('third', '2026-11-01T06:00:00Z')]);
+      default: return new Response(null, { status: 404 });
+    }
+  }));
+  render(<MemoryRouter initialEntries={['/patients']}><App /></MemoryRouter>);
+  await screen.findByRole('img', { name: /Planned placement at 1:30 AM -07:00.*Now 1:30 AM -08:00/ });
+  const positions = () => screen.getAllByRole('img', { name: /timed dose/ })
+    .map(image => parseFloat(image.querySelector<HTMLElement>('.spread-now')?.style.left ?? ''));
+  expect(positions()).toEqual([10, 10]);
+  await user.click(screen.getByRole('button', { name: 'Retry dose summary for Third' }));
+  await screen.findByRole('img', { name: /Planned placement at 2026-10-31 11:00 PM/ });
+  expect(positions()).toHaveLength(3);
+  for (const position of positions()) expect(position).toBeCloseTo(100 * 3.5 / 26);
+});
+
 it('distinguishes missing schedules, no doses and failed reads, and retries the failed summary', async () => {
   vi.setSystemTime(new Date('2026-11-25T02:00:00Z'));
   const user = userEvent.setup();
