@@ -114,88 +114,22 @@ findings before merging on the current green head (Decision 4).
 
 ### Slice 1: Shared styles, day components and navigation
 
-- **Status:** in progress
+- **Status:** merged in #5
 - **Merge:** on green
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/medspread/pull/3 (9dbba9c6bcb5bbd851978680b728680d138b8aca) on Dec 19, 2026.
+Both shells use local Figtree and Fraunces, role-based text defaults and labelled
+phone navigation. Staff have a wider workspace, Today link, clinic clock and
+assigned request count. The staff schedule uses the shared rail and spread
+alongside the existing checklist.
 
-Mockup: [Direction, Patterns, Staff · Patient day and Patient · My Day](mockups/redesign/1.html)
+Rules:
 
-**Outcome** Both shells and a loaded staff schedule exercise the shared design
-before the page layouts change (Decisions 1–3).
-
-**Changes for members** Staff get a wider workspace and a Today link. Both
-roles see clearer controls, readable defaults and labelled phone navigation.
-Staff see a time rail and spread on the existing patient day.
-
-- Own `styles.css`, `main.tsx`, `TextSizePreferences.tsx`, `App.tsx`,
-  `Breadcrumb.tsx`, `RouteError.tsx` and shared feedback in `catalog/resource.tsx`.
-  Self-host Figtree 400–700 and Fraunces 500 via `apps/web/package.json` and
-  root `package-lock.json`. Reserve Fraunces for titles, patient names and large
-  times. Use rem sizes, tabular times/counts, study tokens, 8/12/18px radii,
-  hairlines and card shadows. Cover forms, dialogs, notices, errors and toasts.
-  Use pine for primary, given and complete, ember for attention, rose for
-  missed, plum for refused and sky for events and neutral notices.
-- Keep Small/Medium/Large and `data-text-size`. Before React mounts, use a
-  valid saved choice or Small (100%) for boot, session checks, sign-in and
-  Android server selection. Without a choice, apply staff Small or patient
-  Medium (112.5%) before the authenticated shell paints. Recompute on session
-  changes and logout without persisting defaults. Bind the radio selection
-  to the effective value instead of sampling it once via `defaultChecked`.
-  Preserve explicit choices across roles and reloads when storage works and
-  in memory when it fails. Use underline navigation, secondary and ghost controls,
-  and dot-and-label exception chips. Keep destructive actions
-  rose and quiet with existing confirmation steps.
-- Give staff a 1200px canvas, 60px desktop header, brand, Today first, clinic
-  clock, account control, existing mobile destinations and More. Keep the
-  patient masthead minimal with three equal labelled phone tabs.
-- For the new header indicators, reuse existing staff endpoints only. Lift
-  the assigned `/staff/requests` resource and event stream from the dashboard
-  to the signed-in staff shell via `requests/request-resource.ts` and
-  `requests/StaffRequests.tsx`. Share one subscription and refresh path
-  across staff routes, preserving the distinct `/staff/requests/all` inbox.
-  Count only assigned `sent` rows before the dashboard limit. Keep the exact
-  link name “Requests” and describe a positive count via `aria-describedby`.
-- Staff pages read `/clinic-settings` independently. Slice 1 owns wiring
-  their successful reads and the `ClinicSettings.tsx` save response to the
-  shell clock. Reuse the active page's timezone on Today, Patients, Groups,
-  Rounds, Handoff, Scheduled Events and Settings. Where no page read runs,
-  allow a staff-only header read. Coalesce concurrent reads, respect page
-  refresh, timeout and retry behavior and invalidate older results on save. Never
-  substitute the browser timezone. Keep page loads independent of header errors.
-- Hide unknown, failed or stale indicators and revalidate on return to the
-  foreground or reconnection. Respect session checks and request cancellation.
-  Clear account-scoped state, streams and retries on logout or identity change.
-  No staff reads or streams in patient or signed-out sessions.
-- Introduce reusable day rail and spread components in `days/`. Bind them in
-  `days/timeline.tsx` and `days/patient-day.tsx`, retaining the checklist until
-  Slice 5 takes over. Use a tinted past rail, check, exception and hollow nodes,
-  sky event squares and a current-clinic-day-only Now divider. Spreads show
-  timed dots, event bands when available and a dashed current-time line,
-  supporting a single row or stacked clinic slots. Include a meaningful
-  `role="img"` summary. Keep unscheduled items in text.
-- Provide a shared display clock in `days/`. Staff day currently has no
-  timer. Recompute from the actual instant on mount, each minute, just after
-  relevant planned instants, at clinic midnight and on focus or visibility
-  return. At equality a dose is due. Only earlier doses are past. Refresh
-  Now and elapsed labels in place without network polling or changing the
-  selected date. Reschedule on day, timezone or slot changes and clean up
-  timers and listeners on unmount. Preserve existing data refresh hooks.
-
-**Verify** Run `text-size`, `staff-mobile`, `sign-in`, `requests` and `patient-day`.
-Check shared time fields, dialog focus and cancellation on both a patient day
-and a round. Exercise the routes using clinic settings in `events` and
-`debug-scenarios`.
-Replace the touch-only default expectation with both roles on both pointer
-types. Check boot, direct settings loads, blocked storage, saved choices,
-account switches and logout. In `apps/web/e2e/requests.spec.ts` require visible
-Settings text in portrait, landscape and narrow desktop, keeping the existing
-48px tab targets and fixed-bar checks. In `App.test.tsx` and
-`Notifications.test.tsx` check exact link names, count updates, single reads
-and subscriptions, timezone saves, reconnect, failed reads and isolation.
-Check bundled fonts offline. Use fake time to cross a slot and midnight on
-an idle schedule, resume a hidden tab and verify cleanup. Cover simultaneous
-doses, events, missing times, DST transitions and a date other than today.
+- Keep shared tokens and controls in `styles.css` and page rules in the owning
+  component's sibling stylesheet.
+- Use the staff shell's assigned requests and `useClinicSettings` for clinic
+  reads. Keep the all-requests inbox separate and publish successful settings saves.
+- Use `DayRail`, `DaySpread` and `useDisplayClock` with clinic dates and real
+  instants. Keep unscheduled items in text and preserve dose heading targets.
 
 ### Slice 2: Sign-in and account settings
 
