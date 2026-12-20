@@ -177,9 +177,21 @@ for (const [device, viewport] of [
       await page.route('/api/patients', (route) => route.fulfill({ json: patients }));
       await page.route('/api/patient-day-summaries?date=' + date, (route) => route.fulfill({ json: summaries }));
       await page.goto('/');
+      const day = page.getByRole('region', { name: 'Clinic day' });
       const attention = page.getByRole('region', { name: 'Needs attention' });
       const upcoming = page.getByRole('region', { name: 'Coming up' });
-      await expect(attention.getByRole('link')).toHaveCount(3);
+      await expect(day.getByRole('img')).toHaveAccessibleName(/9 timed doses, 3 past planned time, 6 pending/);
+      await expect(day).toContainText('10:00 AM next round · 3 doses');
+      await expect(attention.getByRole('link')).toHaveCount(6);
+      for (const { id, name } of patients) {
+        const schedule = `/patients/${id}/schedule?date=${date}`;
+        await expect(attention.getByRole('link', { name, exact: true })).toHaveAttribute('href', schedule);
+        const record = attention.getByRole('link', {
+          name: `Record · ${name} · ${medication.name} · Dose 1 · 8:00 AM`, exact: true,
+        });
+        await expect(record).toBeVisible();
+        await expect(record).toHaveAttribute('href', schedule + '#dose-' + id + '-08');
+      }
       await expect(upcoming.getByRole('listitem')).toHaveCount(6);
       await expect(page.getByText(request.message)).toBeVisible();
       await checkAccessibility(page);

@@ -7,21 +7,26 @@ import type {
   PatientMeetings, PatientRegimen, RegimenMedication,
 } from '@medspread/contracts';
 import { MedicationRuleFields, patientWindowTimingLabel, readMedication } from '../catalog/Medications';
-import { MeetingWeekdayFields, meetingWeekdayLabel, readMeeting, readMeetingDetails } from '../catalog/meeting-fields';
+import { EventDetailFields, MeetingWeekdayFields, meetingWeekdayLabel, readMeeting, readMeetingDetails } from '../catalog/meeting-fields';
+import { EditorTimeField, fieldMessages } from '../catalog/EditorInput';
 import { LoadError, useResource } from '../catalog/resource';
 import { PatientPanel, patientTabLabel, patientUrl, type PatientTab } from '../patients/patient-tabs';
-import { formatTime, formatWindow, TimeField } from '../time';
+import { formatTime, formatWindow } from '../time';
 import { useDay, useRecordWrite } from './day-store';
 import { doseHeadingId } from './dose-checklist';
 import { PatientDay } from './patient-day';
 import { timingConflictsHeadingId, useScheduleReview, type ReviewTarget } from './schedule-review';
 import { useScheduleUpdates } from './schedule-updates';
 
-export function WindowFields({ window, required }: { window: Readonly<LocalWindow> | null; required: boolean }) {
+export function WindowFields({ window, required, errors, path = 'value' }: {
+  window: Readonly<LocalWindow> | null; required: boolean; errors?: readonly FieldError[] | undefined; path?: string;
+}) {
   return (
     <>
-      <TimeField label="Medication window start" name="windowStart" defaultValue={window?.start} required={required} />
-      <TimeField label="Medication window end" name="windowEnd" defaultValue={window?.end} required={required} />
+      <EditorTimeField label="Medication window start" name="windowStart" defaultValue={window?.start} required={required}
+        messages={fieldMessages(errors, path + '.start')} />
+      <EditorTimeField label="Medication window end" name="windowEnd" defaultValue={window?.end} required={required}
+        messages={fieldMessages(errors, path + '.end')} />
     </>
   );
 }
@@ -95,10 +100,8 @@ function MeetingFields({ editor, choices, errors }: {
       )}
       {editor.remove && <p>Remove {initial?.rules.name}?</p>}
       {selected && !editor.remove && (
-        <div className="fields" key={id}>
-          <label>Name<input name="name" defaultValue={selected.name} required /></label>
-          <TimeField label="Start time" name="startTime" defaultValue={selected.startTime} required />
-          <label>Duration (minutes)<input name="durationMinutes" type="number" min="1" defaultValue={selected.durationMinutes} required /></label>
+        <div key={id}>
+          <EventDetailFields details={selected} errors={errors} />
           {!initial?.customEventId && <MeetingWeekdayFields weekdays={selected.weekdays} errors={errors} />}
         </div>
       )}
@@ -223,7 +226,7 @@ function EditForm({ editor, day, revision, medications, meetings, reload, save, 
     return <div className={embedded ? undefined : 'card'}>
       {catalog.failure.get() ? <LoadError message={catalog.failure.get()} retry={catalog.retry} />
         : <p role="status">Loading catalog…</p>}
-      <button type="button" onClick={close}>Cancel</button>
+      <button className="ghost" type="button" onClick={close}>Cancel</button>
     </div>;
   }
   if (assigning && choices.length === 0) {
@@ -232,15 +235,15 @@ function EditForm({ editor, day, revision, medications, meetings, reload, save, 
       {!embedded && <h3>Assign from template</h3>}
       {activeRows.length ? <p>All active {plural} are already assigned.</p> : <>
         <p>There are no active {plural} in the catalog.</p>
-        <Link className="font-semibold text-blue-800 underline" to={catalogPath}>Open {noun} catalog</Link>
+        <Link className="editor-link" to={catalogPath}>Open {noun} catalog</Link>
       </>}
       <div className="actions">
-        <button type="button" onClick={close}>Cancel</button>
+        <button className="ghost" type="button" onClick={close}>Cancel</button>
       </div>
     </div>;
   }
   return (
-    <form className={embedded ? undefined : 'card'} onSubmit={(event) => void submit(event)}>
+    <form className={embedded ? 'editor' : 'card editor'} onSubmit={(event) => void submit(event)}>
       {!embedded && <h3 ref={heading} tabIndex={editor.kind === 'window' && editor.review ? -1 : undefined}>{action}</h3>}
       {editor.kind === 'medication' && <MedicationFields editor={editor}
         rows={medicationRows}
@@ -248,7 +251,7 @@ function EditForm({ editor, day, revision, medications, meetings, reload, save, 
       {editor.kind === 'meeting' && <MeetingFields editor={editor}
         choices={choices.filter((row): row is Immutable<Meeting> => 'startTime' in row)}
         errors={write.error?.status === 400 ? write.error.fields : undefined} />}
-      {editor.kind === 'window' && <div className="fields"><WindowFields window={original.day?.medicationWindow ?? null} required /></div>}
+      {editor.kind === 'window' && <div className="fields"><WindowFields window={original.day?.medicationWindow ?? null} required errors={write.error?.fields} /></div>}
       {editor.kind === 'refresh' && (
         <>
           <ul className="refresh-changes">{original.day?.refreshReview?.changes.map((change, index) => (
@@ -258,15 +261,15 @@ function EditForm({ editor, day, revision, medications, meetings, reload, save, 
         </>
       )}
       {original.day && editor.kind !== 'refresh' && (localEvent
-        ? <p>This patient and date only. <Link className="font-semibold text-blue-800 underline"
+        ? <p>This patient and date only. <Link className="editor-link"
             to={'/meetings?date=' + original.day.date + '&event=' + localEvent}>Manage scheduled event</Link></p>
         : <ScopeFields date={original.day.date} />)}
       {write.failure && <p className="error" role="alert">{write.failure}</p>}
       {stale && <p className="error" role="alert">Current settings have changed. Your draft is preserved here. Cancel and reopen the editor to review the latest values before reapplying your changes.</p>}
       {write.pinned && <label className="inline-check"><input type="checkbox" name="confirmPinnedCancellation" required /> Confirm cancellation of pinned doses</label>}
-      <div className={embedded ? 'actions mt-2' : 'actions'}>
-        <button className="primary" disabled={write.busy || stale}>{action}</button>
-        <button type="button" disabled={write.busy} onClick={close}>Cancel</button>
+      <div className="actions editor-footer">
+        <button className={'remove' in editor && editor.remove ? 'ghost editor-danger' : 'primary'} disabled={write.busy || stale}>{action}</button>
+        <button className="ghost" type="button" disabled={write.busy} onClick={close}>Cancel</button>
       </div>
     </form>
   );
@@ -311,7 +314,7 @@ export function DaySettings({ section, day, revision, medications, meetings, arc
       reload={reload} save={save} close={() => setEditor(null)} embedded={medicationScreen} />
   );
   return (
-    <>
+    <div className="day-editors editor-surface">
       {section === 'Settings' && day && <section className="card">
         <div className="page-heading">
           <h3>Daily medication window</h3>
@@ -322,7 +325,7 @@ export function DaySettings({ section, day, revision, medications, meetings, arc
       </section>}
       {day?.needsRefresh && !archived && (section === 'Settings'
         || (section === 'Meetings' && day.refreshReview?.changes.some((change) => change.kind === 'meeting'))) && (
-        <div className="card">
+        <div className="card day-editor-feedback">
           <p>Inherited settings have changed for this date.</p>
           <button type="button" onClick={() => setEditor({ kind: 'refresh' })}>Review refresh</button>
         </div>
@@ -344,9 +347,9 @@ export function DaySettings({ section, day, revision, medications, meetings, arc
                 {entry.source && <span className="muted">{sourceLabels[entry.source]}</span>}
               </div>
               {!archived && <div className="actions">
-                <button type="button" aria-label={'Edit ' + entry.rules.name}
+                <button type="button" className="ghost" aria-label={'Edit ' + entry.rules.name}
                   onClick={() => setEditor({ kind: 'medication', entry })}>Edit</button>
-                <button type="button" aria-label={'Remove ' + entry.rules.name}
+                <button type="button" className="ghost editor-danger" aria-label={'Remove ' + entry.rules.name}
                   onClick={() => setEditor({ kind: 'medication', entry, remove: true })}>Remove</button>
               </div>}
             </li>)}
@@ -357,7 +360,7 @@ export function DaySettings({ section, day, revision, medications, meetings, arc
         <div className="page-heading">
           <h3 ref={meetingHeading} tabIndex={-1}>{day ? 'Day events' : 'Ongoing events from this date'}</h3>
           {!archived && <div className="actions">
-            {customEventHref && <Link className="font-semibold text-blue-800 underline" to={customEventHref}>Add event</Link>}
+            {customEventHref && <Link className="editor-link" to={customEventHref}>Add event</Link>}
             <button type="button" onClick={() => setEditor({ kind: 'meeting' })}>Assign from template</button>
           </div>}
         </div>
@@ -372,16 +375,16 @@ export function DaySettings({ section, day, revision, medications, meetings, arc
                 ? 'Custom event' : sourceLabels[entry.source]}</span>}
             </div>
             {!archived && <div className="actions">
-              <button type="button" aria-label={'Edit ' + entry.rules.name}
+              <button type="button" className="ghost" aria-label={'Edit ' + entry.rules.name}
                 onClick={() => setEditor({ kind: 'meeting', entry })}>Edit</button>
-              <button type="button" aria-label={'Remove ' + entry.rules.name}
+              <button type="button" className="ghost editor-danger" aria-label={'Remove ' + entry.rules.name}
                 onClick={() => setEditor({ kind: 'meeting', entry, remove: true })}>Remove</button>
             </div>}
           </li>)}
         </ul>
       </section>}
       {!medicationScreen && editForm}
-    </>
+    </div>
   );
 }
 
@@ -541,7 +544,7 @@ export function DayWorkspace({ patient, date, canCreate, active, patientSettings
       {dayError}
       {!date && canCreate && selectDate}
       {date && loading && !day && <p role="status">Loading patient day...</p>}
-      {missing && !day && <div className="card">
+      {missing && !day && <div className="card day-editor-feedback">
         <p>No plan exists for this date.</p>
         {archived && <p className="muted">Archived patients cannot have new days created.</p>}
         {!archived && canCreate && <button type="button" className="primary" disabled={write.busy} onClick={() => void createDay()}>Create patient day</button>}
@@ -557,7 +560,7 @@ export function DayWorkspace({ patient, date, canCreate, active, patientSettings
       {visited.has('Settings') && <>
         {daySettings && <DaySettings section="Settings" archived={archived} {...daySettings}
           review={active === 'Settings' && review && review !== 'meetings' && review.kind === 'window' ? review : undefined} />}
-        {patientSettings}
+        <div className="editor-surface">{patientSettings}</div>
       </>}
     </PatientPanel>
   </>;

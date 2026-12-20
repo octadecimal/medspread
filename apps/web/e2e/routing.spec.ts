@@ -23,6 +23,9 @@ test('restores the patient, date, and tab across direct loads and browser histor
 
   const date = page.getByLabel('Patient day', { exact: true });
   const breadcrumb = page.getByRole('navigation', { name: 'Breadcrumb' });
+  const patients = page.getByRole('list', { name: 'Patients', exact: true });
+  const firstRow = patients.getByRole('link', { name: 'Routing First Example', exact: true });
+  const secondRow = patients.getByRole('link', { name: secondName, exact: true });
   async function expectPatient(path: string, name: string, day: string, tab: string) {
     await expect(page).toHaveURL(path + '/' + (tab === 'Events' ? 'meetings' : tab.toLowerCase()) + '?date=' + day);
     await expect(page.getByRole('heading', { name })).toBeVisible();
@@ -41,7 +44,7 @@ test('restores the patient, date, and tab across direct loads and browser histor
   await expect(today).toHaveAttribute('href', '/');
   await expect(today).toHaveAttribute('aria-current', 'page');
   const attention = page.getByRole('region', { name: 'Needs attention' });
-  await attention.getByRole('link', { name: 'Routing First Example' }).click();
+  await attention.getByRole('link', { name: 'Routing First Example', exact: true }).click();
   await expectPatient(first, 'Routing First Example', '2026-11-24', 'Schedule');
   const home = page.getByRole('link', { name: 'medspread' });
   await home.focus();
@@ -49,7 +52,7 @@ test('restores the patient, date, and tab across direct loads and browser histor
   await expect(page).toHaveURL('/');
   await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
   await nav.getByRole('link', { name: 'Patients' }).click();
-  await page.getByRole('link', { name: 'Routing First Example' }).click();
+  await firstRow.click();
   await expectPatient(first, 'Routing First Example', '2026-11-24', 'Schedule');
   await page.getByRole('tab', { name: 'Events' }).click();
   await expectPatient(first, 'Routing First Example', '2026-11-24', 'Events');
@@ -73,12 +76,12 @@ test('restores the patient, date, and tab across direct loads and browser histor
 
   await breadcrumb.getByRole('link', { name: 'Patients', exact: true }).click();
   await expect(page).toHaveURL('/patients');
-  await expect(page.getByRole('link', { name: 'Routing First Example' })).toBeFocused();
-  await page.getByRole('link', { name: secondName }).click();
+  await expect(firstRow).toBeFocused();
+  await secondRow.click();
   await expectPatient(second, secondName, '2026-11-25', 'Schedule');
   await page.goBack();
   await expect(page).toHaveURL('/patients');
-  await expect(page.getByRole('link', { name: secondName })).toBeFocused();
+  await expect(secondRow).toBeFocused();
   await page.goBack();
   await expectPatient(first, 'Routing First Example', '2024-02-29', 'Events');
   await page.goBack();
@@ -122,5 +125,5 @@ test('restores the patient, date, and tab across direct loads and browser histor
   page.off('request', captureInvalidRoute);
   await page.getByRole('link', { name: 'Back to patients' }).click();
   await expect(page).toHaveURL('/patients');
-  await expect(page.getByRole('link', { name: 'Routing First Example' }).getByText('No schedule yet')).toBeVisible();
+  await expect(firstRow.getByText('No schedule yet')).toBeVisible();
 });

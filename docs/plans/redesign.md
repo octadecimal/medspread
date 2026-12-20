@@ -151,37 +151,23 @@ Rules:
 
 ### Slice 3: Staff Today
 
-- **Status:** in progress
+- **Status:** merged in #18
 - **Merge:** on green
 - **Depends on:** Slice 1
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/medspread/pull/3 (9dbba9c6bcb5bbd851978680b728680d138b8aca) on Dec 19, 2026.
+Staff Today shows the clinic spread, dose totals and next round above the
+worklist. Late doses open first with Record links, followed by outcomes and
+schedule issues. Assigned requests sit beside the worklist on wide screens.
 
-Mockup: [Staff · Today](mockups/redesign/3.html)
+Rules:
 
-**Outcome** The dashboard uses the clinic spread and shell from Slice 1.
-
-**Changes for members** Staff see late doses first, the next round and assigned
-requests beside the worklist.
-
-Own `Today.tsx` and the dashboard wrapper around the existing `StaffRequests`
-sibling in `App.tsx`. Keep layout rules in `Today.css`. Show date and
-patient count, primary Medication rounds, secondary
-Groups and Shift handoff, and an icon named Refresh. Use existing
-`PatientDaySummary[]`, `days/dose-summary.ts` and clinic settings. Compute past
-pending, given/total and next eligible round time and size before truncating
-Coming up. Group that list by time with relative labels and retain its limit.
-
-Sort attention by past planned time, then delayed/missed/refused, then schedule
-issues. Expand late rows by default with elapsed minutes and Record links to
-`doseHeadingId`. Keep the schedule fallback for carryovers without local targets.
-Caption missed/refused rows “Outcomes to review today”. Count clear patients
-only with sufficient data. Keep missing, stale and incompatible days visible.
-Use planned times on the clinic axis. Summaries lack events and per-day windows.
-
-**Verify** Run `debug-scenarios`, `requests` and `staff-mobile`. Test severity ties,
-a round larger than the list limit, partial reads, midnight, received doses,
-carryovers, both link destinations and request updates in the right rail.
+- Count effective doses from available summaries independently of plotted
+  slots. Flag partial totals and withhold the on-track count during incomplete reads.
+- Group by planned instant and count the full eligible round before limiting
+  Coming up to ten doses. Call out timed doses needing schedule review
+  separately, including any at the next approved time.
+- Link to `doseHeadingId` only for local obligations. Carryovers without a
+  local target open the patient's schedule for the clinic date.
 
 ### Slice 4: Patients list, patient header and navigation
 
@@ -283,29 +269,26 @@ reach the correct heading, dose or editor.
 
 ### Slice 7: Patient Week and Activity
 
-- **Status:** in progress
+- **Status:** merged in #16
 - **Merge:** on green
 - **Depends on:** Slice 1
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/medspread/pull/3 (9dbba9c6bcb5bbd851978680b728680d138b8aca) on Dec 19, 2026.
+Patient Week uses seven aligned local-clock rows with expandable events,
+outcomes and planned changes. Activity presents read-only cards under clinic
+recording dates.
 
-Mockup: [Staff · Week and Patterns](mockups/redesign/7.html)
+Rules:
 
-**Outcome** Seven shared spreads use the same time scale. Activity uses dated
-read-only cards.
-
-**Changes for members** Staff can compare days, expand events and outcomes and
-trace changes back to the patient record.
-
-Own `patients/PatientWeek.tsx` and `patients/PatientActivity.tsx`. Keep day links,
-planned changes against the prior baseline, missing plans, individual failures
-and retries. Preserve effective and original times, received outcomes,
-carryovers, activity ordering, pagination and links.
-
-**Verify** Run `routing` and `debug-scenarios`. In `patients/PatientWeek.test.tsx`
-verify pending rows remain accessible without a chip. Check seven dates on one axis,
-keyboard expansion, partial failures, DST, cross-date outcomes, date grouping,
-loading more history and following a dose link.
+- Keep every Week schedule link available when its details are collapsed.
+  Compare wall-clock positions across dates and retain real instants for status,
+  time labels and cross-date outcomes.
+- Keep per-day failure and retry states, missing plans and changes against the
+  previous day's effective plan. Show overdue unrecorded outcomes in text and
+  keep cancelled doses in the details. Label off-date slots and nonexistent
+  event starts.
+- Group Activity by the recording date in the timezone shown on the card.
+  Retain server order, pagination and the original record links, and surface
+  malformed pages as retryable load errors.
 
 ### Slice 8: Patient My Day
 
@@ -375,30 +358,20 @@ Rules:
 
 ### Slice 11: Catalogs, scheduled events and patient editors
 
-- **Status:** in progress
+- **Status:** merged in #13
 - **Merge:** on green
 - **Depends on:** Slice 1
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/medspread/pull/3 (9dbba9c6bcb5bbd851978680b728680d138b8aca) on Dec 19, 2026.
+Staff catalogs and patient editors use quiet rows, grouped forms and field-level
+validation. Scheduled event rows surface clinic-local times and keep recurrence
+and exception details visible.
 
-Mockup: [Patterns · List of things and Form](mockups/redesign/11.html)
+Rules:
 
-**Outcome** Catalogs and patient editors share the form patterns from Slice 1.
-
-**Changes for members** Staff see quieter lists, clearer field groups and
-validation beside the affected fields.
-
-Own `catalog/Catalog.tsx`, `catalog/Medications.tsx`, `catalog/Meetings.tsx`,
-`catalog/meeting-fields.tsx`, `events/ScheduledEvents.tsx` and `days/day-settings.tsx`.
-Use Slice 1's shared time fields.
-Cover patient Medications, Events and Settings, day creation, inherited change
-review and schedule feedback. Keep field names, recurrence and exception
-rules, scopes, drafts, invalid-field focus, archive and cancellation safeguards.
-Keep review navigation and date/time parsing intact.
-
-**Verify** Run `events`, `patient-day` and `routing`. Exercise catalog and patient
-editors, invalid inputs, daily versus ongoing edits, inherited updates,
-scheduled event exceptions, pins, review links and unsaved drafts across tabs.
+- Reuse the same event detail fields for scheduled events, templates and patient
+  event editors. Keep shared time parsing and existing form-level alerts.
+- Preserve drafts across medication tabs and keep daily and ongoing scopes,
+  inherited-settings review and destructive-action confirmations explicit.
 
 ## Considered and set aside
 
