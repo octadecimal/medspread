@@ -24,9 +24,10 @@ Record the application revision, snapshot time, and database path. Keep a protec
 
 Choose the snapshot and matching API revision. A code rollback alone can leave an incompatible migrated database. Use a verified pre-upgrade snapshot to roll back. If writes resumed after the snapshot, determine which later records need recovery before switching.
 
-Restore to a fresh path. Keep the original snapshot available for another restore or migration attempt.
+Set `$backup` to your verified snapshot and restore to a fresh path. Keep the original snapshot available for another restore or migration attempt.
 
 ```powershell
+$backup = 'C:/medspread-backups/medspread-before-upgrade.sqlite'
 $restored = 'C:/medspread-data/medspread-restore.sqlite'
 if (Test-Path -LiteralPath $restored) { throw 'Choose a new restore path' }
 Copy-Item -LiteralPath $backup -Destination $restored -ErrorAction Stop
