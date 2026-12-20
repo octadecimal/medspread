@@ -10,7 +10,11 @@ const tokenKey = 'medspread:web-notification-device';
 type DeviceStatus = 'checking' | 'prompt' | 'permission' | 'registering' | 'enabled' | 'blocked' | 'unavailable' | 'failed';
 
 export function webDeviceToken() {
-  return isAndroidApp() ? null : localStorage.getItem(tokenKey);
+  try {
+    return isAndroidApp() ? null : localStorage.getItem(tokenKey);
+  } catch {
+    return null;
+  }
 }
 
 export async function clearWebNotifications() {

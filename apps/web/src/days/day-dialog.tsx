@@ -21,7 +21,7 @@ export function DayDialog({ title, trigger, close, busy = false, restoreTrigger,
     onCancel={(event) => { event.preventDefault(); if (!busy) close(); }}>
     <div className="page-heading">
       <h2 ref={heading} id="day-dialog-title" tabIndex={-1}>{title}</h2>
-      <button type="button" disabled={busy} onClick={close}>Close</button>
+      <button type="button" className="ghost" disabled={busy} onClick={close}>Close</button>
     </div>
     {children}
   </dialog>;

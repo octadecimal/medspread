@@ -57,6 +57,7 @@ it('defaults to staff and signs a patient into only their own day', async () => 
   vi.stubGlobal('fetch', fetch);
   render(<MemoryRouter initialEntries={['/settings']}><App /></MemoryRouter>);
   const account = await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Account' });
+  expect(document.documentElement.dataset.textSize).toBe('small');
   expect(account.value).toBe(staff.username);
   expect(within(account).getAllByRole<HTMLOptionElement>('option').map(({ textContent, value }) => [textContent, value])).toEqual([
     ['[Care coordinator] Avery Brooks', 'avery.brooks'],
@@ -67,6 +68,7 @@ it('defaults to staff and signs a patient into only their own day', async () => 
   await user.selectOptions(account, patient.username);
   await user.click(screen.getByRole('button', { name: 'Sign in' }));
   await screen.findByRole('heading', { name: 'My Day' });
+  expect(document.documentElement.dataset.textSize).toBe('medium');
   const next = within(await screen.findByRole('region', { name: 'Next Event' }));
   expect(next.getByText('Care meeting')).toBeTruthy();
   expect(next.getByText(/12:00 PM/)).toBeTruthy();
@@ -82,6 +84,7 @@ it('defaults to staff and signs a patient into only their own day', async () => 
   expect(fetch.mock.calls.filter(([path]) => path === '/api/me/day')).toHaveLength(2);
   await user.click(screen.getByRole('button', { name: 'Sign out' }));
   await screen.findByRole('combobox', { name: 'Account' });
+  expect(document.documentElement.dataset.textSize).toBe('small');
   expect(screen.queryByRole('heading', { name: 'My Day' })).toBeNull();
 });
 
@@ -637,4 +640,112 @@ it('signs directly into the seeded demo staff and patient accounts from the Sign
   expect(fetch).toHaveBeenCalledWith('/api/auth/login', expect.objectContaining({
     method: 'POST', body: JSON.stringify({ username: 'demo.patient', password: 'demo' }),
   }));
+});
+
+it('shares the assigned stream, hides failed indicators and discards them on an account switch', async () => {
+  const streams: Stream[] = [];
+  class Stream extends EventTarget {
+    static CLOSED = 2;
+    readyState = 1;
+    close = vi.fn();
+    constructor(readonly url: string) { super(); streams.push(this); }
+  }
+  vi.stubGlobal('EventSource', Stream);
+  let account: typeof staff | typeof patient = staff;
+  let count = 5;
+  let failed = false;
+  const request = vi.fn<typeof fetch>(async (path) => {
+    if (path === '/api/auth/session') return Response.json(account);
+    if (path === '/api/clinic-settings') return failed ? new Response(null, { status: 503 }) : Response.json({ timezone: 'UTC' });
+    if (path === '/api/staff/requests') return failed ? new Response(null, { status: 503 }) : Response.json(
+      Array.from({ length: count + 1 }, (_, i) => ({ id: String(i), patientName: 'A', message: 'message',
+        recipient: { name: 'Staff' }, createdAt: '2026-11-24T12:00:00Z', status: i === count ? 'completed' : 'sent' })));
+    return Response.json([]);
+  });
+  vi.stubGlobal('fetch', request);
+  render(<MemoryRouter><App /></MemoryRouter>);
+  const nav = within(await screen.findByRole('navigation', { name: 'Main navigation' }));
+  expect(nav.getAllByRole('link')[0]).toBe(nav.getByRole('link', { name: 'Today' }));
+  const requests = nav.getByRole('link', { name: 'Requests' });
+  const description = () => document.getElementById(requests.getAttribute('aria-describedby') ?? '')?.textContent;
+  expect(streams.map(({ url }) => url)).toEqual(['/api/staff/requests/events']);
+  await act(async () => { streams[0]!.dispatchEvent(new Event('open')); });
+  expect(description()).toContain('5 requests');
+  expect(screen.getByLabelText('Clinic time · UTC')).toBeTruthy();
+  for (const url of ['/api/staff/requests', '/api/clinic-settings']) {
+    expect(request.mock.calls.filter(([path]) => path === url)).toHaveLength(1);
+  }
+  await act(async () => { streams[0]!.dispatchEvent(new Event('error')); });
+  expect(description()).toBeUndefined();
+  await act(async () => { streams[0]!.dispatchEvent(new Event('open')); });
+  expect(description()).toContain('5 requests');
+  count = 1;
+  await act(async () => { streams[0]!.dispatchEvent(new Event('changed')); });
+  expect(description()).toContain('1 request');
+  await userEvent.setup().click(nav.getByRole('link', { name: 'Medications' }));
+  expect(streams).toHaveLength(1);
+  await act(async () => { window.dispatchEvent(new Event('offline')); });
+  expect(description()).toBeUndefined();
+  expect(screen.queryByLabelText('Clinic time · UTC')).toBeNull();
+  failed = true;
+  await act(async () => { window.dispatchEvent(new Event('online')); });
+  expect(description()).toBeUndefined();
+  expect(screen.queryByLabelText('Clinic time · UTC')).toBeNull();
+  failed = false;
+  await act(async () => { window.dispatchEvent(new Event('online')); });
+  expect(description()).toContain('1 request');
+  expect(screen.getByLabelText('Clinic time · UTC')).toBeTruthy();
+  account = patient;
+  await act(async () => { window.dispatchEvent(new StorageEvent('storage', { key: 'medspread:session-changed', newValue: 'changed' })); });
+  expect(streams[0]!.close).toHaveBeenCalledOnce();
+  expect(screen.queryByLabelText('Clinic time · UTC')).toBeNull();
+  request.mockClear();
+  await act(async () => { window.dispatchEvent(new Event('online')); });
+  expect(request.mock.calls.some(([path]) => /staff|clinic-settings/.test(String(path)))).toBe(false);
+});
+
+it('reflects a saved timezone even when an older header refresh resolves last', async () => {
+  const settings = { timezone: 'UTC', medicationWindow: { start: '07:00', end: '19:00' } };
+  let resolve!: (response: Response) => void;
+  const stale = new Promise<Response>((done) => { resolve = done; });
+  let reads = 0;
+  stubSignedInFetch(async (path, options) => {
+    if (path !== '/api/clinic-settings') return Response.json(null);
+    if (options?.method === 'PUT') return Response.json({ ...settings, timezone: 'America/Phoenix' });
+    return ++reads === 1 ? Response.json(settings) : stale;
+  });
+  render(<MemoryRouter initialEntries={['/settings']}><App /></MemoryRouter>);
+  const input = await screen.findByLabelText('IANA timezone');
+  expect(reads).toBe(1);
+  expect(screen.getByLabelText('Clinic time · UTC')).toBeTruthy();
+  await act(async () => { window.dispatchEvent(new Event('online')); });
+  expect(reads).toBe(2);
+  fireEvent.change(input, { target: { value: 'America/Phoenix' } });
+  await userEvent.setup().click(screen.getByRole('button', { name: 'Save clinic settings' }));
+  await act(async () => { resolve(Response.json(settings)); });
+  expect(screen.getByLabelText('Clinic time · America/Phoenix')).toBeTruthy();
+});
+
+it('preserves Today’s 90-second read deadline when the clinic clock refreshes on focus', async () => {
+  vi.useFakeTimers();
+  let slow = false;
+  let signal: AbortSignal | null | undefined;
+  let reads = 0;
+  stubSignedInFetch(async (path, options) => {
+    if (path !== '/api/clinic-settings') return Response.json([]);
+    reads++;
+    if (!slow) return Response.json({ timezone: 'UTC' });
+    signal = options?.signal;
+    return new Promise<Response>((_, reject) => signal?.addEventListener('abort', () => reject(signal?.reason)));
+  });
+  await act(async () => { render(<MemoryRouter><App /></MemoryRouter>); });
+  expect(screen.getByText('No active patients.')).toBeTruthy();
+  slow = true;
+  await act(async () => { window.dispatchEvent(new Event('focus')); });
+  expect(reads).toBe(2);
+  await act(() => vi.advanceTimersByTimeAsync(10_000));
+  expect(signal?.aborted).toBe(false);
+  await act(() => vi.advanceTimersByTimeAsync(80_000));
+  expect(signal?.aborted).toBe(true);
+  expect(screen.getByRole('alert').textContent).toContain('Use Refresh to retry.');
 });

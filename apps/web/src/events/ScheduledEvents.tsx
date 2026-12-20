@@ -1,6 +1,7 @@
+import { useClinicSettings } from '../clinic-resource';
 import { Temporal } from '@js-temporal/polyfill';
 import {
-  eventOccurrenceOn, eventRevisionOn, type ClinicSettings, type EventAudience, type EventDefinition,
+  eventOccurrenceOn, eventRevisionOn, type EventAudience, type EventDefinition,
   type EventOccurrence, type Meeting, type Patient, type ScheduledEvent,
 } from '@medspread/contracts';
 import { useLayoutEffect, useRef, useState, type FormEvent } from 'react';
@@ -183,7 +184,7 @@ function EventManager({ initialDate, patientId, eventId, openNew, onTemplateSave
 }) {
   const events = useResource<ScheduledEvent[]>('/events', []);
   const roster = useResource<Patient[]>('/patients', []);
-  const clinic = useResource<ClinicSettings | null>('/clinic-settings', null, !initialDate);
+  const clinic = useClinicSettings(!initialDate);
   const [dateOverride, setDate] = useState(initialDate);
   const [draft, setDraft] = useState<Draft | undefined>(() => openNew && initialDate ? { date: initialDate, patientId } : undefined);
   const [notice, setNotice] = useState('');

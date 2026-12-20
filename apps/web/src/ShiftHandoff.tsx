@@ -1,5 +1,6 @@
+import { useClinicSettings } from './clinic-resource';
 import { Temporal } from '@js-temporal/polyfill';
-import type { AdministrationStatus, CareRequest, ClinicSettings, HandoffCorrection, Patient, PatientDaySummary } from '@medspread/contracts';
+import type { AdministrationStatus, CareRequest, HandoffCorrection, Patient, PatientDaySummary } from '@medspread/contracts';
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { LoadError, useResource } from './catalog/resource';
@@ -157,7 +158,7 @@ function Handoff({ timezone, refreshSettings, refreshingSettings }: {
 }
 
 export function ShiftHandoff() {
-  const settings = useResource<ClinicSettings | null>('/clinic-settings', null);
+  const settings = useClinicSettings();
   const timezone = settings.data.get({ noproxy: true })?.timezone;
   const loading = settings.loading.get();
   const failure = settings.failure.get();

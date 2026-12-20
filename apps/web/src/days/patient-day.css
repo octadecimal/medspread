@@ -1,0 +1,12 @@
+@layer components {
+  .daily-columns { display: grid; gap: 12px; align-items: start; }
+  .timeline-column { display: grid; gap: 12px; min-width: 0; }
+  .dose-checklist-jump { justify-self: start; }
+  @media (min-width: 680px) {
+    .daily-columns { grid-template-columns: minmax(0, .9fr) minmax(0, 1.25fr); }
+    .dose-checklist-jump { display: none; }
+  }
+  .timing-conflict-row { @apply flex flex-wrap items-center gap-x-2 gap-y-1; font-size: .875rem; line-height: 1.65; }
+  .timing-conflict-row .actions { margin-inline-start: auto; gap: 4px; }
+  .timing-conflict-row .dose-utility { padding: 2px 6px; font-size: .75rem; }
+}

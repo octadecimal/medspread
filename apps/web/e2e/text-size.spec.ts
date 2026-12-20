@@ -1,28 +1,30 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 
-test.describe('touch phone in landscape', () => {
-  test.use({ hasTouch: true, isMobile: true, viewport: { width: 960, height: 390 } });
+for (const hasTouch of [true, false]) {
+  test.describe(hasTouch ? 'touch' : 'mouse', () => {
+    test.use({ hasTouch, isMobile: hasTouch, viewport: { width: 960, height: 390 } });
 
-  test('defaults to Medium and keeps a saved Small setting', async ({ page }) => {
-    await expect(await page.request.post('/api/auth/login', {
-      data: { username: 'test.case.manager', password: 'test' },
-    })).toBeOK();
-
-    await page.goto('/settings');
-    const size = page.getByRole('group', { name: 'Text size', exact: true });
-    const small = size.getByRole('radio', { name: 'Small', exact: true });
-    const medium = size.getByRole('radio', { name: 'Medium', exact: true });
-    const root = page.locator('html');
-    await expect(medium).toBeChecked();
-    await expect(root).toHaveCSS('font-size', '18px');
-
-    await small.check();
-    await page.reload();
-    await expect(small).toBeChecked();
-    await expect(root).toHaveCSS('font-size', '16px');
+    test('uses role defaults at boot and on direct settings loads without saving them', async ({ page }) => {
+      await page.goto('/settings');
+      await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+      const root = page.locator('html');
+      await expect(root).toHaveCSS('font-size', '16px');
+      await expect(await page.request.post('/api/auth/login', { data: { username: 'test.case.manager', password: 'test' } })).toBeOK();
+      const patient = await page.request.post('/api/patients', {
+        data: { password: 'test', name: 'Text defaults ' + randomUUID(), medicationWindow: null, idempotencyKey: randomUUID() },
+      });
+      const { username } = await patient.json();
+      for (const [account, size, pixels] of [['test.case.manager', 'Small', '16px'], [username, 'Medium', '18px']] as const) {
+        await expect(await page.request.post('/api/auth/login', { data: { username: account, password: 'test' } })).toBeOK();
+        await page.reload();
+        await expect(page.getByRole('radio', { name: size, exact: true })).toBeChecked();
+        await expect(root).toHaveCSS('font-size', pixels);
+        expect(await page.evaluate(() => localStorage.getItem('medspread:text-size'))).toBeNull();
+      }
+    });
   });
-});
+}
 
 test('text size updates immediately and stays on the device across reloads and accounts', async ({ page }) => {
   async function signIn(username: string) {
@@ -54,7 +56,7 @@ test('text size updates immediately and stays on the device across reloads and a
   async function expectStaffHeader(width: number, inline: boolean) {
     await page.setViewportSize({ width, height: 650 });
     const links = navigation.getByRole('link');
-    await expect(links).toHaveCount(5);
+    await expect(links).toHaveCount(6);
     const tabTops = await links.evaluateAll((elements) => elements.map((link) => link.getBoundingClientRect().top));
     expect(Math.max(...tabTops) - Math.min(...tabTops)).toBeLessThanOrEqual(1);
     const accountCenter = await signOut.evaluate(centerY);
@@ -69,6 +71,9 @@ test('text size updates immediately and stays on the device across reloads and a
   }
   await expect(small).toBeChecked();
   await expect(root).toHaveCSS('font-size', '16px');
+  await expectStaffHeader(1440, true);
+  await expect(header).toHaveCSS('height', '60px');
+  await expect(navigation.getByRole('link').first()).toHaveAccessibleName('Today');
   await expectStaffHeader(847, false);
   await expectStaffHeader(848, true);
   await small.press('ArrowRight');
@@ -107,7 +112,25 @@ test('text size updates immediately and stays on the device across reloads and a
   await small.check();
   await page.getByRole('link', { name: 'My Day', exact: true }).click();
   const heading = page.getByRole('heading', { name: 'My Day', exact: true });
-  await expect(heading).toHaveCSS('font-size', '23px');
+  await expect(heading).toHaveCSS('font-size', '30px');
   await page.reload();
-  await expect(heading).toHaveCSS('font-size', '23px');
+  await expect(heading).toHaveCSS('font-size', '30px');
+});
+
+test('keeps an explicit choice through logout and sign-in when storage is blocked', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('Disabled', 'SecurityError'); } });
+  });
+  await page.goto('/settings');
+  const login = page.getByRole('button', { name: 'Sign in', exact: true });
+  await page.getByRole('combobox', { name: 'Account' }).selectOption({ label: '[Doctor] Test Doctor' });
+  await login.click();
+  const large = page.getByRole('radio', { name: 'Large', exact: true });
+  await large.check();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(login).toBeVisible();
+  await expect(page.locator('html')).toHaveCSS('font-size', '20px');
+  await page.getByRole('combobox', { name: 'Account' }).selectOption({ label: '[Doctor] Test Doctor' });
+  await login.click();
+  await expect(large).toBeChecked();
 });

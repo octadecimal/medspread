@@ -14,6 +14,7 @@ function enterTime(label: string, hour: string, minute: string, period: 'AM' | '
 function stubCatalogFetch(requests: typeof fetch, testingSettings = false) {
   stubSignedInFetch((async (input, options) => {
     if (String(input) === '/api/runtime-config') return Response.json({ allowFutureAdministrations: false });
+    if (String(input) === '/api/staff/requests') return Response.json([]);
     if (String(input) === '/api/patients' || String(input) === '/api/events') return Response.json([]);
     if (!testingSettings && String(input) === '/api/clinic-settings') {
       return Response.json({ timezone: 'UTC', medicationWindow: { start: '08:00', end: '19:00' } });
@@ -445,6 +446,7 @@ it('shows the saved clinic timezone and medication window and lets the user edit
   vi.spyOn(Intl, 'supportedValuesOf').mockReturnValue(['America/Los_Angeles', 'UTC', 'Europe/Paris']);
   const requests = vi.fn<typeof fetch>()
     .mockResolvedValueOnce(Response.json(original))
+    .mockResolvedValueOnce(Response.json(original))
     .mockResolvedValueOnce(Response.json(saved));
   stubCatalogFetch(requests, true);
 
@@ -470,12 +472,13 @@ it('shows the saved clinic timezone and medication window and lets the user edit
 
   await screen.findByText('Settings saved.');
   expect((screen.getByLabelText('IANA timezone') as HTMLInputElement).value).toBe(saved.timezone);
-  expect(JSON.parse(requests.mock.calls[1]![1]!.body as string)).toEqual({ ...saved, expected: original });
+  expect(JSON.parse(requests.mock.calls[2]![1]!.body as string)).toEqual({ ...saved, expected: original });
 });
 
 it('keeps a saved legacy timezone suggestion and tolerates missing timezone data', async () => {
   vi.stubGlobal('Intl', Object.assign(Object.create(Intl), { supportedValuesOf: undefined }));
   const requests = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ timezone: 'UTC' }))
     .mockResolvedValueOnce(Response.json({ timezone: 'US/Pacific', medicationWindow: { start: '07:00', end: '19:00' } }));
   stubCatalogFetch(requests, true);
 

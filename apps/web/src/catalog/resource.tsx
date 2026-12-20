@@ -2,7 +2,7 @@ import { hookstate, useHookstate } from '@hookstate/core';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, apiRequest } from '../api';
 
-export function useResource<T>(path: string, initial: T, enabled = true, revision = 0) {
+export function useResource<T>(path: string, initial: T, enabled = true, revision = 0, read?: (signal: AbortSignal) => Promise<T>) {
   const [store] = useState(() => hookstate({ data: initial, loading: true, failure: '', status: 0, attempt: 0, requestPath: '' }));
   const resource = useHookstate(store);
   const attempt = resource.nested('attempt').get();
@@ -20,7 +20,8 @@ export function useResource<T>(path: string, initial: T, enabled = true, revisio
     const controller = new AbortController();
     inFlight.current = controller;
     store.merge({ loading: true, failure: '', status: 0, requestPath: path });
-    void apiRequest<T>(path, { signal: controller.signal }).then(
+    const request = read ? read(controller.signal) : apiRequest<T>(path, { signal: controller.signal });
+    void request.then(
       (data) => {
         if (!controller.signal.aborted) {
           store.merge({ data, loading: false });
@@ -33,7 +34,7 @@ export function useResource<T>(path: string, initial: T, enabled = true, revisio
       },
     );
     return () => controller.abort();
-  }, [attempt, enabled, path, revision, store]);
+  }, [attempt, enabled, path, revision, store, read]);
 
   return {
     data: resource.nested('data'),

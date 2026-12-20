@@ -4,6 +4,9 @@ import { Link, matchPath, Navigate, NavLink, Route, Routes, useLocation, useMatc
 import { AndroidServer } from './AndroidServer';
 import { apiRequest, holdSessionRequests, sessionExpired } from './api';
 import { Groups } from './attendance/Groups';
+import { ClinicSession, useStaffClinic } from './clinic-resource';
+import { useDisplayClock } from './days/display-clock';
+import { useRequests } from './requests/request-resource';
 import { ClinicSettings } from './ClinicSettings';
 import { Medications } from './catalog/Medications';
 import { Meetings } from './catalog/Meetings';
@@ -21,7 +24,7 @@ import { MedicationRounds } from './rounds/MedicationRounds';
 import { RouteError } from './RouteError';
 import { ShiftHandoff } from './ShiftHandoff';
 import { SignIn } from './SignIn';
-import { TextSizePreferences } from './TextSizePreferences';
+import { TextSize, TextSizePreferences, useTextSize } from './TextSizePreferences';
 import { Today } from './Today';
 
 const pages = ['Patients', 'Medications', 'Meetings', 'Settings'] as const;
@@ -39,8 +42,12 @@ const staffMobileLinks = [
 const sessionChanged = 'medspread:session-changed';
 
 function notifySessionChange() {
-  localStorage.setItem(sessionChanged, 'changed');
-  localStorage.removeItem(sessionChanged);
+  try {
+    localStorage.setItem(sessionChanged, 'changed');
+    localStorage.removeItem(sessionChanged);
+  } catch {
+    // Cross-tab notification is unavailable when storage is blocked.
+  }
 }
 
 export function App() {
@@ -65,6 +72,7 @@ export function App() {
   const logoutRequest = useRef<AbortController>();
   const verifyLogout = useRef(false);
   const checking = loading || !!failure;
+  const textSize = useTextSize(!checking && account?.role === 'patient');
 
   useLayoutEffect(() => {
     if (checking || signingOut) return;
@@ -164,17 +172,17 @@ export function App() {
     <button className="shrink-0" type="button" disabled={signingOut} onClick={() => void signOut()}>Sign out</button>
   </div>;
   const error = signOutError && <p className="error" role="alert">{signOutError}</p>;
-  return <>
+  return <TextSize.Provider value={textSize}>
     {sessionStatus}
     {(!checking || keepShell) && <div hidden={checking} style={{ display: checking ? 'none' : 'contents' }}>
       {account.role === 'patient'
         ? <PatientApp key={account.username} username={account.username}
             accountControls={accountControls} error={error} onNotificationTap={onNotificationTap}
             dayTap={dayTap} clearDayTap={clearDayTap} />
-        : <StaffApp key={account.username} username={account.username} admin={account.username === 'admin'}
+        : <StaffApp active={!checking && !signingOut} key={account.username} username={account.username} admin={account.username === 'admin'}
             accountControls={accountControls} error={error} onNotificationTap={onNotificationTap} onDatabaseReset={clearSession} />}
     </div>}
-  </>;
+  </TextSize.Provider>;
 }
 
 type AppShellProps = {
@@ -252,8 +260,27 @@ function PatientApp({ accountControls, error, username, dayTap, clearDayTap, onN
   </>;
 }
 
-function StaffApp({ admin, username, accountControls, error, onNotificationTap, onDatabaseReset }: AppShellProps & { admin: boolean; onDatabaseReset: () => void }) {
+function ClinicClock({ timezone }: { timezone: string }) {
+  const now = useDisplayClock(timezone);
+  return <time className="clinic-clock" aria-label={'Clinic time · ' + timezone} dateTime={new Date(now).toISOString()}>
+    {new Intl.DateTimeFormat('en-US', { timeZone: timezone, hour: 'numeric', minute: '2-digit' }).format(now)}
+  </time>;
+}
+
+function RequestCount({ count, id }: { count: number; id: string }) {
+  return count > 0 ? <>
+    <span aria-hidden="true" className="request-count">{count}</span>
+    <span hidden id={id}>{count} {count === 1 ? 'request' : 'requests'} waiting for review</span>
+  </> : null;
+}
+
+function StaffApp({ active, admin, username, accountControls, error, onNotificationTap, onDatabaseReset }: AppShellProps & { active: boolean; admin: boolean; onDatabaseReset: () => void }) {
   const config = useResource<RuntimeConfig | null>('/runtime-config', null);
+  const assigned = useRequests('/staff/requests', active);
+  const clinic = useStaffClinic(active, assigned.refresh);
+  const rows = assigned.data.get({ noproxy: true });
+  const count = clinic.visible && !assigned.stale && !assigned.loading.get() && !assigned.failure.get() && Array.isArray(rows)
+    ? rows.filter(({ status }) => status === 'sent').length : 0;
   const runtime = config.data.get({ noproxy: true });
   const showDebug = runtime?.debugTools === true && (import.meta.env.DEV || runtime.hostedDebug === true);
   const nativeDevice = useNativeNotifications(username, onNotificationTap);
@@ -291,16 +318,20 @@ function StaffApp({ admin, username, accountControls, error, onNotificationTap, 
   }, []);
 
   return (
-    <>
+    <ClinicSession.Provider value={clinic.session}>
       <header className="masthead">
         <div className="shell staff-header">
           <Link className="brand" to="/">medspread</Link>
           <nav className="tabs staff-header-tabs" aria-label="Main navigation">
-            <NavLink className="nav-link" to="/staff/requests">Requests</NavLink>
+            <NavLink end className="nav-link" to="/">Today</NavLink>
+            <NavLink className="nav-link" to="/staff/requests" aria-describedby={count ? 'desktop-count' : undefined}>
+              Requests<RequestCount id="desktop-count" count={count} />
+            </NavLink>
             {pages.map((label) => (
               <NavLink key={label} className="nav-link" to={'/' + label.toLowerCase()}>{label === 'Meetings' ? 'Events' : label}</NavLink>
             ))}
           </nav>
+          {clinic.visible && clinic.timezone && <ClinicClock timezone={clinic.timezone} />}
           <span className="staff-role">Staff</span>
           {accountControls}
         </div>
@@ -308,8 +339,8 @@ function StaffApp({ admin, username, accountControls, error, onNotificationTap, 
       <main className="shell content staff-content" ref={main} tabIndex={-1}>
         {error}
         <Routes>
-          <Route path="/" element={<><Today /><StaffRequests dashboard /></>} />
-          <Route path="/staff/requests" element={<><h1>Requests</h1><StaffRequests /></>} />
+          <Route path="/" element={<><Today /><StaffRequests dashboard assigned={assigned} /></>} />
+          <Route path="/staff/requests" element={<><h1>Requests</h1><StaffRequests enabled={active} /></>} />
           <Route path="/staff/handoff" element={<ShiftHandoff />} />
           <Route path="/staff/rounds" element={<MedicationRounds />} />
           <Route path="/staff/groups" element={<Groups />} />
@@ -343,12 +374,14 @@ function StaffApp({ admin, username, accountControls, error, onNotificationTap, 
       </main>
       <nav ref={navigation} className="staff-navigation" aria-label="Staff navigation">
         {staffMobileLinks.map(({ label, to, paths, icon }) => <Link key={to} className="nav-link" to={to}
+          aria-describedby={label === 'Requests' && count ? 'mobile-count' : undefined}
           aria-current={paths.some((path) => matchPath(path, pathname)) ? 'page' : undefined}>
           <StaffIcon path={icon} />
           <span>{label}</span>
+          {label === 'Requests' && <RequestCount id="mobile-count" count={count} />}
         </Link>)}
       </nav>
-    </>
+    </ClinicSession.Provider>
   );
 }
 

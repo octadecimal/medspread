@@ -34,7 +34,11 @@ export function isAndroidApp() {
 }
 
 export function notificationDeviceToken() {
-  return isAndroidApp() && !androidPushBlocked() ? localStorage.getItem(lastDeviceTokenKey) : null;
+  try {
+    return isAndroidApp() && !androidPushBlocked() ? localStorage.getItem(lastDeviceTokenKey) : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function clearDeliveredNotifications() {
@@ -52,7 +56,13 @@ export function useNativeNotifications(username: string, onTap: (data: Notificat
     const storageKey = 'medspread:notification-device:' + username;
     const controller = new AbortController();
     const { signal } = controller;
-    let enrolled = localStorage.getItem(storageKey);
+    let enrolled: string | null;
+    try {
+      enrolled = localStorage.getItem(storageKey);
+    } catch {
+      // A blocked preference store must not prevent notification tap handling.
+      enrolled = null;
+    }
     let bound: string | undefined;
     let accepting = false;
     let checking = false;

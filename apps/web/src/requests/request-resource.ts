@@ -1,15 +1,18 @@
 import type { CareRequest } from '@medspread/contracts';
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useResource } from '../catalog/resource';
 import { useEventRefresh } from '../event-refresh';
 
-export function useRequests(path: '/me/requests' | '/staff/requests' | '/staff/requests/all') {
+export function useRequests(path: '/me/requests' | '/staff/requests' | '/staff/requests/all', enabled = true) {
   const refresh = useRef<() => void>();
   const mutation = useRef({ writing: false, timer: undefined as number | undefined });
+  const [stale, setStale] = useState(false);
+  const disconnected = useCallback(() => setStale(true), []);
   const onEvent = useCallback(() => {
+    setStale(false);
     if (!mutation.current.writing && mutation.current.timer === undefined) refresh.current?.();
   }, []);
-  const ready = useEventRefresh(path + '/events', onEvent);
+  const ready = useEventRefresh(path + '/events', onEvent, enabled, disconnected);
   const requests = useResource<CareRequest[] | null>(path === '/me/requests' ? path + '/all' : path, null, ready);
   const { retry } = requests;
   useEffect(() => {
@@ -41,5 +44,5 @@ export function useRequests(path: '/me/requests' | '/staff/requests' | '/staff/r
     }
   }
 
-  return { ...requests, write };
+  return { ...requests, write, stale, refresh: onEvent };
 }

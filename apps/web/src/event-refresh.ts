@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 
-export function useEventRefresh(path: string, refresh: () => void) {
+export function useEventRefresh(path: string, refresh: () => void, enabled = true, disconnected?: () => void) {
   const [ready, setReady] = useState(() => typeof EventSource === 'undefined');
   useEffect(() => {
-    if (typeof EventSource === 'undefined') return;
+    if (!enabled || typeof EventSource === 'undefined') return;
     let released = false;
     const revalidate = () => {
       if (released) refresh();
@@ -20,6 +20,7 @@ export function useEventRefresh(path: string, refresh: () => void) {
     const connect = () => {
       const stream = new EventSource('/api' + path);
       const onError = () => {
+        disconnected?.();
         if (stream.readyState !== EventSource.CLOSED) return;
         close?.();
         close = undefined;
@@ -43,6 +44,6 @@ export function useEventRefresh(path: string, refresh: () => void) {
       window.clearTimeout(retry);
       close?.();
     };
-  }, [path, refresh]);
-  return ready;
+  }, [path, refresh, enabled, disconnected]);
+  return enabled && ready;
 }

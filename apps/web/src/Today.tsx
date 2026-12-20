@@ -1,9 +1,10 @@
 import { Temporal } from '@js-temporal/polyfill';
-import type { ClinicSettings, DaySummary, Patient, PatientDaySummary } from '@medspread/contracts';
-import { useEffect, useMemo, useState } from 'react';
+import type { DaySummary, Patient, PatientDaySummary } from '@medspread/contracts';
+import { useContext, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { apiRequest } from './api';
 import { errorMessage } from './catalog/resource';
+import { ClinicSession } from './clinic-resource';
 import { plannedTime, sameTimeZone } from './days/clinic-time';
 import { dayReadDeadlineMs, useDayRefresh } from './days/day-refresh';
 import { clinicDate } from './days/day-store';
@@ -34,6 +35,7 @@ async function readPatientDays(patients: Patient[], date: string, signal: AbortS
 }
 
 function useToday() {
+  const { read } = useContext(ClinicSession);
   const [request, setRequest] = useState(() => new Date());
   const [snapshot, setSnapshot] = useState<TodaySnapshot>();
   const timezone = snapshot?.timezone;
@@ -46,7 +48,7 @@ function useToday() {
       try {
         const [patients, clinic] = await Promise.all([
           apiRequest<Patient[]>('/patients', { signal }, dayReadDeadlineMs),
-          apiRequest<ClinicSettings>('/clinic-settings', { signal }, dayReadDeadlineMs),
+          read(signal, dayReadDeadlineMs),
         ]);
         if (signal.aborted) return;
         const active = patients.filter((patient) => !patient.archivedAt);
@@ -73,7 +75,7 @@ function useToday() {
     }
     void load();
     return () => controller.abort();
-  }, [request]);
+  }, [read, request]);
 
   useDayRefresh(timezone, request, pending, setRequest);
 
