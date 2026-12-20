@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 
@@ -28,6 +28,13 @@ it('provides a standalone install manifest with full-size launcher icons', () =>
   expect(manifest.icons.some(({ sizes, purpose = 'any' }) =>
     sizes === '512x512' && purpose.split(' ').includes('any'),
   )).toBe(true);
+
+  expect(manifest.icons.some(({ purpose }) => purpose === 'maskable')).toBe(true);
+  for (const rel of ['icon', 'apple-touch-icon']) {
+    const icon = page.querySelector(`link[rel="${rel}"]`)?.getAttribute('href');
+    expect(icon).toBeTruthy();
+    expect(existsSync(resolve(assets, '.' + icon))).toBe(true);
+  }
 
   for (const icon of manifest.icons) {
     const png = readFileSync(resolve(assets, '.' + icon.src));
