@@ -33,6 +33,10 @@ const day: DayPlan = {
       id: 'given-dose', dayMedicationId: 'day-med', ordinal: 2, medication, status: 'given',
       originalScheduledAt: '2024-03-02T20:00:00Z', currentPlannedAt: '2024-03-02T20:00:00Z', pinnedAt: null, cancellationReason: null,
     },
+    {
+      id: 'pending-dose', dayMedicationId: 'day-med', ordinal: 3, medication, status: 'pending',
+      originalScheduledAt: '2024-03-02T21:00:00Z', currentPlannedAt: '2024-03-02T21:00:00Z', pinnedAt: null, cancellationReason: null,
+    },
   ],
   scheduledCarryovers: [], scheduleCarryForward: [], scheduleStatus: 'approved', scheduleFrom: null,
   receivedAdministrations: [{
@@ -43,7 +47,7 @@ const day: DayPlan = {
   needsRefresh: false, refreshReview: null,
 };
 
-function renderPatient(path: string) {
+function renderPatient(path: string, extraDays: DayPlan[] = []) {
   const fetch = vi.fn<typeof globalThis.fetch>(async (input) => {
     const url = String(input);
     if (url === '/api/patients') return Response.json([
@@ -55,6 +59,8 @@ function renderPatient(path: string) {
     if (source === 'meetings') return Response.json({ version: 1, meetings: date! < '2024-03-01' ? [day.meetings[0]] : [] });
     if (source === 'days') {
       if (date === day.date) return Response.json(day);
+      const extraDay = extraDays.find((entry) => entry.date === date);
+      if (extraDay) return Response.json(extraDay);
       if (date === '2024-03-03') return Response.json({ message: 'Temporarily unavailable.' }, { status: 503 });
     }
     return Response.json({ message: 'Patient day not found.' }, { status: 404 });
@@ -73,9 +79,13 @@ it('shows realized outcomes and effective changes on seven clinic dates, disting
   expect(within(week).getAllByRole('region')).toHaveLength(7);
   const missing = weekDay('Thursday, February 29, 2024');
   expect(await missing.findByText('No schedule yet')).toBeTruthy();
+  await user.click(missing.getByRole('button', { name: 'Thursday, February 29, 2024' }));
   expect(await missing.findByText(/Add medication.*Example medication/)).toBeTruthy();
-  expect(await weekDay('Friday, March 1, 2024').findByText(/Remove event.*Skills group/)).toBeTruthy();
+  const friday = weekDay('Friday, March 1, 2024');
+  await user.click(friday.getByRole('button', { name: 'Friday, March 1, 2024' }));
+  expect(await friday.findByText(/Remove event.*Skills group/)).toBeTruthy();
   const realized = weekDay('Saturday, March 2, 2024');
+  await user.click(realized.getByRole('button', { name: 'Saturday, March 2, 2024' }));
   expect(await realized.findByText(/Skills group/)).toBeTruthy();
   expect(realized.getByText('Refused').closest('li')?.textContent).toContain('Planned 10:00 AM');
   const givenRows = realized.getAllByText('Given').map((status) => status.closest('li')?.textContent);
@@ -86,6 +96,9 @@ it('shows realized outcomes and effective changes on seven clinic dates, disting
   const failed = weekDay('Sunday, March 3, 2024');
   expect((await failed.findByRole('alert')).textContent).toContain('Temporarily unavailable.');
   expect(failed.queryByText('No schedule yet')).toBeNull();
+  await user.click(failed.getByRole('button', { name: 'Retry' }));
+  expect(await failed.findByRole('alert')).toBeTruthy();
+  expect(fetch.mock.calls.filter(([url]) => url === '/api/patients/example/days/2024-03-03')).toHaveLength(2);
   expect(weekDay('Tuesday, March 5, 2024').getByRole('link').getAttribute('href')).toBe('/patients/example/schedule?date=2024-03-05');
   expect(screen.queryByRole('button', { name: 'Create patient day' })).toBeNull();
   expect(fetch.mock.calls.every(([, options]) => !options?.method || options.method === 'GET')).toBe(true);
@@ -93,6 +106,20 @@ it('shows realized outcomes and effective changes on seven clinic dates, disting
   expect(await screen.findByRole('tab', { name: 'Schedule', selected: true })).toBeTruthy();
   expect(screen.getByLabelText<HTMLInputElement>('Patient day').value).toBe('2024-02-29');
   expect(await screen.findByRole('button', { name: 'Create patient day' })).toBeTruthy();
+});
+
+it('aligns the same clinic time across a daylight-saving transition', async () => {
+  const dates = ['2024-03-09', '2024-03-10'];
+  const instants = ['2024-03-09T18:00:00Z', '2024-03-10T17:00:00Z'];
+  renderPatient('/patients/example/week?date=2024-03-09', dates.map((date, index) => ({
+    ...day, date, meetings: [], receivedAdministrations: [],
+    obligations: [{ ...day.obligations[0]!, currentPlannedAt: instants[index]! }],
+  })));
+  const saturday = within(await screen.findByRole('region', { name: 'Saturday, March 9, 2024' }));
+  const before = await saturday.findByRole('img', { name: /1 timed dose/ });
+  const after = await weekDay('Sunday, March 10, 2024').findByRole('img', { name: /1 timed dose/ });
+  expect(before.querySelector<HTMLElement>('.spread-column')?.style.left)
+    .toBe(after.querySelector<HTMLElement>('.spread-column')?.style.left);
 });
 
 it('uses the selected date and steps by seven clinic dates while keeping keyboard tab navigation', async () => {
@@ -109,4 +136,18 @@ it('uses the selected date and steps by seven clinic dates while keeping keyboar
   expect(screen.getByLabelText<HTMLInputElement>('Patient day').value).toBe('2024-03-08');
   await user.click(screen.getByRole('tab', { name: 'Schedule' }));
   expect(screen.getByLabelText<HTMLInputElement>('Patient day').value).toBe('2024-03-08');
+});
+
+it('expands another day by keyboard and exposes unrecorded outcomes without a status chip', async () => {
+  const user = userEvent.setup();
+  renderPatient('/patients/example/week?date=2024-02-28');
+  const realized = within(await screen.findByRole('region', { name: 'Saturday, March 2, 2024' }));
+  const toggle = await realized.findByRole('button', { name: 'Saturday, March 2, 2024' });
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  toggle.focus();
+  await user.keyboard('{Enter}');
+  expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  const row = (await realized.findByText('Not recorded yet')).closest('li')!;
+  expect(row.textContent).toContain('Planned 1:00 PM');
+  expect(row.querySelector('.status-tag')).toBeNull();
 });

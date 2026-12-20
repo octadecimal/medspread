@@ -32,10 +32,11 @@ it('shows ordered records, separates actual time from recording time, and opens 
           medicationName: 'Example tablet', ordinal: 1, staffDisplayName: 'Test Doctor', timezone: 'America/Los_Angeles' },
         { kind: 'schedule', action: 'schedule-applied', id: 'schedule', dayDate: date, recordedAt: date + 'T20:30:00.000Z', obligationId: null },
         { kind: 'meal-request', id: meal.id, status: meal.status, meal: meal.meal, mealDate: meal.mealDate,
-          notes: meal.notes, recordedAt: meal.createdAt },
+          notes: meal.notes, recordedAt: '2026-11-24T07:30:00Z' },
       ],
-      hasMore: false,
+      hasMore: true,
     });
+    if (path === '/api/patients/example/activity?page=2') return Response.json({ entries: [], hasMore: false });
     if (path === '/api/staff/requests/all') return Response.json([{ ...meal, id: 'another-meal', notes: 'Another request' }, meal]);
     if (path.includes('/days/')) return new Response(null, { status: 404 });
     return Response.json([]);
@@ -49,6 +50,8 @@ it('shows ordered records, separates actual time from recording time, and opens 
   expect(rows.map((row) => within(row).getByRole('heading').textContent)).toEqual([
     'Corrected outcome', 'Schedule applied', 'Meal replacement requested',
   ]);
+  expect(activity.getByRole('heading', { name: 'Tuesday, November 24, 2026' })).toBeTruthy();
+  expect(activity.getByRole('heading', { name: 'Monday, November 23, 2026' })).toBeTruthy();
   const correction = within(rows[0]!);
   expect(correction.getByText('Given')).toBeTruthy();
   expect(correction.getByText(/Actual time/).textContent).toContain('12:00:00 PM');
@@ -59,7 +62,10 @@ it('shows ordered records, separates actual time from recording time, and opens 
     .toBe('/patients/example/schedule?date=' + date);
   expect(activity.getByText(/Older schedule history/)).toBeTruthy();
   expect(within(rows[2]!).getByText('In progress')).toBeTruthy();
-  const requestLink = within(rows[2]!).getByRole('link', { name: 'Open request' });
+  await user.click(activity.getByRole('button', { name: 'Older entries' }));
+  expect(await activity.findByText('No activity on this page.')).toBeTruthy();
+  await user.click(activity.getByRole('button', { name: 'Newer entries' }));
+  const requestLink = await activity.findByRole('link', { name: 'Open request' });
   expect(requestLink.getAttribute('href')).toBe('/staff/requests?tab=meals#request-meal');
   await user.click(requestLink);
   const inbox = within(await screen.findByRole('tabpanel', { name: 'Meal replacements' }));

@@ -1,19 +1,28 @@
 @layer components {
-  .patient-activity { font-size: .875rem; line-height: 1.4; overflow-wrap: anywhere; }
-  .patient-activity > header { margin-bottom: .625rem; }
-  .patient-activity > header p { margin-top: .125rem; font-size: .8125rem; }
+  .patient-activity { overflow-wrap: anywhere; }
+  .patient-activity > header { margin-bottom: 1rem; }
+  .patient-activity > header h2 { font-size: 1.125rem; }
+  .patient-activity > header p { margin-top: .25rem; font-size: .875rem; }
   .patient-activity-list { display: grid; gap: .625rem; }
+  .patient-activity-date { margin-top: .5rem; font-size: .875rem; font-weight: 650; }
   .patient-activity-entry {
     display: grid;
-    gap: .375rem;
-    padding: .75rem;
+    gap: .5rem;
+    padding: 1rem;
     border: 1px solid var(--line);
-    border-radius: .5rem;
-    background: #fff;
+    border-radius: var(--r-lg);
+    background: var(--surface);
+    box-shadow: var(--shadow-1);
+    font-size: .875rem;
+    font-variant-numeric: tabular-nums;
   }
-  .patient-activity-entry > :is(header, footer) { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem .75rem; }
-  .patient-activity-entry h3 { font-size: .95rem; font-weight: 650; }
-  .patient-activity-entry .status-tag { align-self: start; font-size: .75rem; font-weight: 650; }
-  .patient-activity-entry > footer { align-items: flex-end; font-size: .75rem; }
-  .patient-activity-note { @apply rounded-md bg-slate-50 px-2 py-1 whitespace-pre-wrap; }
+  .patient-activity-entry > :is(header, footer) { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .375rem 1rem; }
+  .patient-activity-entry h4 { font-size: 1rem; font-weight: 650; }
+  .patient-activity-entry .status-tag { align-self: start; }
+  .patient-activity-entry > footer { align-items: flex-end; font-size: .8125rem; }
+  .patient-activity-link { display: inline-flex; align-items: center; color: var(--pine-700); text-decoration: underline; text-underline-offset: .15em; font-weight: 600; }
+  .patient-activity-note { border-radius: var(--r-sm); background: var(--paper); padding: .5rem .625rem; white-space: pre-wrap; }
+  @media (pointer: coarse) {
+    .patient-activity-link { min-height: 44px; }
+  }
 }

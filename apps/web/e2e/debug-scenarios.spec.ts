@@ -51,6 +51,7 @@ test('walks through a realistic seeded clinic shift and overnight handoff', asyn
     const ownerSchedule = page.url();
     await page.getByRole('tab', { name: 'Activity' }).click();
     const marcusActivity = page.getByRole('list', { name: 'Activity entries' });
+    await expect(marcusActivity.locator('h3 time').first()).toBeVisible();
     const correction = marcusActivity.getByRole('listitem')
       .filter({ has: page.getByRole('heading', { name: 'Corrected outcome' }) })
       .filter({ has: page.getByText('Given', { exact: true }) });
@@ -82,6 +83,7 @@ test('walks through a realistic seeded clinic shift and overnight handoff', asyn
 
     await page.getByRole('tab', { name: 'Week' }).click();
     const week = page.getByRole('tabpanel', { name: 'Week' });
+    await expect(week.getByRole('link', { name: /Open schedule for/ })).toHaveCount(7);
     const savedDay = week.getByRole('region').filter({ has: page.getByRole('heading', { name: 'Scheduled events' }) });
     await expect(savedDay).toContainText('Relapse Prevention Group');
     await expect(savedDay).toContainText('Acamprosate');
