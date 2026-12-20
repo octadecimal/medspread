@@ -1,7 +1,22 @@
+import { randomUUID } from 'node:crypto';
 import { AxeBuilder } from '@axe-core/playwright';
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import type { CareRequest, ClinicSettings, MyDay, Patient, PatientDaySummary } from '@medspread/contracts';
+import { expect, type Locator, type Page } from '@playwright/test';
+import { test } from './patient-fixtures';
+
+async function login(page: Page, username: string) {
+  await expect(await page.request.post('/api/auth/login', { data: { username, password: 'test' } })).toBeOK();
+}
+
+// Fix the day and schedule reads per page so both scans exercise populated
+// views regardless of the clinic clock or data created by other journeys.
+const date = '2026-11-24';
+const now = new Date(date + 'T09:00:00Z');
+const medication = { name: 'Example medication', strengthForm: '10 mg tablet' };
 
 async function checkAccessibility(page: Page) {
+  await page.evaluate(async () => { await document.fonts.ready; });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(page.viewportSize()!.width);
   const { violations } = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
     .analyze();
@@ -12,9 +27,7 @@ async function checkAccessibility(page: Page) {
 
 // Native select heights and line breaks depend on the OS. Check vertical
 // placement separately in that form and snapshot its column geometry.
-async function checkVisuals(page: Page, name: string, regions: Record<string, Locator>, columnsOnly = false) {
-  await page.evaluate(async () => { await document.fonts.ready; });
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(page.viewportSize()!.width);
+async function checkVisuals(name: string, regions: Record<string, Locator>, columnsOnly = false) {
   const lines = [columnsOnly ? 'x width (px)' : 'x y width height (px)'];
   for (const [label, region] of Object.entries(regions)) {
     await expect(region).toBeInViewport({ ratio: 1 });
@@ -46,7 +59,7 @@ for (const [device, viewport] of [
       await checkAccessibility(page);
       const staff = page.getByRole('button', { name: 'Login as Demo Staff' });
       const patient = page.getByRole('button', { name: 'Login as Demo Patient' });
-      await checkVisuals(page, 'sign-in-' + device, {
+      await checkVisuals('sign-in-' + device, {
         heading: page.getByRole('heading', { name: 'Sign in' }),
         account, staff, patient,
       }, true);
@@ -60,16 +73,85 @@ for (const [device, viewport] of [
       else expect(second.y).toBe(first.y);
     });
 
+    test('patient My Day with medication and event', async ({ page, trackPatient }) => {
+      await login(page, 'test.doctor');
+      const response = await page.request.post('/api/patients', {
+        data: { name: 'Example ' + device, password: 'test', medicationWindow: null, idempotencyKey: randomUUID() },
+      });
+      await expect(response).toBeOK();
+      const patient: Patient = await response.json();
+      trackPatient(patient.id);
+      const day: MyDay = {
+        date, timezone: 'UTC', scheduleStatus: 'approved', items: [
+          { ...medication, id: 'dose', kind: 'medication', status: 'pending', doseInstructions: 'With food',
+            scheduledAt: date + 'T10:00:00Z', occurredAt: null, windowEndAt: null },
+          { id: 'meeting', kind: 'meeting', name: 'Care team meeting', scheduledAt: date + 'T11:00:00Z', durationMinutes: 30 },
+        ],
+      };
+      await page.clock.setFixedTime(now);
+      await page.route('/api/me/day', (route) => route.fulfill({ json: day }));
+      try {
+        await login(page, patient.username);
+        await page.goto('/');
+        const schedule = page.getByRole('region', { name: 'Today’s schedule' });
+        await expect(schedule.getByRole('listitem')).toHaveCount(2);
+        const dose = page.getByRole('region', { name: 'Next Medication' });
+        const event = page.getByRole('region', { name: 'Next Event' });
+        await expect(dose).toContainText(medication.name);
+        await expect(event).toContainText('Care team meeting');
+        await checkAccessibility(page);
+        const first = (await dose.boundingBox())!;
+        const second = (await event.boundingBox())!;
+        if (phone) expect(second.y).toBeGreaterThan(first.y + first.height);
+        else expect(second.x).toBeGreaterThan(first.x + first.width);
+      } finally {
+        await login(page, 'test.doctor'); // The fixture archives the patient as staff.
+      }
+    });
+
+    test('staff Today with attention and upcoming doses', async ({ page }) => {
+      await login(page, 'test.doctor');
+      await page.clock.setFixedTime(now);
+      const patients: Patient[] = ['Alex Example', 'Taylor Example', 'Sam Example'].map((name, i) => ({
+        name, id: String(i), username: 'patient' + i, version: 1, archivedAt: null, medicationWindow: null,
+      }));
+      const summaries: PatientDaySummary[] = patients.map(({ id }) => ({
+        patientId: id, day: {
+          date, timezone: 'UTC', scheduleStatus: 'approved', needsRefresh: false,
+          receivedAdministrations: [], scheduledCarryovers: [],
+          obligations: ['08', '10', '14'].map((hour, i) => ({
+            id: id + '-' + hour, ordinal: i + 1, status: 'pending', currentPlannedAt: date + 'T' + hour + ':00:00Z',
+            medication: { rules: medication },
+          })),
+        },
+      }));
+      const clinic: ClinicSettings = { timezone: 'UTC', medicationWindow: { start: '08:00', end: '18:00' } };
+      const request: CareRequest = {
+        id: 'request', patientName: 'Alex Example', createdAt: date + 'T08:30:00Z', status: 'sent',
+        recipient: { id: 'doctor', name: 'Test Doctor', jobTitle: 'Doctor' }, message: 'Can we review my schedule?',
+      };
+      await page.route('/api/clinic-settings', (route) => route.fulfill({ json: clinic }));
+      await page.route('/api/staff/requests', (route) => route.fulfill({ json: [request] }));
+      await page.route('/api/patients', (route) => route.fulfill({ json: patients }));
+      await page.route('/api/patient-day-summaries?date=' + date, (route) => route.fulfill({ json: summaries }));
+      await page.goto('/');
+      const attention = page.getByRole('region', { name: 'Needs attention' });
+      const upcoming = page.getByRole('region', { name: 'Coming up' });
+      await expect(attention.getByRole('link')).toHaveCount(3);
+      await expect(upcoming.getByRole('listitem')).toHaveCount(6);
+      await expect(page.getByText(request.message)).toBeVisible();
+      await checkAccessibility(page);
+      await expect(page.getByRole('link', { name: 'Medication rounds' })).toBeInViewport({ ratio: 1 });
+    });
+
     test('staff More accessibility and appearance', async ({ page }) => {
-      await expect(await page.request.post('/api/auth/login', {
-        data: { username: 'test.doctor', password: 'test' },
-      })).toBeOK();
+      await login(page, 'test.doctor');
       await page.goto('/staff/more');
       const main = page.getByRole('main');
       const heading = main.getByRole('heading', { name: 'More' });
       await expect(heading).toBeVisible();
       await checkAccessibility(page);
-      await checkVisuals(page, 'staff-more-' + device, {
+      await checkVisuals('staff-more-' + device, {
         heading,
         medications: main.getByRole('link', { name: 'Medications' }),
         events: main.getByRole('link', { name: 'Events' }),

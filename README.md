@@ -150,7 +150,7 @@ The last command illustrates how to select a spec. Include the affected accessib
 
 [GitHub Actions](.github/workflows/ci.yml) runs on pull requests and pushes to `master`. The required aggregate `ci` check covers workflow and whitespace validation, Linux checks, the full Chromium Playwright suite including accessibility and visual regression, Android debug APK assembly, and Windows smoke checks. Run the entire Playwright suite locally with `npm run test:e2e` when debugging a CI failure or when CI is unavailable.
 
-At desktop and phone widths, axe checks sign-in and authenticated staff **More**. The same tests compare element geometry and computed styles against baselines in `apps/web/e2e/baselines`.
+At desktop and phone widths, axe checks sign-in, patient **My Day**, and staff **Today** and **More**. The sign-in and **More** tests compare element geometry and computed styles against baselines in `apps/web/e2e/baselines`.
 
 Review the failure artifacts against the approved mockups at matching widths. For an intentional change, run `npm run test:e2e -- visual-accessibility.spec.ts --update-snapshots`, review the baseline diff, then rerun without `--update-snapshots`. Linux CI is the authority for shared layout baselines. Recheck the updated baselines there after a local refresh.
 
