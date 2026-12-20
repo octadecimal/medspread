@@ -29,7 +29,7 @@ function MealPrep({ requests }: { requests: readonly CareRequest[] }) {
     byDate.set(mealDate, dishes);
   }
 
-  return <section className="staff-meal-prep mb-3 rounded-md border border-slate-200 bg-slate-50 p-3" aria-labelledby="meal-prep-heading">
+  return <section className="card staff-meal-prep" aria-labelledby="meal-prep-heading">
     <h2 id="meal-prep-heading">Meal prep</h2>
     {byDate.size ? [...byDate].sort(([a], [b]) => a.localeCompare(b)).map(([date, dishes]) => <div key={date} className="mt-3">
       <h3><time dateTime={date}>{Temporal.PlainDate.from(date).toLocaleString(undefined, { dateStyle: 'medium' })}</time></h3>
@@ -129,7 +129,7 @@ function RequestPanel({ dashboard, inbox }: { dashboard: boolean; inbox: Inbox }
       return request.status === 'sent' && <div className="actions">
         <button type="button" disabled={!!busy} aria-label={'Approve ' + request.visitorName}
           onClick={() => void saveStatus(request, 'approved')}>Approve</button>
-        <button className="text-red-800" type="button" disabled={!!busy} aria-label={'Reject ' + request.visitorName}
+        <button className="ghost request-reject" type="button" disabled={!!busy} aria-label={'Reject ' + request.visitorName}
           onClick={() => void saveStatus(request, 'rejected')}>Reject</button>
         {busy === request.id && <span role="status">Updating…</span>}
       </div>;

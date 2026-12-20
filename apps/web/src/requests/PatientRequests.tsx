@@ -7,10 +7,15 @@ import { errorMessage, LoadError, useResource } from '../catalog/resource';
 import { RequestList, VisitorDetails } from './RequestList';
 import { useRequests } from './request-resource';
 
-const requestTypes = ['meal', 'message', 'visitor'] as const;
+const requestTypes = ['message', 'meal', 'visitor'] as const;
 type RequestType = typeof requestTypes[number];
 const requestTitles: Record<RequestType, string> = {
   meal: 'Meal replacement', message: 'Message staff', visitor: 'Visitation request',
+};
+const requestIcons: Record<RequestType, string> = {
+  message: 'M4 5.5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9l-5 3v-3a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1Z',
+  meal: 'M5 3v8a3 3 0 0 0 6 0V3M8 3v18M17 3c-2 2-3 4-3 7h3m0-7v18',
+  visitor: 'M3 21v-3a6 6 0 0 1 12 0v3M16 4a3 3 0 0 1 0 6M18 14a5 5 0 0 1 3 4v3M9 4a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z',
 };
 
 export function PatientRequests() {
@@ -45,13 +50,17 @@ export function PatientRequests() {
   return <div className="patient-requests">
     <h1>Requests</h1>
     {confirmation && <p className="card" role="status">{confirmation}</p>}
-    {composing ? <RequestComposer type={composing} onClose={closeComposer} onSent={sent}
-      save={(input) => history.write(() => apiRequest<CareRequestResponse>('/me/requests', jsonRequest('POST', input)))} />
-      : <div className="card grid gap-2 sm:grid-cols-3">
-        {requestTypes.map((type) => <button key={type} type="button" ref={(node) => { buttons.current[type] = node; }}
-          onClick={() => openComposer(type)}>{requestTitles[type]}</button>)}
-      </div>}
-    <section className="card" aria-labelledby="request-history-heading">
+    <div className="request-types" role="group" aria-label="Request type">
+      {requestTypes.map((type) => <button key={type} type="button" ref={(node) => { buttons.current[type] = node; }}
+        disabled={!!composing} aria-pressed={composing === type} onClick={() => openComposer(type)}>
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"
+          strokeLinecap="round" strokeLinejoin="round"><path d={requestIcons[type]} /></svg>
+        {requestTitles[type]}
+      </button>)}
+    </div>
+    {composing && <RequestComposer type={composing} onClose={closeComposer} onSent={sent}
+      save={(input) => history.write(() => apiRequest<CareRequestResponse>('/me/requests', jsonRequest('POST', input)))} />}
+    <section className="request-history" aria-labelledby="request-history-heading">
       <div className="page-heading">
         <h2 id="request-history-heading">Request history</h2>
         {!history.failure.get() && <button type="button" disabled={history.loading.get() || !!composing} onClick={history.retry}>Refresh</button>}
@@ -134,7 +143,7 @@ function RequestComposer({ type, onClose, onSent, save }: {
 
   const submit = <>
     {failure && <p className="error" role="alert">{failure}</p>}
-    <button className="primary justify-self-start" type="submit"
+    <button className="primary request-send" type="submit"
       disabled={sending || !input}>
       {sending ? 'Sending…' : 'Send request'}
     </button>
