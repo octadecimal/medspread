@@ -23,7 +23,8 @@ function outstanding(status: DaySummaryObligation['status']) {
   return status === 'pending' || status === 'delayed';
 }
 
-function roundTiming(time: number, now: number) {
+function roundTiming(time: number, now: number, today: boolean) {
+  if (!today) return time < now ? 'Past planned time' : '';
   const minutes = time < now ? Math.floor((now - time) / 60_000) : Math.ceil((time - now) / 60_000);
   const duration = [minutes >= 60 && Math.floor(minutes / 60) + ' h', minutes % 60 && (minutes % 60) + ' min']
     .filter(Boolean).join(' ');
@@ -131,6 +132,7 @@ function RoundsForDate({ date, timezone, locked, setLocked }: {
     roster.data.get({ noproxy: true }), summaries.data.get({ noproxy: true }), date, timezone,
   );
   const now = useDisplayClock(timezone, date, times.map(([, { time }]) => time).filter(Number.isFinite));
+  const today = date === clinicDate(timezone, new Date(now));
 
   function refresh() {
     roster.retry();
@@ -184,14 +186,16 @@ function RoundsForDate({ date, timezone, locked, setLocked }: {
         const heading = 'round-' + key;
         const left = rows.filter(({ dose }) => outstanding(dose.status)).length;
         const late = left > 0 && time < now;
+        const total = rows.filter(({ dose }) => dose.status !== 'cancelled').length;
+        const timing = left ? roundTiming(time, now, today) : '';
         return <section key={key} aria-labelledby={heading}>
           <div className="rounds-time">
             <h2 id={heading}><time dateTime={instant}>{plannedTime(instant, date, displayZone)}</time>
               {displayZone !== timezone && <> · <span className="muted">{displayZone}</span></>}
             </h2>
-            <span className="muted">{left} of {rows.length} left</span>
-            {!!left && <span className={late ? 'status-tag' : 'muted'} data-status={late ? 'delayed' : undefined}>
-              {roundTiming(time, now)}
+            {total > 0 && <span className="muted">{left} of {total} left</span>}
+            {timing && <span className={late ? 'status-tag' : 'muted'} data-status={late ? 'delayed' : undefined}>
+              {timing}
             </span>}
           </div>
           <div className="card rounds-card" data-late={late}>{renderDoses(rows, heading, late)}</div>

@@ -84,6 +84,8 @@ it('opens from Today and uses a prior clinic date when reviewing an overnight sh
 
   const corrections = within(screen.getByRole('region', { name: 'Corrected outcomes' }));
   await corrections.findByText(/Fictional medication/);
+  expect(corrections.getAllByRole('listitem')[0]?.firstElementChild?.querySelector('time')?.dateTime)
+    .toBe(correction.recordedAt);
   expect(corrections.getByText('Medication details unavailable · Dose 2')).toBeTruthy();
   expect(corrections.getByRole('link', { name: patient.name }).getAttribute('href'))
     .toBe('/patients/patient-1/schedule?date=2026-11-24#dose-dose-1');
@@ -93,8 +95,25 @@ it('opens from Today and uses a prior clinic date when reviewing an overnight sh
   expect(schedules.getByRole('link', { name: patient.name }).getAttribute('href')).toBe('/patients/patient-1/schedule?date=' + currentDate);
   const requests = within(screen.getByRole('region', { name: 'Open requests' }));
   expect(requests.getByText('Can we talk?')).toBeTruthy();
+  expect(requests.getByRole('listitem').firstElementChild?.querySelector('time')?.dateTime).toBe(message.createdAt);
   expect(requests.queryByText('Completed request')).toBeNull();
   expect(requests.queryByRole('button')).toBeNull();
+});
+
+it('keeps the applied shift start when a new start is invalid or in the future', async () => {
+  setup('/staff/handoff');
+  const user = userEvent.setup();
+  const apply = await screen.findByRole('button', { name: 'Apply shift start' });
+  const date = screen.getByLabelText('Shift start date');
+  const corrections = within(screen.getByRole('region', { name: 'Corrected outcomes' }));
+  const cutoff = await corrections.findByText('2026-11-25 12:00:00 AM -08:00');
+  fireEvent.change(date, { target: { value: '' } });
+  fireEvent.submit(apply.closest('form')!);
+  expect((await screen.findByRole('alert')).textContent).toBe('Choose a valid shift start date and time.');
+  fireEvent.change(date, { target: { value: '2026-11-26' } });
+  await user.click(apply);
+  expect(screen.getByRole('alert').textContent).toBe('Shift start must be at or before the current time.');
+  expect(cutoff.isConnected).toBe(true);
 });
 
 it('reports an unavailable request inbox while other handoff sections stay available', async () => {

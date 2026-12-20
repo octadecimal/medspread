@@ -59,7 +59,7 @@ function Roster({ date }: { date: string }) {
       {!loading && sessions.length === 0 && <p className="card muted text-sm">No scheduled groups on this date.</p>}
       {sessions.map((session) => <details className="card groups-session" key={session.id}>
         <summary>
-          <span className="groups-time"><time dateTime={session.startTime}>{formatTime(session.startTime)}</time>
+          <span className="groups-time"><time dateTime={session.startTime}>{formatTime(session.startTime)}</time>{' '}
             <span className="muted">{session.durationMinutes} min · {session.timezone}</span>
           </span>
           <strong>{session.name}</strong>
@@ -78,7 +78,7 @@ function Roster({ date }: { date: string }) {
                   {groupAttendanceStatuses.map((status) => <option key={status} value={status}>{statuses[status]}</option>)}
                 </select>
               </label>
-              <button type="submit" className="primary" disabled={loading || write.busy}
+              <button type="submit" disabled={loading || write.busy}
                 aria-label={'Save attendance for ' + participant.patientName}>Save</button>
             </form>
           </li>)}

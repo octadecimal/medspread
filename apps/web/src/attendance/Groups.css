@@ -14,16 +14,14 @@
 }
 
 .groups-page .groups-time {
-  display: inline-flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: .25rem .75rem;
-  max-width: 100%;
+  display: inline;
 }
 
 .groups-page .groups-time time {
   font: 500 1.375rem var(--serif);
   font-variant-numeric: tabular-nums;
+  margin-inline-end: .75rem;
+  white-space: nowrap;
 }
 
 .groups-page .groups-session summary strong {
