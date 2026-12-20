@@ -1,5 +1,6 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { useState } from 'react';
+import './AccountSettings.css';
 
 const pluginName = 'DevelopmentServer';
 const developmentServer = registerPlugin<{ choose(): Promise<void> }>(pluginName);
@@ -25,7 +26,7 @@ export function AndroidServer() {
     }
   }
 
-  return <div className="mb-3">
+  return <div className="android-server">
     <div className="flex flex-wrap items-center gap-2">
       <span className="muted">Server</span>
       <strong>{location.protocol === 'https:' ? 'Cloud' : 'Local (USB)'}</strong>

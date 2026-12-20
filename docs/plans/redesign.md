@@ -133,30 +133,20 @@ Rules:
 
 ### Slice 2: Sign-in and account settings
 
-- **Status:** in progress
+- **Status:** merged in #14
 - **Merge:** on green
 - **Depends on:** Slice 1
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/medspread/pull/3 (9dbba9c6bcb5bbd851978680b728680d138b8aca) on Dec 19, 2026.
+The sign-in form sits beside a pine brand panel at 1000px and above, and
+uses one column below that width. Clinic, password, notification and directory
+settings group related fields and actions in cards.
 
-Mockup: [Sign in and Patterns · Form](mockups/redesign/2.html)
+Rules:
 
-**Outcome** The entry screen and settings use the shared brand, spread and forms.
-
-**Changes for members** The desktop sign-in form sits beside a pine brand panel.
-Phones show one column. Settings group related fields in cards.
-
-Own `SignIn.tsx`, `AndroidServer.tsx`, `ClinicSettings.tsx`, `PasswordSettings.tsx`,
-`NotificationPreferences.tsx`, `DebugNotifications.tsx` and `requests/StaffDirectory.tsx`.
-At 1000px and up use a decorative spread and “Every dose, in its place.”
-Keep “Try the demo”, “Login as Demo Staff” and “Login as Demo Patient” as
-currently gated tiles. Preserve hosted and local sign-in, server choice,
-device settings, admin/debug visibility and confirmation flows.
-
-**Verify** Run `sign-in`, `text-size` and `debug-scenarios`. Check both sides of
-1000px, account loading and failure, demo visibility, role changes, password
-errors and notification states with test doubles.
-Save a timezone and verify the header updates immediately across navigation.
+- Keep the sign-in spread decorative and populate it with fictional data.
+- Keep the existing hosted and local sign-in fields, demo visibility, Android
+  server choice, and admin and debug gates with their accessible control names.
+- Use shared field controls and a single primary action per settings form.
 
 ### Slice 3: Staff Today
 
