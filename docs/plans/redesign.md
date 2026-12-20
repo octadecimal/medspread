@@ -1,11 +1,11 @@
 # Medspread web redesign
 
-**Status:** proposed
+**Status:** complete
 
-This proposal translates the [implementation brief](../redesign/HANDOFF.md) and
-[study r3](../redesign/index.html) at `db46348` into one pull request per slice.
-The owner approved the direction on Dec 19, 2026. Slices remain proposed
-until the plan merges and the build records the owner's selection.
+The redesign grew out of the [implementation brief](../redesign/HANDOFF.md) and
+[study r3](../redesign/index.html) at `db46348`. The owner approved the direction
+and authorized all 11 slices on Dec 19, 2026. All 11 slices merged, one pull
+request per slice.
 
 [Planning index](../plans.md)
 
@@ -26,6 +26,16 @@ dose until its window closes.
 2. Merge the staff timeline and checklist into one actionable timeline (owner, Dec 19, 2026).
 3. Default to 100% text for staff and 112.5% for patients while keeping the device preference (owner, Dec 19, 2026).
 4. Merge this plan and all pull requests through the redesign build on green, including all 11 slices. No separate owner testing or approval pause is required. Deployment remains separate (owner, Dec 19, 2026).
+
+5. Use the staff shell's assigned requests and `useClinicSettings` for shared
+   clinic reads. Keep the all-requests inbox separate and publish successful
+   settings saves ([PR #5](https://github.com/octadecimal/medspread/pull/5), Dec 20, 2026).
+6. Pass the same epoch-millisecond bounds to `DaySpread` tracks that share a
+   time axis. Include outlying dose times and event ends across all tracks.
+   Use consecutive clinic-local midnights for the directory, including days when
+   clocks change. Keep that axis separate from the patient's medication window.
+   Exclude cancelled doses and label recorded outcomes separately from changes
+   ([PR #19](https://github.com/octadecimal/medspread/pull/19), Dec 20, 2026).
 
 ## Slices
 
