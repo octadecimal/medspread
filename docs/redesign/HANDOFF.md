@@ -2,10 +2,10 @@
 
 Status: **direction approved by the owner.** Ready for planning.
 
-The visual source of truth is [`index.html`](index.html) in this folder: a self-contained mockup with five tabs
-(Direction, Staff · Today, Staff · Patient day, Patient · My Day, Patterns, Staff · Rounds (phone), Staff · Week, Staff · Preview changes, Patient · Requests, Sign in). Open it in a browser. Its `<style>` block
-holds every token and component rule referred to below; copy values from there, not from screenshots. All data in it
-is fictional and the clock is frozen at 1:12 PM.
+The visual source of truth is the interactive [`index.html`](index.html) mockup in this folder. It has ten tabs
+(Direction, Staff · Today, Staff · Patient day, Patient · My Day, Patterns, Staff · Rounds (phone), Staff · Week, Staff · Preview changes, Patient · Requests, Sign in).
+Open it in a browser. It references Google Fonts. The copies linked from the plan work offline.
+Copy token and component values directly from the `<style>` block. All data is fictional and the clock is frozen at 1:12 PM.
 
 ## Goal
 
