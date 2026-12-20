@@ -50,12 +50,29 @@ export function PatientContext({ children, workspaceKey }: { children: ReactNode
       if (compact) revealCurrentTab(header);
       stopSettling();
       if (!animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-      const offset = compact ? 4 : -4;
-      const controls = header.querySelectorAll('.patient-avatar, .patient-heading-info, .patient-date-controls, .patient-tabs');
+      const timing = { duration: 320, easing: 'cubic-bezier(.2, .7, .2, 1)' };
+      const offset = compact ? 12 : -12;
+      const controls = header.querySelectorAll('.patient-date-controls, .patient-tabs');
       settling = Array.from(controls, (control) => control.animate([
-        { opacity: .82, transform: `translateY(${offset}px)` },
-        { opacity: 1, transform: 'translateY(0)' },
-      ], { duration: 170, easing: 'ease-out' }));
+        { opacity: .45, transform: `translateX(${offset}px)` },
+        { opacity: 1, transform: 'translateX(0)' },
+      ], timing));
+
+      const scale = compact ? 1.28 : .8;
+      const scaleIdentity = (element: Element, from: number) => element.animate([
+        { opacity: .65, transform: `scale(${from})`, transformOrigin: 'left center' },
+        { opacity: 1, transform: 'scale(1)', transformOrigin: 'left center' },
+      ], timing);
+      const avatar = header.querySelector('.patient-avatar');
+      if (avatar) settling.push(scaleIdentity(avatar, scale));
+      const name = header.querySelector('.patient-heading');
+      const profile = header.querySelector('.patient-profile');
+      if (name && profile) {
+        const title = name.getBoundingClientRect();
+        const availableWidth = profile.getBoundingClientRect().right - title.left;
+        const nameScale = compact ? Math.min(scale, Math.max(1, availableWidth / title.width)) : scale;
+        settling.push(scaleIdentity(name, nameScale));
+      }
     };
     const onScroll = () => update(true);
 

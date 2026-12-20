@@ -3,10 +3,15 @@ import type { Patient } from '@medspread/contracts';
 import { expect, type Locator } from '@playwright/test';
 import { test } from './patient-fixtures';
 
-function scrollAndCountAnimations(heading: Locator, target: 'top' | 'bottom') {
-  return heading.evaluate((element, target) => new Promise<number>((resolve) => {
+function scrollAndInspectAnimations(heading: Locator, target: 'top' | 'bottom') {
+  return heading.evaluate((element, target) => new Promise<{ duration: number; transform: unknown; opacity: unknown }[]>((resolve) => {
     window.addEventListener('scroll', () => {
-      resolve(element.closest('header')?.getAnimations({ subtree: true }).length ?? 0);
+      const animations = element.closest('header')?.getAnimations({ subtree: true }) ?? [];
+      resolve(animations.flatMap(({ effect }) => {
+        if (!(effect instanceof KeyframeEffect)) return [];
+        const first = effect.getKeyframes()[0];
+        return [{ duration: Number(effect.getTiming().duration), transform: first?.transform, opacity: first?.opacity }];
+      }));
     }, { once: true });
     window.scrollTo(0, target === 'top' ? 0 : document.documentElement.scrollHeight);
   }), target);
@@ -40,7 +45,10 @@ for (const viewport of [{ width: 1280, height: 480 }, { width: 390, height: 520 
       expect(await heading.evaluate(element => element.closest('header')!.getAnimations({ subtree: true }).length)).toBe(0);
       const expandedTitle = await heading.evaluate(element => getComputedStyle(element).fontSize);
       const documentHeight = await page.evaluate(() => document.documentElement.scrollHeight);
-      expect(await scrollAndCountAnimations(heading, 'bottom')).toBeGreaterThan(0);
+      expect(await scrollAndInspectAnimations(heading, 'bottom')).toEqual(expect.arrayContaining([
+        expect.objectContaining({ duration: 320, transform: 'scale(1.28)' }),
+        expect.objectContaining({ duration: 320, transform: 'translateX(12px)', opacity: '0.45' }),
+      ]));
       await expect.poll(async () => (await heading.boundingBox())!.y).toBeGreaterThanOrEqual((await masthead.boundingBox())!.height - 1);
       expect(await heading.evaluate(element => parseFloat(getComputedStyle(element).fontSize))).toBeLessThan(parseFloat(expandedTitle));
       await expect(windowLabel).toHaveCSS('clip', 'rect(0px, 0px, 0px, 0px)');
@@ -61,13 +69,16 @@ for (const viewport of [{ width: 1280, height: 480 }, { width: 390, height: 520 
       expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(documentHeight);
       await page.screenshot({ path: testInfo.outputPath('compact.png'), animations: 'disabled' });
 
-      expect(await scrollAndCountAnimations(heading, 'top')).toBeGreaterThan(0);
+      expect(await scrollAndInspectAnimations(heading, 'top')).toEqual(expect.arrayContaining([
+        expect.objectContaining({ duration: 320, transform: 'scale(0.8)' }),
+        expect.objectContaining({ duration: 320, transform: 'translateX(-12px)', opacity: '0.45' }),
+      ]));
       await expect(windowLabel).toBeVisible();
       await expect(heading).toHaveCSS('font-size', expandedTitle);
       await page.emulateMedia({ reducedMotion: 'reduce' });
-      expect(await scrollAndCountAnimations(heading, 'bottom')).toBe(0);
+      expect(await scrollAndInspectAnimations(heading, 'bottom')).toEqual([]);
       await expect(windowLabel).toHaveCSS('clip', 'rect(0px, 0px, 0px, 0px)');
-      expect(await scrollAndCountAnimations(heading, 'top')).toBe(0);
+      expect(await scrollAndInspectAnimations(heading, 'top')).toEqual([]);
       await expect(heading).toHaveCSS('font-size', expandedTitle);
       await page.emulateMedia({ reducedMotion: 'no-preference' });
       const entry = page.getByRole('button', { name: /Saturday, December 5/ });
