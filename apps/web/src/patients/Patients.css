@@ -209,11 +209,12 @@
       padding-inline: .625rem;
     }
   }
-  @container (60em <= width < 66em) {
+  @container (60em <= width < 68em) {
     .patient-context[data-compact] .patient-context-bar {
       grid-template-columns: fit-content(11.5rem) minmax(0, 1fr) max-content;
     }
-    .patient-context[data-compact] .patient-tabs button { padding-inline: .5rem; }
+    .patient-context[data-compact] .tabs.patient-tabs { gap: 0 .125rem; }
+    .patient-context[data-compact] .patient-tabs button { padding-inline: .375rem; }
   }
   @container (max-width: 30em) {
     .patient-context[data-compact] .patient-context-bar {
