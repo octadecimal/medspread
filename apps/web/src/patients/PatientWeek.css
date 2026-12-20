@@ -34,6 +34,13 @@
 }
 .patient-week-legend [data-node="given"]::before { background: var(--pine-600); border-color: var(--pine-600); }
 .patient-week-legend [data-node="overdue"]::before { background: var(--ember-500); border-color: var(--ember-500); }
+.patient-week-legend [data-node="delayed"]::before,
+.patient-week-plot .spread-column > [data-node="delayed"] {
+  border: 0;
+  border-radius: 0;
+  background: var(--ember-700);
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
 .patient-week-legend [data-node="missed"]::before {
   background: var(--rose-700);
   border-color: var(--rose-700);
@@ -97,12 +104,22 @@
 .patient-week-plot .spread-labels { display: none; }
 .patient-week-plot:empty { border-bottom: 1px solid var(--line); padding: 0; }
 .patient-week-plot .spread-now { inset-block: -.875rem -.625rem; }
+.patient-week-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .125rem .75rem;
+  color: var(--ink-2);
+  font-size: .75rem;
+}
+.patient-week-summary [data-node="overdue"], .patient-week-summary [data-node="delayed"] { color: var(--ember-700); }
+.patient-week-summary [data-node="missed"] { color: var(--rose-700); }
+.patient-week-summary [data-node="refused"] { color: var(--plum-700); }
 .patient-week-details, .patient-week-feedback { padding-inline: 1rem; }
 .patient-week-feedback { font-size: .875rem; }
 .patient-week-feedback:not(:empty) { padding-bottom: .5rem; }
 .patient-week-details:not([hidden]):not(:empty) { padding-block: .5rem .875rem; }
 .patient-week-details h3 { color: var(--ink-2); margin-bottom: .375rem; }
-.patient-week-details .daily-list > li { background: var(--surface); }
+.patient-week-details .daily-list > li { background: var(--surface); padding: .5rem .625rem; }
 .patient-week-changes { margin-top: .5rem; }
 .patient-week-row :is(button, a):focus-visible { outline: 2px solid var(--pine-500); outline-offset: 2px; }
 @media (max-width: 45rem) {

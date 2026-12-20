@@ -311,9 +311,12 @@ Rules:
   Compare wall-clock positions across dates and retain real instants for status,
   time labels and cross-date outcomes.
 - Keep per-day failure and retry states, missing plans and changes against the
-  previous day's effective plan. Describe pending outcomes without a chip.
-- Group Activity by clinic recording date while retaining server order,
-  pagination and the original record links.
+  previous day's effective plan. Show overdue unrecorded outcomes in text and
+  keep cancelled doses in the details. Label off-date slots and nonexistent
+  event starts.
+- Group Activity by the recording date in the timezone shown on the card.
+  Retain server order, pagination and the original record links, and surface
+  malformed pages as retryable load errors.
 
 ### Slice 8: Patient My Day
 

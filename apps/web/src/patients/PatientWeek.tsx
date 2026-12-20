@@ -6,7 +6,7 @@ import { Link } from 'react-router';
 import { apiRequest } from '../api';
 import { LoadError } from '../catalog/resource';
 import { clinicOccurrences, plannedTime } from '../days/clinic-time';
-import { doseNode } from '../days/day-rail';
+import { doseNode, type DayNode } from '../days/day-rail';
 import { DaySpread } from '../days/day-spread';
 import { useDay } from '../days/day-store';
 import { useDisplayClock } from '../days/display-clock';
@@ -71,11 +71,13 @@ function dayOutcomes(day: Immutable<DayPlan>) {
   return [...new Set([...doses.keys(), ...received.keys()])].map((id) => {
     const dose = doses.get(id);
     const event = received.get(id);
+    const occurredAt = day.givenAtByObligation?.[id] ?? event?.occurredAt;
     return {
       id, dose, rules: (dose?.medication ?? event!.medication).rules,
       status: dose?.status ?? 'given',
       plannedAt: dose?.currentPlannedAt ?? dose?.originalScheduledAt,
-      occurredAt: day.givenAtByObligation?.[id] ?? event?.occurredAt,
+      occurredAt,
+      slot: Date.parse((dose ? dose.currentPlannedAt : occurredAt) ?? ''),
     };
   });
 }
@@ -86,7 +88,13 @@ const axisDate = '2000-01-01';
 const axisWindow = { start: '00:00', end: '23:59:59.999' };
 const axisEnd = Date.parse(axisDate + 'T' + axisWindow.end + 'Z');
 
-function WeekSpread({ day }: { day: Immutable<DayPlan> }) {
+type WeekOutcome = ReturnType<typeof dayOutcomes>[number] & { node: DayNode };
+
+const exceptionLabels = [
+  ['overdue', 'past planned time'], ['delayed', 'delayed'], ['missed', 'missed'], ['refused', 'refused'],
+] as const;
+
+function WeekSpread({ day, outcomes, now }: { day: Immutable<DayPlan>; outcomes: WeekOutcome[]; now: number }) {
   const { date, timezone } = day;
   const project = (instant: number) => {
     if (!Number.isFinite(instant)) return Infinity;
@@ -94,24 +102,39 @@ function WeekSpread({ day }: { day: Immutable<DayPlan> }) {
     return local.toPlainDate().toString() === date
       ? Date.parse(axisDate + 'T' + local.toPlainTime().toString({ fractionalSecondDigits: 3 }) + 'Z') : Infinity;
   };
-  const outcomes = dayOutcomes(day);
-  const slots = outcomes.map(({ dose, occurredAt }) => Date.parse((dose ? dose.currentPlannedAt : occurredAt) ?? ''));
-  const now = useDisplayClock(timezone, date, slots.filter(Number.isFinite));
-  const doses = outcomes.map(({ id, status }, index) => ({
-    key: id, when: project(slots[index]!), node: doseNode(status, slots[index]!, now),
-  }));
+  const active = outcomes.filter(({ status }) => status !== 'cancelled');
+  const counts = new Map<DayNode, number>();
+  let offDate = 0;
+  const doses = active.flatMap(({ id, slot, node }) => {
+    counts.set(node, (counts.get(node) ?? 0) + 1);
+    const when = project(slot);
+    if (Number.isFinite(slot) && !Number.isFinite(when)) {
+      offDate++;
+      return [];
+    }
+    return [{ key: id, when, node }];
+  });
   const events = day.meetings.flatMap(({ id, rules }) =>
     clinicOccurrences(date + 'T' + rules.startTime, timezone).slice(0, 1).map((start) => {
       const when = project(start.epochMilliseconds);
       return { key: id, when, duration: Math.min(rules.durationMinutes, (axisEnd - when) / 60000) };
     }));
   const projectedNow = project(now);
-  return <DaySpread date={axisDate} timezone="UTC" window={axisWindow} doses={doses} events={events}
-    now={Number.isFinite(projectedNow) ? projectedNow : undefined} />;
+  return <>
+    <DaySpread date={axisDate} timezone="UTC" window={axisWindow} doses={doses} events={events}
+      now={Number.isFinite(projectedNow) ? projectedNow : undefined} />
+    {active.length > 0 && <ul className="patient-week-summary" aria-label="Dose summary">
+      <li>{counts.get('given') ?? 0} of {active.length} given</li>
+      {exceptionLabels.map(([node, label]) => {
+        const count = counts.get(node);
+        return count ? <li key={node} data-node={node}>{count} {label}</li> : null;
+      })}
+      {offDate > 0 && <li>{offDate} {offDate === 1 ? 'dose' : 'doses'} timed on another date</li>}
+    </ul>}
+  </>;
 }
 
-function SavedDay({ day }: { day: Immutable<DayPlan> }) {
-  const outcomes = dayOutcomes(day);
+function SavedDay({ day, outcomes }: { day: Immutable<DayPlan>; outcomes: WeekOutcome[] }) {
   return <>
     <div className="fields">
       <div>
@@ -120,7 +143,9 @@ function SavedDay({ day }: { day: Immutable<DayPlan> }) {
           {[...day.meetings].sort((a, b) => a.rules.startTime.localeCompare(b.rules.startTime)).map(({ id, rules }) => (
             <li key={id}>
               <p className="font-medium [overflow-wrap:anywhere]">{rules.name}</p>
-              <p className="muted text-xs">{formatTime(rules.startTime)} · {rules.durationMinutes} min</p>
+              <p className="muted text-xs">{formatTime(rules.startTime)} · {rules.durationMinutes} min
+                {!clinicOccurrences(day.date + 'T' + rules.startTime, day.timezone).length && ' · Nonexistent local start'}
+              </p>
             </li>
           ))}
         </ul> : <p className="muted text-sm">No events</p>}
@@ -128,7 +153,7 @@ function SavedDay({ day }: { day: Immutable<DayPlan> }) {
       <div>
         <h3>Medication outcomes</h3>
         {outcomes.length ? <ul className="daily-list text-sm">
-          {outcomes.map(({ id, dose, rules, status, plannedAt, occurredAt }) => {
+          {outcomes.map(({ id, dose, rules, status, plannedAt, occurredAt, node }) => {
             const doseDetails = [rules.strengthForm, dose && `Dose ${dose.ordinal}`].filter(Boolean).join(' · ');
             const original = dose?.originalScheduledAt;
             return <li key={id}>
@@ -137,7 +162,7 @@ function SavedDay({ day }: { day: Immutable<DayPlan> }) {
                   <p className="font-medium">{rules.name}</p>
                   {doseDetails && <p className="muted text-xs">{doseDetails}</p>}
                 </div>
-                {status === 'pending' ? <span className="sr-only">Not recorded yet</span>
+                {status === 'pending' ? <span className={node === 'overdue' ? 'rail-late text-xs' : 'sr-only'}>Not recorded yet</span>
                   : <span className="status-tag" data-status={status}>{statusLabels[status]}</span>}
               </div>
               {(plannedAt || occurredAt) && <p className="muted mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs">
@@ -168,6 +193,10 @@ function WeekDay({ date, path, patientId, current, previous, retry, expanded, to
   const loading = resource.loading.get();
   const failure = resource.failure.get();
   const missing = resource.status.get() === 404;
+  const saved = !loading && !failure ? day : null;
+  const dayDoses = saved ? dayOutcomes(saved) : [];
+  const now = useDisplayClock(saved?.timezone ?? 'UTC', date, dayDoses.map(({ slot }) => slot).filter(Number.isFinite));
+  const outcomes = dayDoses.map((outcome) => ({ ...outcome, node: doseNode(outcome.status, outcome.slot, now) }));
   const plansFailed = current === null || previous === null || (current && previous && (
     current.regimen.version !== previous.regimen.version || current.groups.version !== previous.groups.version
     || current.regimen.version !== current.groups.version
@@ -186,10 +215,10 @@ function WeekDay({ date, path, patientId, current, previous, retry, expanded, to
       <h2 id={heading} aria-label={title}>
         <button type="button" aria-label={title} aria-expanded={expanded} aria-controls={details} onClick={toggle}>
           <span aria-hidden="true">{expanded ? '▾' : '▸'}</span>
-          <time dateTime={date}>{localDate.toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}</time>
+          <time dateTime={date}>{title}</time>
         </button>
       </h2>
-      <div className="patient-week-plot">{day && !loading && !failure && <WeekSpread day={day} />}</div>
+      <div className="patient-week-plot">{saved && <WeekSpread day={saved} outcomes={outcomes} now={now} />}</div>
       <Link className="patient-week-link" aria-label={'Open schedule for ' + title}
         to={patientUrl(patientId, 'Schedule', date)}>Open schedule</Link>
     </div>
@@ -204,7 +233,7 @@ function WeekDay({ date, path, patientId, current, previous, retry, expanded, to
       {!expanded && (changes.length > 0 || windowChange) && <p className="muted">Planned changes</p>}
     </div>
     <div id={details} hidden={!expanded} className="patient-week-details">
-      {!loading && !failure && day && <SavedDay day={day} />}
+      {expanded && saved && <SavedDay day={saved} outcomes={outcomes} />}
       {(changes.length > 0 || windowChange) && <div className="patient-week-changes">
         <h3>Planned changes</h3>
         <ul className="daily-list text-sm [overflow-wrap:anywhere]">
@@ -237,7 +266,7 @@ function Week({ patientId, start }: { patientId: string; start: string }) {
       <ul className="patient-week-legend" aria-label="Dose status legend">
         <li data-node="given">Given</li><li data-node="overdue">Past planned time</li>
         <li data-node="missed">Missed</li><li data-node="refused">Refused</li>
-        <li data-node="pending">Upcoming</li><li data-node="event">Event</li>
+        <li data-node="delayed">Delayed</li><li data-node="pending">Upcoming</li><li data-node="event">Event</li>
       </ul>
     </header>
     <div className="patient-week-scale">

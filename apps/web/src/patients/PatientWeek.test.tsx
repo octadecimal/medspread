@@ -9,6 +9,7 @@ import { stubSignedInFetch } from '../staff-test-fetch';
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 const window = { start: '08:00', end: '19:00' };
@@ -139,8 +140,15 @@ it('uses the selected date and steps by seven clinic dates while keeping keyboar
 });
 
 it('expands another day by keyboard and exposes unrecorded outcomes without a status chip', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2024-03-02T22:00:00Z'));
+  const lateDose = day.obligations[2]!;
+  const future = {
+    ...day, date: '2024-03-04', meetings: [], receivedAdministrations: [],
+    obligations: [{ ...lateDose, currentPlannedAt: '2024-03-04T21:00:00Z' }],
+  };
   const user = userEvent.setup();
-  renderPatient('/patients/example/week?date=2024-02-28');
+  renderPatient('/patients/example/week?date=2024-02-28', [future]);
   const realized = within(await screen.findByRole('region', { name: 'Saturday, March 2, 2024' }));
   const toggle = await realized.findByRole('button', { name: 'Saturday, March 2, 2024' });
   expect(toggle.getAttribute('aria-expanded')).toBe('false');
@@ -149,5 +157,36 @@ it('expands another day by keyboard and exposes unrecorded outcomes without a st
   expect(toggle.getAttribute('aria-expanded')).toBe('true');
   const row = (await realized.findByText('Not recorded yet')).closest('li')!;
   expect(row.textContent).toContain('Planned 1:00 PM');
+  expect(row.querySelector('.sr-only')).toBeNull();
   expect(row.querySelector('.status-tag')).toBeNull();
+  const monday = weekDay('Monday, March 4, 2024');
+  await user.click(monday.getByRole('button', { name: 'Monday, March 4, 2024' }));
+  expect((await monday.findByText('Not recorded yet')).classList.contains('sr-only')).toBe(true);
+});
+
+it('summarizes delayed, cancelled and cross-date doses without misleading plot markers', async () => {
+  const user = userEvent.setup();
+  const date = '2024-03-10';
+  const obligation = day.obligations[0]!;
+  renderPatient('/patients/example/week?date=2024-03-09', [{
+    ...day, date, receivedAdministrations: [],
+    meetings: [{ ...day.meetings[0]!, rules: { ...day.meetings[0]!.rules, startTime: '02:30' } }],
+    obligations: [
+      { ...obligation, id: 'cancelled', status: 'cancelled', currentPlannedAt: '2024-03-10T16:00:00Z' },
+      { ...obligation, id: 'delayed', status: 'delayed', currentPlannedAt: '2024-03-10T17:00:00Z' },
+      { ...obligation, id: 'carryover', status: 'pending', currentPlannedAt: '2024-03-11T07:15:00Z' },
+    ],
+  }]);
+  const sunday = within(await screen.findByRole('region', { name: 'Sunday, March 10, 2024' }));
+  expect(await sunday.findByText('0 of 2 given')).toBeTruthy();
+  expect(sunday.getByText('1 delayed')).toBeTruthy();
+  expect(sunday.getByText('1 dose timed on another date')).toBeTruthy();
+  const plot = sunday.getByRole('img', { name: /1 timed dose, 1 delayed, 0 without a planned slot/ });
+  expect(plot.querySelector('[data-node="cancelled"]')).toBeNull();
+  const toggle = sunday.getByRole('button', { name: 'Sunday, March 10, 2024' });
+  expect(toggle.textContent).toContain('Sunday, March 10, 2024');
+  await user.click(toggle);
+  expect(sunday.getByText('Cancelled')).toBeTruthy();
+  expect(sunday.getByText(/Nonexistent local start/)).toBeTruthy();
+  expect(sunday.getByText(/2024-03-11 12:15 AM/)).toBeTruthy();
 });
