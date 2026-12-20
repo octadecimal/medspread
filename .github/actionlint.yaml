@@ -1,5 +1,0 @@
-paths:
-  .github/workflows/deploy-hosted-dev.yml:
-    ignore:
-      # shortcut: actionlint 1.7.12 predates GitHub's concurrency queue option, remove when supported.
-      - '^unexpected key "queue" for "concurrency" section\.'
