@@ -1,4 +1,28 @@
 @layer components {
-  .record-note { white-space: pre-wrap; overflow-wrap: anywhere; }
-  .history-list { overflow-wrap: anywhere; }
+  .administration { overflow-wrap: anywhere; }
+  .administration .record-summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 14px;
+    background: var(--sunken);
+    color: var(--ink-2);
+    font-size: .84375rem;
+  }
+  .administration .record-summary > div { flex: 1 1 13rem; }
+  .administration .record-summary strong { font-size: 1rem; font-weight: 600; color: var(--ink); }
+  .administration .record-time { font: 500 1.25rem var(--serif); color: var(--ink); }
+  .administration .record-note { white-space: pre-wrap; }
+  .administration .history-list { margin-block: 8px; }
+  .administration .disclosure { color: var(--ink-2); font-size: .875rem; }
+  .administration .dialog-form { margin-bottom: 0; }
+  .administration .dialog-form fieldset > * + * { margin-top: 12px; }
+  .administration footer {
+    display: flex;
+    justify-content: flex-end;
+    border-top: 1px solid var(--line);
+    margin-top: 16px;
+    padding-top: 16px;
+  }
 }

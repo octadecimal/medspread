@@ -1,7 +1,10 @@
 import type { PatientActivityEntry, PatientActivityPage, ScheduleActivityAction } from '@medspread/contracts';
+import { Temporal } from '@js-temporal/polyfill';
+import { Fragment } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { LoadError, useResource } from '../catalog/resource';
 import { clinicTimestamp } from '../days/clinic-time';
+import { clinicDate } from '../days/day-store';
 import { doseHeadingId, statusLabels } from '../days/dose-checklist';
 import { requestRowId, requestStatusLabel, visitationRowId, visitationSummary, VisitorDetails } from '../requests/RequestList';
 import { patientUrl } from './patient-tabs';
@@ -15,12 +18,17 @@ const scheduleLabels: Record<ScheduleActivityAction, string> = {
   'dose-pinned': 'Dose time pinned',
   'dose-unpinned': 'Dose time unpinned',
 };
+
+function recordingZone(entry: PatientActivityEntry, clinicZone: string) {
+  return entry.kind === 'administration' ? entry.timezone : clinicZone;
+}
+
 function ActivityRow({ entry, patientId, timezone }: { entry: PatientActivityEntry; patientId: string; timezone: string }) {
   const dose = entry.kind === 'administration';
   const schedule = entry.kind === 'schedule';
   const visitor = entry.kind === 'visitor-request';
   const request = !dose && !schedule;
-  const zone = dose ? entry.timezone : timezone;
+  const zone = recordingZone(entry, timezone);
   const title = dose ? (entry.eventKind === 'correction' ? 'Corrected outcome' : 'Recorded outcome')
     : schedule ? scheduleLabels[entry.action]
       : visitor ? 'Visitation requested' : entry.kind === 'meal-request' ? 'Meal replacement requested' : 'Message request sent';
@@ -30,7 +38,7 @@ function ActivityRow({ entry, patientId, timezone }: { entry: PatientActivityEnt
       encodeURIComponent(visitor ? visitationRowId(entry.id) : requestRowId(entry.id));
   return <li className="patient-activity-entry">
     <header>
-      <h3>{title}</h3>
+      <h4>{title}</h4>
       {visitor ? <span className="status-tag">{visitationSummary(entry.visitors)}</span>
         : (dose || request) && <span className="status-tag" data-status={entry.status}>
           {dose ? statusLabels[entry.status] : <><span className="sr-only">Current status · </span>{requestStatusLabel(entry.status, false)}</>}
@@ -58,7 +66,7 @@ function ActivityRow({ entry, patientId, timezone }: { entry: PatientActivityEnt
         <p>{request ? 'Requested' : 'Recorded'} <time dateTime={entry.recordedAt}>{clinicTimestamp(entry.recordedAt, zone, true)}</time>
           {dose && entry.staffDisplayName && ' · ' + entry.staffDisplayName}</p>
       </div>
-      <Link className="text-blue-800 underline" to={link}>
+      <Link className="patient-activity-link" to={link}>
         {dose || (schedule && entry.obligationId) ? 'Open dose record' : schedule ? 'Open patient schedule' : 'Open request'}
       </Link>
     </footer>
@@ -74,6 +82,8 @@ export function PatientActivity({ patientId, timezone }: { patientId: string; ti
   const loading = resource.loading.get() || resource.requestPath.get() !== path;
   const failure = resource.failure.get();
   const data = resource.data.get({ noproxy: true });
+  const valid = data && Array.isArray(data.entries) && typeof data.hasMore === 'boolean';
+  const dates = valid && data.entries.map((entry) => clinicDate(recordingZone(entry, timezone), new Date(entry.recordedAt)));
 
   function go(next: number) {
     const query = new URLSearchParams(search);
@@ -87,9 +97,18 @@ export function PatientActivity({ patientId, timezone }: { patientId: string; ti
       <h2 id="activity-heading">Patient activity</h2>
       <p className="muted">Older schedule history is unavailable. Schedule changes appear here once recorded.</p>
     </header>
-    {loading ? <p role="status">Loading activity…</p> : failure ? <LoadError message={failure} retry={resource.retry} /> : data && <>
+    {loading ? <p role="status">Loading activity…</p>
+      : failure || !valid || !dates ? <LoadError message={failure || 'Activity history could not be read.'} retry={resource.retry} /> : <>
       {data.entries.length ? <ol className="patient-activity-list" aria-label="Activity entries">
-        {data.entries.map((entry) => <ActivityRow key={entry.kind + '-' + entry.id} entry={entry} patientId={patientId} timezone={timezone} />)}
+        {data.entries.map((entry, index) => {
+          const date = dates[index]!;
+          return <Fragment key={entry.kind + '-' + entry.id}>
+            {date !== dates[index - 1] && <li role="presentation" className="patient-activity-date">
+              <h3><time dateTime={date}>{Temporal.PlainDate.from(date).toLocaleString('en-US', { dateStyle: 'full' })}</time></h3>
+            </li>}
+            <ActivityRow entry={entry} patientId={patientId} timezone={timezone} />
+          </Fragment>;
+        })}
       </ol> : <p className="muted">No activity on this page.</p>}
       {(page > 1 || data.hasMore) && <div className="actions mt-3">
         <button type="button" disabled={page === 1} onClick={() => go(page - 1)}>Newer entries</button>

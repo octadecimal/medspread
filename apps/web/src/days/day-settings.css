@@ -1,6 +1,6 @@
 @layer components {
-  .refresh-changes li { @apply my-2 border-b border-slate-200 pb-2; }
-  .day-status { @apply flex flex-wrap items-center justify-between gap-2; }
-  .day-status[data-status="approved"] { border-color: var(--pine-200); background: var(--pine-50); color: var(--pine-800); }
-  .day-status[data-status="draft"] { border-color: var(--sky-100); background: var(--sky-50); color: var(--sky-700); }
+  .day-editors .refresh-changes li { padding-block: .5rem; border-bottom: 1px solid var(--line); }
+  .day-editor-feedback { border-color: var(--sky-100); background: var(--sky-50); }
+  .day-editor-feedback > p + button { margin-top: .5rem; }
+  .day-editors :is(.page-heading, .editor) h3 { font-weight: 700; font-size: 1.0625rem; }
 }

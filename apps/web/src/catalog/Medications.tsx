@@ -1,9 +1,10 @@
 import { useHookstate, type Immutable } from '@hookstate/core';
+import { EditorInput, EditorTimeField, fieldMessages, useFieldFeedback } from './EditorInput';
 import type { FieldError, LocalWindow, Medication, MedicationInput, MedicationSeparation, WindowTimingPreference } from '@medspread/contracts';
 import { memo, useEffect, useId, useLayoutEffect, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { Breadcrumb } from '../Breadcrumb';
-import { formatTime, formatWindow, TimeField } from '../time';
+import { formatTime, formatWindow } from '../time';
 import { Catalog, type CatalogEditorProps } from './Catalog';
 
 export function readMedication(form: FormData): MedicationInput {
@@ -34,26 +35,41 @@ export function readMedication(form: FormData): MedicationInput {
   };
 }
 
-function RuleRows<T>({ title, noun, initial, blank, children, canAdd = true }: {
+type RuleMessages = (field?: string) => readonly string[];
+
+function RuleRows<T>({ title, noun, initial, blank, children, errors, path, canAdd = true }: {
   title: string;
   noun: string;
   initial: readonly T[];
   blank: T;
-  children: (rule: Immutable<T>) => ReactNode;
+  children: (rule: Immutable<T>, messages: RuleMessages) => ReactNode;
+  errors?: readonly FieldError[];
+  path: string;
   canAdd?: boolean;
 }) {
   const rows = useHookstate(() => initial.map((value) => ({ key: crypto.randomUUID(), value })));
+  const current = rows.get();
+  const [validation, setValidation] = useState<{ errors: readonly FieldError[]; indexes: ReadonlyMap<string, number> }>();
+  // Server paths use submitted positions. Keep those positions attached to the draft row keys for this response.
+  if (validation?.errors !== errors) {
+    setValidation(errors && { errors, indexes: new Map(current.map(({ key }, index) => [key, index])) });
+  }
+  const { description, content } = useFieldFeedback(fieldMessages(errors, path));
   return (
-    <fieldset className="rule-group">
+    <fieldset className="rule-group" aria-describedby={description}>
       <legend>{title}</legend>
-      {rows.get().map(({ key, value }, index) => (
-        <div className="rule-row" key={key}>
-          {children(value)}
+      {content}
+      {current.map(({ key, value }, index) => {
+        const validatedIndex = validation?.indexes.get(key);
+        const messages: RuleMessages = (field) => validatedIndex === undefined
+          ? [] : fieldMessages(errors, [path, validatedIndex, field].filter((part) => part !== undefined).join('.'));
+        return <div className="rule-row" key={key}>
+          {children(value, messages)}
           <button type="button" aria-label={`Remove ${noun} ${index + 1}`} onClick={() => {
             rows.set((previous) => previous.filter((row) => row.key !== key));
           }}>Remove</button>
-        </div>
-      ))}
+        </div>;
+      })}
       <button type="button" disabled={!canAdd} onClick={() => {
         rows.set((previous) => [...previous, { key: crypto.randomUUID(), value: blank }]);
       }}>Add {noun}</button>
@@ -95,7 +111,7 @@ export function MedicationRuleFields({ timingReview, ...props }: MedicationRuleF
   return <MedicationFields {...props} active={active} setActive={setActive} />;
 }
 
-const SeparationFields = memo(function SeparationFields({ row, rows }: Pick<MedicationRuleFieldsProps, 'row' | 'rows'>) {
+const SeparationFields = memo(function SeparationFields({ row, rows, errors }: Pick<MedicationRuleFieldsProps, 'row' | 'rows' | 'errors'>) {
   const targets = rows.filter((target) => target.id !== row?.id && !target.archivedAt);
   const archivedTargets = new Map(rows.filter((target) => target.archivedAt).map((target) => [target.id, target]));
   const options = targets.map((target) => <option key={target.id} value={target.id}>{[target.name, target.strengthForm].filter(Boolean).join(' · ')}</option>);
@@ -106,25 +122,37 @@ const SeparationFields = memo(function SeparationFields({ row, rows }: Pick<Medi
       initial={row?.separations ?? []}
       blank={{ medicationId: '', minimumMinutes: 0 }}
       canAdd={targets.length > 0}
+      path="separations" errors={errors}
     >
-      {(pair) => {
+      {(pair, messages) => {
         const archivedTarget = archivedTargets.get(pair.medicationId);
-        return <>
-          <label>
-            Separate from
-            <select name="separationTarget" defaultValue={pair.medicationId} required>
-              <option value="">Choose a medication</option>
-              {archivedTarget && <option value={archivedTarget.id}>{archivedTarget.name} (archived)</option>}
-              {options}
-            </select>
-          </label>
-          <label>Minimum separation (minutes)<input name="minimumMinutes" type="number" min="0" defaultValue={pair.medicationId ? pair.minimumMinutes : ''} required /></label>
-        </>;
+        return <SeparationRule pair={pair} targetName={archivedTarget?.name} options={options} messages={messages} />;
       }}
     </RuleRows>
     {targets.length === 0 && <p className="muted">Add another active medication to create a separation rule.</p>}
   </>;
 });
+
+function SeparationRule({ pair, targetName, options, messages }: {
+  pair: Readonly<MedicationSeparation>; targetName?: string; options: ReactNode; messages: RuleMessages;
+}) {
+  const id = useId();
+  const { description, content } = useFieldFeedback(messages('medicationId'));
+  return <>
+    <div className="separation-target">
+      <label htmlFor={id}>Separate from</label>
+      <select id={id} name="separationTarget" defaultValue={pair.medicationId} required aria-describedby={description}
+        aria-invalid={description ? true : undefined}>
+        <option value="">Choose a medication</option>
+        {targetName && <option value={pair.medicationId}>{targetName} (archived)</option>}
+        {options}
+      </select>
+      {content}
+    </div>
+    <EditorInput label="Minimum separation (minutes)" name="minimumMinutes" type="number" min="0"
+      defaultValue={pair.medicationId ? pair.minimumMinutes : ''} required messages={messages('minimumMinutes')} />
+  </>;
+}
 
 function MedicationFields({ row, rows, errors, windowTimingOverride, active, setActive, catalog }: MedicationRuleFieldsProps & {
   active: MedicationTab;
@@ -152,13 +180,13 @@ function MedicationFields({ row, rows, errors, windowTimingOverride, active, set
   const panels: Record<MedicationTab, ReactNode> = {
     Basics: (
       <div className="fields">
-        <label className="wide">Name<input name="name" defaultValue={row?.name} required /></label>
+        <EditorInput className="wide" label="Name" name="name" defaultValue={row?.name} required errors={errors} />
         <div>
-          <label>Required daily count<input name="requiredCount" type="number" min="0" defaultValue={row?.requiredCount}
-            aria-describedby={dailyCountHelp} required /></label>
+          <EditorInput label="Required daily count" name="requiredCount" type="number" min="0" defaultValue={row?.requiredCount}
+            aria-describedby={dailyCountHelp} required errors={errors} />
           <small className="muted" id={dailyCountHelp}>0 means no doses are scheduled unless overridden for a patient or day.</small>
         </div>
-        <label>Daily maximum<input name="dailyMaximum" type="number" min="1" defaultValue={row?.dailyMaximum} required /></label>
+        <EditorInput label="Daily maximum" name="dailyMaximum" type="number" min="1" defaultValue={row?.dailyMaximum} required errors={errors} />
       </div>
     ),
     Details: (
@@ -170,14 +198,19 @@ function MedicationFields({ row, rows, errors, windowTimingOverride, active, set
     Timing: (
       <>
         <div className="fields">
-          <label>Minimum interval (minutes)<input name="minIntervalMinutes" type="number" min="0" defaultValue={row?.minIntervalMinutes ?? ''} placeholder="No minimum" /></label>
-          <label>Maximum interval (minutes)<input name="maxIntervalMinutes" type="number" min="0" defaultValue={row?.maxIntervalMinutes ?? ''} placeholder="No maximum" /></label>
+          <EditorInput label="Minimum interval (minutes)" name="minIntervalMinutes" type="number" min="0"
+            defaultValue={row?.minIntervalMinutes ?? ''} placeholder="No minimum" errors={errors} />
+          <EditorInput label="Maximum interval (minutes)" name="maxIntervalMinutes" type="number" min="0"
+            defaultValue={row?.maxIntervalMinutes ?? ''} placeholder="No maximum" errors={errors} />
         </div>
-        <RuleRows<LocalWindow> title="Allowed windows" noun="window" initial={row?.allowedWindows ?? []} blank={{ start: '', end: '' }}>
-          {(window) => (
+        <RuleRows<LocalWindow> title="Allowed windows" noun="window" path="allowedWindows" errors={errors}
+          initial={row?.allowedWindows ?? []} blank={{ start: '', end: '' }}>
+          {(window, messages) => (
             <>
-              <TimeField label="Window start" name="windowStart" defaultValue={window.start} required />
-              <TimeField label="Window end" name="windowEnd" defaultValue={window.end} required />
+              <EditorTimeField label="Window start" name="windowStart" defaultValue={window.start} required
+                messages={messages('start')} />
+              <EditorTimeField label="Window end" name="windowEnd" defaultValue={window.end} required
+                messages={messages('end')} />
             </>
           )}
         </RuleRows>
@@ -195,17 +228,18 @@ function MedicationFields({ row, rows, errors, windowTimingOverride, active, set
             Following the clinic default uses the latest catalog preference for new schedules.
           </small>}
         </div>
-        <RuleRows<string> title="Fixed times" noun="fixed time" initial={row?.fixedTimes ?? []} blank="">
-          {(time) => <TimeField label="Fixed time" name="fixedTime" defaultValue={time} step={1800} required />}
+        <RuleRows<string> title="Fixed times" noun="fixed time" path="fixedTimes" errors={errors} initial={row?.fixedTimes ?? []} blank="">
+          {(time, messages) => <EditorTimeField label="Fixed time" name="fixedTime" defaultValue={time} step={1800} required
+            messages={messages()} />}
         </RuleRows>
       </>
     ),
-    Separation: <SeparationFields row={row} rows={rows} />,
+    Separation: <SeparationFields row={row} rows={rows} errors={errors} />,
   };
 
   return (
     <>
-      <div className="medication-tabs" role="tablist" aria-label="Medication sections">
+      <div className="tabs medication-tabs" role="tablist" aria-label="Medication sections">
         {tabs.map((tab, index) => <button key={tab} id={tabId(tab)} type="button" role="tab"
           aria-selected={tab === active} aria-controls={panelId(tab)} tabIndex={tab === active ? 0 : -1}
           onClick={() => setActive(tab)} onKeyDown={(event) => {

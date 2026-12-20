@@ -35,6 +35,33 @@ test('walks through a realistic seeded clinic shift and overnight handoff', asyn
     const attention = page.getByRole('region', { name: 'Needs attention' });
     const conflict = attention.getByRole('listitem').filter({ hasText: 'Hannah Brooks' });
     await expect(conflict).toContainText('Schedule needs updating');
+    const clinic = page.getByRole('region', { name: 'Clinic day' });
+    await expect(clinic.getByRole('img', { name: /timed doses/ })).toBeVisible();
+    const assigned = page.getByRole('region', { name: 'Assigned requests' });
+    const worklist = (await attention.boundingBox())!;
+    expect((await assigned.boundingBox())!.x).toBeGreaterThan(worklist.x + worklist.width);
+    const openRounds = page.getByRole('link', { name: 'Open rounds' });
+    const beforeRefresh = await openRounds.boundingBox();
+    let finishRead!: () => void;
+    const holdRead = new Promise<void>(resolve => { finishRead = resolve; });
+    await page.route('**/api/patient-day-summaries?*', async route => {
+      await holdRead;
+      await route.continue();
+    }, { times: 1 });
+    const refresh = page.getByRole('button', { name: 'Refresh', exact: true });
+    try {
+      await refresh.click();
+      await expect(page.getByText('Refreshing today’s schedules…')).toBeVisible();
+      expect((await attention.boundingBox())!.y).toBe(worklist.y);
+      expect(await openRounds.boundingBox()).toEqual(beforeRefresh);
+    } finally {
+      finishRead();
+    }
+    await expect(refresh).toBeEnabled();
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect((await assigned.boundingBox())!.y).toBeGreaterThan((await page.getByRole('region', { name: 'Coming up' }).boundingBox())!.y);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+    await page.setViewportSize({ width: 1280, height: 720 });
     await page.getByRole('link', { name: 'Shift handoff' }).click();
     const corrections = page.getByRole('region', { name: 'Corrected outcomes' });
     const overnight = corrections.getByRole('listitem').filter({ hasText: 'Marcus Chen' });
@@ -51,6 +78,7 @@ test('walks through a realistic seeded clinic shift and overnight handoff', asyn
     const ownerSchedule = page.url();
     await page.getByRole('tab', { name: 'Activity' }).click();
     const marcusActivity = page.getByRole('list', { name: 'Activity entries' });
+    await expect(marcusActivity.locator('h3 time').first()).toBeVisible();
     const correction = marcusActivity.getByRole('listitem')
       .filter({ has: page.getByRole('heading', { name: 'Corrected outcome' }) })
       .filter({ has: page.getByText('Given', { exact: true }) });
@@ -90,6 +118,7 @@ test('walks through a realistic seeded clinic shift and overnight handoff', asyn
 
     await page.getByRole('tab', { name: 'Week' }).click();
     const week = page.getByRole('tabpanel', { name: 'Week' });
+    await expect(week.getByRole('link', { name: /Open schedule for/ })).toHaveCount(7);
     const savedDay = week.getByRole('region').filter({ has: page.getByRole('heading', { name: 'Scheduled events' }) });
     await expect(savedDay).toContainText('Relapse Prevention Group');
     await expect(savedDay).toContainText('Acamprosate');

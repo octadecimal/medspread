@@ -180,7 +180,10 @@ it('restores one cancelled weekly occurrence without rewriting its series', asyn
     expectedVersion: 2, scope: 'occurrence', date, occurrence: { ...details, audience: { kind: 'clinic' } },
   });
   fireEvent.change(screen.getByLabelText('Clinic date'), { target: { value: '2026-12-14' } });
-  expect(screen.getByText('9:00 AM · 30 min · Weekly · Mon, Wed')).toBeTruthy();
+  const row = screen.getByRole('button', { name: 'Edit Example visit' }).closest('li')!;
+  expect(within(row).getByRole('heading', { name: 'Example visit' })).toBeTruthy();
+  expect(within(row).getByText('9:00 AM').getAttribute('datetime')).toBe('09:00');
+  expect(within(row).getByText('30 min · Weekly · Mon, Wed')).toBeTruthy();
 });
 
 it('unifies creation and keeps the shared details when changing purpose', async () => {
@@ -249,4 +252,39 @@ it('still creates a template when the scheduled event list fails to load', async
   await user.click(screen.getByRole('button', { name: 'Save template' }));
   await within(screen.getByRole('region', { name: 'Event templates' })).findByText(details.name);
   expect(calls.mock.calls.filter(([, init]) => init?.method === 'POST').map(([input]) => String(input))).toEqual(['/api/meetings']);
+});
+
+it('associates a rejected event name with its field and preserves the draft', async () => {
+  const user = userEvent.setup();
+  setup('/meetings?date=' + date, async (_input, init) => init?.method === 'POST'
+    ? Response.json({ errors: [{ field: 'definition.name', message: 'Enter an event name.' }] }, { status: 400 })
+    : Response.json([]));
+  await user.click(await screen.findByRole('button', { name: 'Add event' }));
+  await user.click(screen.getByLabelText('All active patients'));
+  fillDetails();
+  await user.click(screen.getByRole('button', { name: 'Schedule event' }));
+  await screen.findByRole('alert');
+  const input = screen.getByRole<HTMLInputElement>('textbox', { name: 'Name' });
+  expect(input.value).toBe(details.name);
+  expect(input.getAttribute('aria-invalid')).toBe('true');
+  expect(document.getElementById(input.getAttribute('aria-describedby') ?? '')?.textContent).toBe('Enter an event name.');
+});
+
+
+it('associates a rejected patient selection and start time with their groups', async () => {
+  const user = userEvent.setup();
+  setup('/meetings?date=' + date, async (_input, init) => init?.method === 'POST'
+    ? Response.json({ errors: [
+      { field: 'definition.audience.patientIds', message: 'Choose at least one patient.' },
+      { field: 'definition.startTime', message: 'Check the start time.' },
+    ] }, { status: 400 }) : Response.json([]));
+  await user.click(await screen.findByRole('button', { name: 'Add event' }));
+  await user.click(screen.getByLabelText('Selected patients'));
+  fillDetails();
+  await user.click(screen.getByRole('button', { name: 'Schedule event' }));
+  await screen.findByRole('alert');
+  for (const [label, message] of [['Patients', 'Choose at least one patient.'], ['Start time validation', 'Check the start time.']]) {
+    const groups = screen.getAllByRole('group', { name: label });
+    expect(groups.some((group) => document.getElementById(group.getAttribute('aria-describedby') ?? '')?.textContent === message)).toBe(true);
+  }
 });
