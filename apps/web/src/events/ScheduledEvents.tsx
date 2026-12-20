@@ -6,11 +6,11 @@ import {
 } from '@medspread/contracts';
 import { useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { MeetingWeekdayFields, meetingWeekdayLabel, readMeeting, readMeetingDetails, readWeekdays } from '../catalog/meeting-fields';
+import { EventDetailFields, MeetingWeekdayFields, meetingWeekdayLabel, readMeeting, readMeetingDetails, readWeekdays } from '../catalog/meeting-fields';
 import { LoadError, useResource } from '../catalog/resource';
 import { useRecordWrite, clinicDate } from '../days/day-store';
 import { patientUrl } from '../patients/patient-tabs';
-import { formatTime, TimeField } from '../time';
+import { formatTime } from '../time';
 
 type AudienceChoice = 'one' | 'selected' | 'clinic';
 type Scope = 'future' | 'occurrence';
@@ -121,7 +121,7 @@ function EventEditor({ draft, patients, scheduleReady, reload, close, onSaved, o
   }
 
   const Heading = event ? 'h3' : 'h2';
-  return <form className={event ? 'editor' : 'card editor'} onSubmit={(event) => void submit(event)}>
+  return <form className="card editor event-editor" onSubmit={(event) => void submit(event)}>
     <Heading ref={heading} tabIndex={-1}>{cancel ? 'Cancel scheduled event' : event ? 'Edit scheduled event' : 'Add event'}</Heading>
     <fieldset disabled={write.busy}>
       {!event && <fieldset className="rule-group scope">
@@ -142,11 +142,7 @@ function EventEditor({ draft, patients, scheduleReady, reload, close, onSaved, o
       </fieldset>}
       {cancel ? <p>Cancel {current?.name}? {recurring ? scopeLabel[scope] + ' · ' + date : oneOffDate ?? date} · {audience && audienceLabel(audience, patients)}.</p>
         : <div key={scope}>
-          <div className="fields">
-            <label>Name<input name="name" defaultValue={current?.name} required /></label>
-            <TimeField label="Start time" name="startTime" defaultValue={current?.startTime} required />
-            <label>Duration (minutes)<input name="durationMinutes" type="number" min="1" defaultValue={current?.durationMinutes} required /></label>
-          </div>
+          <EventDetailFields details={current} errors={write.error?.fields} />
           {canSchedule && <fieldset hidden={template} disabled={template}>
             {scope === 'future' && <div className="fields"><label>{recurring && event ? 'Applies from' : 'Event date'}
               <input type="date" name="eventDate" {...dateLimits} defaultValue={oneOffDate ?? date} readOnly={recurring && !!event} required />
@@ -171,9 +167,9 @@ function EventEditor({ draft, patients, scheduleReady, reload, close, onSaved, o
         </div>}
       {write.failure && <p className="error" role="alert">{write.failure}</p>}
       {stale && <p>Your draft is preserved. Close it and reopen the event to review the current version.</p>}
-      <div className="actions">
-        <button type="submit" className="primary" disabled={stale || (!template && !canSchedule)}>{cancel ? 'Confirm cancellation' : event ? 'Save changes' : template ? 'Save template' : 'Schedule event'}</button>
-        <button type="button" onClick={close}>{stale ? 'Close draft' : cancel ? 'Keep event' : 'Cancel'}</button>
+      <div className="actions editor-footer">
+        <button type="submit" className={cancel ? 'ghost editor-danger' : 'primary'} disabled={stale || (!template && !canSchedule)}>{cancel ? 'Confirm cancellation' : event ? 'Save changes' : template ? 'Save template' : 'Schedule event'}</button>
+        <button className="ghost" type="button" onClick={close}>{stale ? 'Close draft' : cancel ? 'Keep event' : 'Cancel'}</button>
       </div>
     </fieldset>
   </form>;
@@ -212,22 +208,22 @@ function EventManager({ initialDate, patientId, eventId, openNew, onTemplateSave
         setDraft(undefined);
       }} />;
 
-  return <>
+  return <div className="scheduled-events editor-surface">
     <div className="page-heading">
       <h1>Events</h1>
-      <button type="button" className="primary" disabled={!!draft}
+      <button type="button" className={draft ? undefined : 'primary'} disabled={!!draft}
         onClick={() => { setNotice(''); setDraft({ date }); }}>Add event</button>
     </div>
-    {patientId && initialDate && <p><Link className="font-semibold text-blue-800 underline"
+    {patientId && initialDate && <p><Link className="editor-link"
       to={patientUrl(patientId, 'Meetings', initialDate)}>Back to patient events</Link></p>}
     {draft && !draft.event && editor}
     {notice && <p role="status">{notice}</p>}
     <section className="card" aria-labelledby="scheduled-events-heading">
-      <h2 id="scheduled-events-heading">Scheduled events</h2>
-      <div className="actions items-end">
+      <div className="page-heading scheduled-events-heading">
+        <h2 id="scheduled-events-heading">Scheduled events</h2>
         <label>Clinic date<input type="date" {...dateLimits} value={date} disabled={!!draft}
           onChange={(event) => setDate(event.target.value)} /></label>
-        {eventId && <Link className="font-semibold text-blue-800 underline" to={'/meetings?date=' + date}>Show all scheduled events</Link>}
+        {eventId && <Link className="editor-link" to={'/meetings?date=' + date}>Show all scheduled events</Link>}
       </div>
       {loading && !draft && <p role="status">Loading scheduled events…</p>}
       {failure && <LoadError message={failure} retry={reload} />}
@@ -257,17 +253,18 @@ function EventManager({ initialDate, patientId, eventId, openNew, onTemplateSave
               canEditOccurrence: recurringOnDate && (!!occurrence || !!exception),
             };
             return <li key={event.id}>
+              <h3 className="event-time"><time dateTime={current.startTime}>{formatTime(current.startTime)}</time></h3>
               <div>
                 <strong>{current.name}</strong>
-                <p>{formatTime(current.startTime)} · {current.durationMinutes} min · {recurrence}</p>
+                <p>{current.durationMinutes} min · {recurrence}</p>
                 <p className="muted">{audienceLabel(current.audience, patients)}
                   {revision?.definition === null ? ' · Cancelled'
                     : cancelledOccurrence ? ' · Occurrence cancelled' : !occurrence ? ' · No occurrence on this date' : ''}</p>
               </div>
               <div className="actions">
-                <button type="button" aria-label={'Edit ' + current.name} disabled={!!draft}
+                <button className="ghost" type="button" aria-label={'Edit ' + current.name} disabled={!!draft}
                   onClick={() => { setNotice(''); setDraft(selected); }}>Edit</button>
-                {revision?.definition !== null && <button type="button" aria-label={'Cancel ' + current.name} disabled={!!draft}
+                {revision?.definition !== null && <button className="ghost editor-danger" type="button" aria-label={'Cancel ' + current.name} disabled={!!draft}
                   onClick={() => { setNotice(''); setDraft({ ...selected, cancel: true, canEditOccurrence: recurringOnDate && !!occurrence }); }}>Cancel event</button>}
               </div>
             </li>;
@@ -275,7 +272,7 @@ function EventManager({ initialDate, patientId, eventId, openNew, onTemplateSave
         </ul>
       </>}
     </section>
-  </>;
+  </div>;
 }
 
 export function ScheduledEvents({ onTemplateSaved }: { onTemplateSaved: () => void }) {

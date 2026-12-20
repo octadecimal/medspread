@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import type { Meeting, MeetingInput } from '@medspread/contracts';
 import { ScheduledEvents } from '../events/ScheduledEvents';
-import { formatWindow, TimeField } from '../time';
-import { MeetingWeekdayFields, meetingWeekdayLabel, readMeeting } from './meeting-fields';
+import { formatWindow } from '../time';
+import { EventDetailFields, MeetingWeekdayFields, meetingWeekdayLabel, readMeeting } from './meeting-fields';
 import { Catalog } from './Catalog';
 
 function meetingWindow(start: string, durationMinutes: number) {
@@ -31,12 +31,10 @@ export function Meetings() {
       summarize={(row) => meetingWindow(row.startTime, row.durationMinutes) + ' · ' + meetingWeekdayLabel(row.weekdays)}
       readForm={readMeeting}
       renderEditor={({ row, errors, renderForm }) => renderForm(
-        <div className="fields">
-          <label>Name<input name="name" defaultValue={row?.name} required /></label>
-          <TimeField label="Start time" name="startTime" defaultValue={row?.startTime} required />
-          <label>Duration (minutes)<input name="durationMinutes" type="number" min="1" defaultValue={row?.durationMinutes} required /></label>
+        <>
+          <EventDetailFields details={row} errors={errors} />
           <MeetingWeekdayFields weekdays={row?.weekdays} errors={errors} />
-        </div>
+        </>
       )}
     />
   </>;

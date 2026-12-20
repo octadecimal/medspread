@@ -104,7 +104,9 @@ test('custom events refresh saved days and weekly exceptions affect only the sel
   await expect(page.getByRole('radio', { name: 'This occurrence', exact: true })).toBeChecked();
   await page.getByLabel('Start time hour').fill('11');
   await page.getByRole('button', { name: 'Save changes' }).click();
-  await expect(page.getByText(/11:00 AM · 30 min · Weekly/)).toBeVisible();
+  const weeklyRow = page.getByRole('listitem').filter({ hasText: weekly });
+  await expect(weeklyRow.getByRole('heading', { name: '11:00 AM' })).toBeVisible();
+  await expect(weeklyRow.getByText(/30 min · Weekly/)).toBeVisible();
   const late = await createPatient(page, 'Later Custom Event Patient', trackPatient);
   expect((await createDay(page, late, monday)).meetings).toMatchObject([{ rules: { name: weekly, startTime: '11:00' } }]);
 
@@ -148,8 +150,30 @@ test('monthly events keep their calendar-day anchor after an off-date edit', asy
   await expect(page.getByLabel('Applies from')).toHaveValue('2099-02-15');
   await page.getByLabel('Start time hour').fill('11');
   await page.getByRole('button', { name: 'Save changes' }).click();
-  await expect(page.getByText(/11:00 AM · 30 min · Monthly · Day 31/)).toBeVisible();
+  const monthlyRow = page.getByRole('listitem').filter({ hasText: '30 min · Monthly · Day 31' });
+  await expect(monthlyRow.getByRole('heading', { name: '11:00 AM' })).toBeVisible();
 
   expect((await createDay(page, patient, '2099-03-30')).meetings).toEqual([]);
   expect((await createDay(page, patient, '2099-03-31')).meetings).toMatchObject([{ rules: { name, startTime: '11:00' } }]);
+});
+
+test.describe('phone with large text', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+  test('shows event validation beside the input and keeps the draft', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('medspread:text-size', 'large'));
+    await page.goto('/meetings?date=' + monday);
+    await page.getByRole('button', { name: 'Add event', exact: true }).click();
+    await page.getByRole('radio', { name: 'All active patients' }).check();
+    await fillEvent(page, '   ');
+    const save = page.getByRole('button', { name: 'Schedule event' });
+    await save.click();
+    const name = page.getByLabel('Name', { exact: true });
+    await expect(name).toHaveAttribute('aria-invalid', 'true');
+    await expect(name).toHaveAccessibleDescription(/>=1 characters/);
+    await expect(page.getByLabel('Duration (minutes)')).toHaveValue('30');
+    await expect(page.locator('html')).toHaveCSS('font-size', '20px');
+    expect((await save.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  });
 });

@@ -1,4 +1,5 @@
 import { useHookstate, type Immutable } from '@hookstate/core';
+import { EditorInput } from './EditorInput';
 import type { FieldError, LocalWindow, Medication, MedicationInput, MedicationSeparation, WindowTimingPreference } from '@medspread/contracts';
 import { memo, useEffect, useId, useLayoutEffect, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
@@ -152,13 +153,13 @@ function MedicationFields({ row, rows, errors, windowTimingOverride, active, set
   const panels: Record<MedicationTab, ReactNode> = {
     Basics: (
       <div className="fields">
-        <label className="wide">Name<input name="name" defaultValue={row?.name} required /></label>
+        <EditorInput className="wide" label="Name" name="name" defaultValue={row?.name} required errors={errors} />
         <div>
-          <label>Required daily count<input name="requiredCount" type="number" min="0" defaultValue={row?.requiredCount}
-            aria-describedby={dailyCountHelp} required /></label>
+          <EditorInput label="Required daily count" name="requiredCount" type="number" min="0" defaultValue={row?.requiredCount}
+            aria-describedby={dailyCountHelp} required errors={errors} />
           <small className="muted" id={dailyCountHelp}>0 means no doses are scheduled unless overridden for a patient or day.</small>
         </div>
-        <label>Daily maximum<input name="dailyMaximum" type="number" min="1" defaultValue={row?.dailyMaximum} required /></label>
+        <EditorInput label="Daily maximum" name="dailyMaximum" type="number" min="1" defaultValue={row?.dailyMaximum} required errors={errors} />
       </div>
     ),
     Details: (
@@ -170,8 +171,10 @@ function MedicationFields({ row, rows, errors, windowTimingOverride, active, set
     Timing: (
       <>
         <div className="fields">
-          <label>Minimum interval (minutes)<input name="minIntervalMinutes" type="number" min="0" defaultValue={row?.minIntervalMinutes ?? ''} placeholder="No minimum" /></label>
-          <label>Maximum interval (minutes)<input name="maxIntervalMinutes" type="number" min="0" defaultValue={row?.maxIntervalMinutes ?? ''} placeholder="No maximum" /></label>
+          <EditorInput label="Minimum interval (minutes)" name="minIntervalMinutes" type="number" min="0"
+            defaultValue={row?.minIntervalMinutes ?? ''} placeholder="No minimum" errors={errors} />
+          <EditorInput label="Maximum interval (minutes)" name="maxIntervalMinutes" type="number" min="0"
+            defaultValue={row?.maxIntervalMinutes ?? ''} placeholder="No maximum" errors={errors} />
         </div>
         <RuleRows<LocalWindow> title="Allowed windows" noun="window" initial={row?.allowedWindows ?? []} blank={{ start: '', end: '' }}>
           {(window) => (
@@ -205,7 +208,7 @@ function MedicationFields({ row, rows, errors, windowTimingOverride, active, set
 
   return (
     <>
-      <div className="medication-tabs" role="tablist" aria-label="Medication sections">
+      <div className="tabs medication-tabs" role="tablist" aria-label="Medication sections">
         {tabs.map((tab, index) => <button key={tab} id={tabId(tab)} type="button" role="tab"
           aria-selected={tab === active} aria-controls={panelId(tab)} tabIndex={tab === active ? 0 : -1}
           onClick={() => setActive(tab)} onKeyDown={(event) => {
