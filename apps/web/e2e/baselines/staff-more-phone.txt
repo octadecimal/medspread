@@ -1,6 +1,6 @@
 x y width height (px)
-heading: 18 84 354 32 | 25.875px | rgb(21, 36, 59) on rgba(0, 0, 0, 0) | radius 0px
-medications: 19 129 352 63 | 18px | rgb(21, 36, 59) on rgba(0, 0, 0, 0) | radius 0px
-events: 19 193 352 63 | 18px | rgb(21, 36, 59) on rgba(0, 0, 0, 0) | radius 0px
-settings: 19 257 352 63 | 18px | rgb(21, 36, 59) on rgba(0, 0, 0, 0) | radius 0px
-navigation: 0 771 390 73 | 18px | rgb(21, 36, 59) on rgb(255, 255, 255) | radius 0px
+heading: 16 84 358 33 | 30px | rgb(24, 33, 31) on rgba(0, 0, 0, 0) | radius 0px
+medications: 17 130 356 56 | 16px | rgb(24, 33, 31) on rgba(0, 0, 0, 0) | radius 0px
+events: 17 187 356 56 | 16px | rgb(24, 33, 31) on rgba(0, 0, 0, 0) | radius 0px
+settings: 17 244 356 56 | 16px | rgb(24, 33, 31) on rgba(0, 0, 0, 0) | radius 0px
+navigation: 0 771 390 73 | 16px | rgb(24, 33, 31) on rgb(255, 255, 255) | radius 0px

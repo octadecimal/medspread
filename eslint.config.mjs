@@ -3,7 +3,7 @@ import hooks from 'eslint-plugin-react-hooks';
 import tseslint from 'typescript-eslint';
 
 export default defineConfig([
-  globalIgnores(['**/dist/', '**/coverage/', 'android/']),
+  globalIgnores(['**/dist/', '**/coverage/', 'test-results/', 'android/']),
   {
     files: ['**/*.{ts,tsx}'],
     extends: [tseslint.configs.recommended],

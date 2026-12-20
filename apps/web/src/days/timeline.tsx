@@ -9,7 +9,7 @@ import { clinicDate } from './day-store';
 import { useDisplayClock } from './display-clock';
 import { DoseStatusTag } from './dose-checklist';
 
-export const Timeline = memo(function Timeline({ day, highlighted }: { day: Immutable<DayPlan>; highlighted: ReadonlySet<string> | undefined }) {
+export const Timeline = memo(function Timeline({ day, highlighted }: { day: Immutable<DayPlan>; highlighted?: ReadonlySet<string> | undefined }) {
   const timeline = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     if (!highlighted) return;
