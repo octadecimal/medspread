@@ -74,7 +74,11 @@ it('defaults to staff and signs a patient into only their own day', async () => 
   expect(next.getByText('Care meeting')).toBeTruthy();
   expect(next.getByText(/12:00 PM/)).toBeTruthy();
   const schedule = within(screen.getByRole('region', { name: 'Today’s schedule' }));
-  expect(schedule.getByRole('listitem', { name: 'Morning medication' }).textContent).toContain('Scheduled');
+  const morning = within(schedule.getByRole('listitem', { name: 'Morning medication' }));
+  expect(morning.getByText('9:00 AM')).toBeTruthy();
+  expect(morning.getByText('Not recorded yet — check in with staff')).toBeTruthy();
+  expect(schedule.queryByText('Scheduled')).toBeNull();
+  expect(schedule.queryByRole('button')).toBeNull();
   const given = within(schedule.getByRole('listitem', { name: 'Recorded medication' }));
   expect(given.getByText('9:30 AM').closest('.status-tag')?.textContent).toBe('Given at 9:30 AM');
   expect(given.getByText('11:00 AM')).toBeTruthy();

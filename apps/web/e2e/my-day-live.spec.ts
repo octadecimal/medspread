@@ -9,6 +9,42 @@ const key = () => ({ idempotencyKey: randomUUID() });
 const write = (expectedVersion: number) => ({ ...key(), expectedVersion });
 const eventsPath = '/api/me/day/events';
 
+test('keeps the unscheduled label intact with large text on narrow screens', async ({ page, browser, baseURL, trackPatient }) => {
+  await expect(await page.request.post('/api/auth/login', { data: { username: 'test.doctor', password: 'test' } })).toBeOK();
+  const created = await page.request.post('/api/patients', { data: {
+    ...key(), name: 'Example reader', password: 'test', medicationWindow: null,
+  } });
+  await expect(created).toBeOK();
+  const { id, username } = await created.json();
+  trackPatient(id);
+  const patient = await browser.newPage({ baseURL });
+  try {
+    await expect(await patient.request.post('/api/auth/login', { data: { username, password: 'test' } })).toBeOK();
+    await patient.addInitScript(() => localStorage.setItem('medspread:text-size', 'large'));
+    await patient.route('**/api/me/day', route => route.fulfill({ json: {
+      date: '2026-11-24', timezone: 'UTC', scheduleStatus: 'unavailable', items: [
+        { kind: 'medication', id: 'unscheduled', name: 'Recorded dose', status: 'given', scheduledAt: null,
+          occurredAt: '2026-11-24T10:00:00Z', windowEndAt: null, strengthForm: '', doseInstructions: '' },
+      ],
+    } }));
+    await patient.goto('/');
+    const label = patient.getByRole('listitem', { name: 'Recorded dose' }).getByText('Unscheduled');
+    await expect(label).toBeVisible();
+    await patient.evaluate(() => document.fonts.ready);
+    for (const width of [320, 390, 1440]) {
+      await patient.setViewportSize({ width, height: 844 });
+      expect(await label.evaluate(element => {
+        const text = document.createRange();
+        text.selectNodeContents(element);
+        return text.getClientRects().length;
+      })).toBe(1);
+      expect(await patient.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    }
+  } finally {
+    await patient.close();
+  }
+});
+
 test('updates a separate patient browser after staff commits and after a dropped connection', async ({ browser, page: staff, baseURL, trackPatient }) => {
   const unproxied = new URL(baseURL!);
   let activeStream: ServerResponse | undefined;
@@ -51,6 +87,7 @@ test('updates a separate patient browser after staff commits and after a dropped
     } });
     expect(settings.status()).toBe(200);
     const date = new Date().toISOString().slice(0, 10);
+    await patient.clock.setFixedTime(new Date(date + 'T09:30:00Z'));
     const first = await post('/patients', { password: 'test', ...key(), name: 'Live example patient', medicationWindow: null });
     trackPatient(first.id);
     const second = await post('/patients', { password: 'test', ...key(), name: 'Separate example patient', medicationWindow: null });
@@ -80,7 +117,13 @@ test('updates a separate patient browser after staff commits and after a dropped
 
     const approved: DayPlan = await post(day + '/schedule-apply', { ...write(draft.version), proposalId: proposal.id }, 200);
     const dose = patient.getByRole('listitem', { name: 'Live example medication' });
-    await expect(dose.getByText('Scheduled', { exact: true })).toBeVisible();
+    const unrecorded = dose.getByText('Not recorded yet — check in with staff');
+    await expect(dose.getByText('9:00 AM', { exact: true })).toBeVisible();
+    await expect(dose).toHaveAccessibleDescription('Planned time · 9:00 AM Not recorded yet — check in with staff');
+    await expect(unrecorded).toBeVisible();
+    await expect(dose.getByText('Scheduled', { exact: true })).toHaveCount(0);
+    await expect(patient.getByRole('region', { name: 'Next Medication' })).toHaveText(/No upcoming medication today/);
+    await expect(dose.getByRole('button')).toHaveCount(0);
     await expect(notice).toBeVisible();
 
     // Hold new stream connections until staff commits, so the browser must catch up on open.
@@ -88,10 +131,12 @@ test('updates a separate patient browser after staff commits and after a dropped
     const reconnected = streamResponse(patient);
     activeStream!.destroy();
     const result = await post('/doses/' + approved.obligations[0]!.id + '/events', { ...write(approved.version), status: 'refused' });
-    await expect(dose.getByText('Scheduled', { exact: true })).toBeVisible();
+    await expect(dose.getByText('9:00 AM', { exact: true })).toBeVisible();
+    await expect(unrecorded).toBeVisible();
     resumeEvents!();
     await reconnected;
     await expect(dose.getByText('Refused')).toBeVisible();
+    await expect(unrecorded).toHaveCount(0);
     await expect(notice).toBeVisible();
 
     const correction = await post('/events/' + result.event.id + '/corrections', { ...write(result.ownerDayVersion), status: 'missed' });

@@ -4,85 +4,192 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { apiRequest } from './api';
 import { errorMessage } from './catalog/resource';
 import { plannedTime } from './days/clinic-time';
+import { DayRail, doseNode, type RailEntry } from './days/day-rail';
 import { dayReadDeadlineMs, useDayRefresh } from './days/day-refresh';
+import { DaySpread } from './days/day-spread';
 import { clinicDate } from './days/day-store';
+import { useDisplayClock } from './days/display-clock';
 import { GivenAt, statusLabels } from './days/dose-checklist';
 import { useEventRefresh } from './event-refresh';
 import type { DayNotificationTap } from './native-notifications';
+import './MyDay.css';
 
 function itemContent(item: MyDayItem, day: PatientDay) {
-  const time = (instant: string) => plannedTime(instant, day.date, day.timezone);
   const medication = item.kind === 'medication' ? item : null;
-  const status = medication?.status ?? 'pending';
-  const occurredAt = status === 'given' ? medication?.occurredAt : null;
-  const details = medication ? [medication.strengthForm, medication.doseInstructions].filter(Boolean).join(' · ') : '';
+  const occurredAt = medication?.status === 'given' ? medication.occurredAt : null;
   return {
-    name: item.name, status, details,
-    scheduledTime: item.scheduledAt ? time(item.scheduledAt) : 'Unscheduled',
+    name: item.name,
+    status: medication?.status,
+    details: item.kind === 'meeting' ? `Event · ${item.durationMinutes} min`
+      : [item.strengthForm, item.doseInstructions].filter(Boolean).join(' · '),
+    scheduledTime: item.scheduledAt ? plannedTime(item.scheduledAt, day.date, day.timezone) : 'Unscheduled',
     givenTime: occurredAt ? plannedTime(occurredAt, medication?.ownerDate ?? day.date, day.timezone) : null,
-    description: item.kind === 'meeting' ? `Event · ${item.durationMinutes} min` : ['Medication', details].filter(Boolean).join(' · '),
   };
 }
 
-type DisplayItem = MyDayItem & { content: ReturnType<typeof itemContent>; windowEnd: number };
+type DisplayItem = MyDayItem & { content: ReturnType<typeof itemContent>; when: number; windowEnd: number };
 type DisplayDay = Omit<PatientDay, 'items'> & { items: DisplayItem[] };
-
-const DayItem = memo(function DayItem({ item, day, featured = false, closed = false }: {
-  item: DisplayItem; day: DisplayDay; featured?: boolean; closed?: boolean;
-}) {
-  const { name, status, details, scheduledTime, givenTime, description } = item.content;
-  const timeLabel = item.scheduledAt ? <time dateTime={item.scheduledAt}>{scheduledTime}</time> : scheduledTime;
-  // For a skipped local end, display the clock change following the last valid millisecond.
-  const closedAt = closed && new Date(Math.ceil(item.windowEnd / 1000) * 1000).toISOString();
-  if (featured) return <div className="grid gap-1 [overflow-wrap:anywhere]">
-    <h3 className="text-[1.1875rem] leading-snug font-semibold">{name}</h3>
-    <div className="flex flex-wrap items-baseline gap-x-2">
-      <p className="muted">{timeLabel}{item.kind === 'meeting' && ` · ${item.durationMinutes} min`}</p>
-      {status === 'delayed' && <span className="status-tag" data-status={status}>{statusLabels[status]}</span>}
-    </div>
-    {details && <p className="muted">{details}</p>}
-  </div>;
-
-  return <div className="grid gap-x-3 gap-y-1 sm:grid-cols-[minmax(0,8rem)_minmax(0,1fr)_auto] sm:items-start">
-    <p className="muted">{timeLabel}</p>
-    <div className="min-w-0 [overflow-wrap:anywhere]">
-      <h3>{name}</h3>
-      <p className="muted">{description}</p>
-      {closedAt && <p className="muted">Window closed at {plannedTime(closedAt, day.date, day.timezone)}</p>}
-    </div>
-    <span className="status-tag justify-self-start" data-status={status}>
-      {givenTime && item.kind === 'medication' && item.occurredAt ? <GivenAt instant={item.occurredAt} label={givenTime} />
-        : status === 'pending' ? 'Scheduled' : statusLabels[status]}
-    </span>
-  </div>;
-});
 
 function displayDay(day: PatientDay): DisplayDay {
   return { ...day, items: day.items.map((item) => ({
     ...item, content: itemContent(item, day),
+    when: item.scheduledAt ? Date.parse(item.scheduledAt) : Infinity,
     windowEnd: item.kind === 'medication' && item.windowEndAt ? Date.parse(item.windowEndAt) : Infinity,
   })) };
 }
 
-function nextItems(day: DisplayDay | undefined, now: number) {
-  const next: Partial<Record<MyDayItem['kind'], DisplayItem>> = {};
-  if (day?.scheduleStatus === 'approved') {
-    for (const item of day.items) {
-      if (!item.scheduledAt || (item.kind === 'meeting' && Date.parse(item.scheduledAt) < now)) continue;
-      if (item.kind === 'medication' && (item.windowEnd < now || (item.status !== 'pending' && item.status !== 'delayed'))) continue;
-      next[item.kind] ??= item;
-      if (next.medication && next.meeting) break;
-    }
-  }
-  return next;
+function outstanding(item: DisplayItem) {
+  return item.kind === 'medication' && (item.status === 'pending' || item.status === 'delayed');
 }
 
+// Match the patient feed's order without treating an actual time as a planned slot.
+function railTime(item: DisplayItem) {
+  return item.kind === 'medication' && !item.scheduledAt && item.occurredAt ? Date.parse(item.occurredAt) : item.when;
+}
+
+function nextItems(day: DisplayDay, now: number) {
+  const next: Partial<Record<MyDayItem['kind'], DisplayItem>> = {};
+  let additional = 0;
+  if (day.scheduleStatus === 'approved') {
+    for (const item of day.items) {
+      if (!item.scheduledAt || item.when < now || item.windowEnd < now) continue;
+      if (item.kind === 'medication' && !outstanding(item)) continue;
+      if (item.when < (next[item.kind]?.when ?? Infinity)) {
+        next[item.kind] = item;
+        if (item.kind === 'medication') additional = 0;
+      } else if (item.kind === 'medication' && item.when === next.medication?.when) {
+        additional++;
+      }
+    }
+  }
+  return { ...next, additional };
+}
+
+function timeUntil(when: number, now: number) {
+  const minutes = Math.ceil((when - now) / 60000);
+  if (!minutes) return 'Due now';
+  const hours = Math.floor(minutes / 60);
+  return ['in', hours && hours + ' h', minutes % 60 && minutes % 60 + ' min'].filter(Boolean).join(' ');
+}
+
+function NextItems({ day, now }: { day: DisplayDay; now: number }) {
+  const { medication, meeting, additional } = nextItems(day, now);
+  const clock = medication?.content.scheduledTime.match(/^(\d+:\d+) (.+)$/);
+  const remaining = day.items.filter(item => item.scheduledAt && outstanding(item));
+  const closed = remaining.length > 0 && remaining.every(item => item.windowEnd < now);
+  return <>
+    <section className="my-day-hero" aria-labelledby="my-day-next-medication">
+      <h2 className="my-day-eyebrow" id="my-day-next-medication">Next Medication</h2>
+      {medication?.scheduledAt ? <>
+        <time dateTime={medication.scheduledAt}>
+          {clock ? <>{clock[1]}<small> {clock[2]}</small></> : medication.content.scheduledTime}
+        </time>
+        <h3>{medication.name}</h3>
+        {medication.content.details && <p>{medication.content.details}</p>}
+        {additional > 0 && <p>+{additional} more at this time</p>}
+        <span className="my-day-countdown">{timeUntil(medication.when, now)}</span>
+        {medication.content.status === 'delayed' && <span className="status-tag" data-status="delayed">Delayed</span>}
+      </> : <p>{closed ? 'Medication window closed.' : 'No upcoming medication today.'}</p>}
+    </section>
+    <section className="my-day-event card" aria-labelledby="my-day-next-meeting">
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round">
+        <path d="M3 21v-3a6 6 0 0 1 12 0v3M16 4a3 3 0 0 1 0 6M18 14a5 5 0 0 1 3 4v3M9 4a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z" />
+      </svg>
+      <div>
+        <h2 id="my-day-next-meeting">Next Event</h2>
+        {meeting?.kind === 'meeting' ? <h3>{meeting.name}</h3> : <p>No upcoming event today.</p>}
+      </div>
+      {meeting?.kind === 'meeting' && <p>
+        <span><time dateTime={meeting.scheduledAt}>{meeting.content.scheduledTime}</time> ·</span>{' '}
+        <span>{meeting.durationMinutes} min</span>
+      </p>}
+    </section>
+  </>;
+}
+
+function ItemDetails({ item, day, now }: { item: DisplayItem; day: DisplayDay; now: number }) {
+  const { details, givenTime } = item.content;
+  // For a skipped local end, display the clock change following the last valid millisecond.
+  const closedAt = item.windowEnd < now && new Date(Math.ceil(item.windowEnd / 1000) * 1000).toISOString();
+  return <>
+    <h3 data-unscheduled={item.scheduledAt ? undefined : ''}>{item.name}</h3>
+    {details && <p className="muted">{details}</p>}
+    {item.kind === 'medication' && item.status !== 'pending' && <span className="status-tag" data-status={item.status}>
+      {givenTime && item.occurredAt ? <GivenAt instant={item.occurredAt} label={givenTime} /> : statusLabels[item.status]}
+    </span>}
+    {outstanding(item) && <>
+      <span hidden id={'planned-' + item.id}>Planned time · {item.content.scheduledTime}</span>
+      <p id={'unrecorded-' + item.id} className={item.when < now ? 'rail-late' : 'sr-only'}>
+        {item.when < now ? 'Not recorded yet — check in with staff' : 'Not recorded yet'}
+      </p>
+    </>}
+    {closedAt && <p className="muted">Window closed at {plannedTime(closedAt, day.date, day.timezone)}</p>}
+  </>;
+}
+
+const Schedule = memo(function Schedule({ day, now, selectedTarget }: {
+  day: DisplayDay; now: number; selectedTarget: MyDayReminderTarget | undefined;
+}) {
+  const selectedRow = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    const row = selectedRow.current;
+    if (!selectedTarget || !row) return;
+    row.focus({ preventScroll: true });
+    row.scrollIntoView?.({ block: 'center' });
+  }, [selectedTarget]);
+
+  const { date, timezone } = day;
+  const today = clinicDate(timezone, new Date(now)) === date;
+  const entries: RailEntry[] = day.items.map(item => {
+    const target = selectedTarget?.itemId === item.id ? selectedTarget : undefined;
+    const moved = target && item.scheduledAt && item.when !== Date.parse(target.scheduledAt);
+    const description = [
+      outstanding(item) && `planned-${item.id} unrecorded-${item.id}`,
+      moved && 'my-day-reminder-time',
+    ].filter(Boolean).join(' ');
+    return {
+      key: item.id, when: railTime(item), time: item.content.scheduledTime,
+      node: item.kind === 'meeting' ? 'event' : doseNode(item.status, item.when, now),
+      rowProps: {
+        'aria-label': item.name, 'aria-describedby': description || undefined,
+        ref: target ? selectedRow : undefined, tabIndex: target ? -1 : undefined,
+      },
+      body: <>
+        <ItemDetails item={item} day={day} now={now} />
+        {moved && <p className="muted" id="my-day-reminder-time">Notification time was{' '}
+          <time dateTime={target.scheduledAt}>{plannedTime(target.scheduledAt, date, timezone)}</time>.
+        </p>}
+      </>,
+    };
+  });
+  const doses = day.items.flatMap(item => item.kind === 'medication' && item.status !== 'cancelled'
+    ? [{ key: item.id, when: item.when, node: doseNode(item.status, item.when, now) }] : []);
+  const events = day.items.flatMap(item => item.kind === 'meeting'
+    ? [{ key: item.id, when: item.when, duration: item.durationMinutes }] : []);
+  return <section aria-labelledby="my-day-schedule">
+    <div className="my-day-summary">
+      <h2 id="my-day-schedule">Today’s schedule</h2>
+      {day.scheduleStatus === 'approved' && doses.length > 0 &&
+        <p className="muted">{doses.filter(dose => dose.node === 'given').length} of {doses.length} given</p>}
+    </div>
+    <div className="card">
+      {entries.length ? <>
+        {/* My Day has no clinic window. Use the clinic day as the axis, never a dose's individual deadline. */}
+        <DaySpread date={date} timezone={timezone} window={{ start: '00:00', end: '23:59' }}
+          doses={doses} events={events} now={today ? now : undefined} />
+        <DayRail entries={entries} now={now} nowLabel={today ? plannedTime(new Date(now).toISOString(), date, timezone) : undefined} />
+      </> : <p className="muted">No items to display.</p>}
+    </div>
+  </section>;
+});
+
 function visibleSchedule(day: DisplayDay, now: number) {
-  const { medication, meeting } = nextItems(day, now);
+  const { medication, meeting, additional } = nextItems(day, now);
   return JSON.stringify([
     day.scheduleStatus,
     day.items.map(({ content, windowEnd }) => [content, windowEnd]),
     medication?.content,
+    additional,
     meeting?.content,
   ]);
 }
@@ -165,79 +272,33 @@ export function MyDay({ dayTap, onDayTapHandled }: { dayTap?: DayNotificationTap
   }, [ready, request, setRequest]);
   useDayRefresh(snapshot?.day.timezone, request, pending, setRequest);
 
-  const [, refreshClock] = useState(0);
-  const now = Date.now();
-  let upcomingWindowEnd = Infinity;
-  let closedWindow = false;
-  for (const { windowEnd } of day?.items ?? []) {
-    if (windowEnd < now) closedWindow = true;
-    else if (windowEnd >= now) upcomingWindowEnd = Math.min(upcomingWindowEnd, windowEnd);
-  }
-  useEffect(() => {
-    if (!Number.isFinite(upcomingWindowEnd)) return;
-    const timer = window.setTimeout(() => refreshClock((clock) => clock + 1), upcomingWindowEnd - Date.now() + 1);
-    return () => window.clearTimeout(timer);
-  }, [upcomingWindowEnd]);
-
-  const next = nextItems(day, now);
+  const slots = day?.items.flatMap(item => [railTime(item), item.windowEnd]).filter(Number.isFinite);
+  const now = useDisplayClock(day?.timezone ?? 'UTC', day?.date, slots);
   const updatedAt = snapshot?.updatedAt;
   const { date, timezone } = day ?? {};
   const updatedTime = useMemo(() => updatedAt && date && timezone ? plannedTime(updatedAt, date, timezone) : null,
     [updatedAt, date, timezone]);
   const selectedTarget = day && snapshot?.dayTap === activeTap ? snapshot?.selectedTarget : undefined;
-  const selectedRow = useRef<HTMLLIElement>(null);
-  useEffect(() => {
-    const row = selectedRow.current;
-    if (!selectedTarget || !row) return;
-    row.focus({ preventScroll: true });
-    row.scrollIntoView?.({ block: 'center' });
-  }, [selectedTarget]);
 
-  return <>
+  return <div className="my-day">
     <div className="page-heading">
       <div>
-        <h1>My Day</h1>
-        {day && <p className="muted"><time dateTime={day.date}>
+        {day && <p className="my-day-eyebrow muted"><time dateTime={day.date}>
           {Temporal.PlainDate.from(day.date).toLocaleString('en-US', { dateStyle: 'full' })}
         </time></p>}
+        <h1>My Day</h1>
         <p className="muted text-xs" role="status">{updatedTime && <>
           Schedule updated at <time dateTime={updatedAt}>{updatedTime}</time>
         </>}</p>
       </div>
       <button type="button" disabled={pending} onClick={refresh}>Refresh</button>
     </div>
-    {pending && !day && <p role="status">Loading your day…</p>}
+    {pending && !day && <p className="card muted" role="status">Loading your day…</p>}
     {!pending && failure && <p className="error" role="alert">Your day could not be loaded. {failure} Use Refresh to retry.</p>}
     {day && <>
       {day.scheduleStatus === 'unavailable' ? <p className="card muted">Your schedule is not available yet.</p>
-        : <div className="mb-3 grid gap-3 sm:grid-cols-2">
-          {([['medication', 'Next Medication'], ['meeting', 'Next Event']] as const).map(([kind, title]) => {
-            const item = next[kind];
-            const id = `my-day-next-${kind}`;
-            return <section key={kind} aria-labelledby={id} className="card mb-0 border-blue-200 bg-blue-50">
-              <h2 id={id} className="mb-1 text-xs font-medium text-slate-600">{title}</h2>
-              {item ? <DayItem item={item} day={day} featured />
-                : <p className="muted">{kind === 'medication' && closedWindow ? 'Medication window closed.' : `No upcoming ${kind === 'meeting' ? 'event' : kind} today.`}</p>}
-            </section>;
-          })}
-        </div>}
-      <section aria-labelledby="my-day-schedule" className="card">
-        <h2 id="my-day-schedule">Today’s schedule</h2>
-        {day.items.length ? <ol className="daily-list -mx-3 -mb-3">
-          {day.items.map((item) => {
-            const target = selectedTarget?.itemId === item.id ? selectedTarget : undefined;
-            const moved = target && item.scheduledAt && Date.parse(item.scheduledAt) !== Date.parse(target.scheduledAt);
-            return <li key={item.id} aria-label={item.name} aria-describedby={moved ? 'my-day-reminder-time' : undefined}
-              ref={target ? selectedRow : undefined} tabIndex={target ? -1 : undefined}
-              className={`px-3 last:pb-3${item.kind === 'meeting' ? ' bg-indigo-50 last:rounded-b-lg' : ''}${target ? ' outline-2 -outline-offset-2 outline-blue-700' : ''}`}>
-              <DayItem item={item} day={day} closed={item.windowEnd < now} />
-              {moved && <p className="muted mt-1" id="my-day-reminder-time">Notification time was{' '}
-                <time dateTime={target.scheduledAt}>{plannedTime(target.scheduledAt, day.date, day.timezone)}</time>.
-              </p>}
-            </li>;
-          })}
-        </ol> : <p className="muted">No items to display.</p>}
-      </section>
+        : <NextItems day={day} now={now} />}
+      <Schedule day={day} now={now} selectedTarget={selectedTarget} />
     </>}
-  </>;
+  </div>;
 }
