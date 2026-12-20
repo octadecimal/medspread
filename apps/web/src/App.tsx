@@ -192,11 +192,29 @@ type AppShellProps = {
   onNotificationTap: (data: NotificationTapData) => void;
 };
 
+function useBarHeight(property: string) {
+  const ref = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const bar = ref.current!;
+    const root = document.documentElement;
+    const measure = () => root.style.setProperty(property, bar.getBoundingClientRect().height + 'px');
+    measure();
+    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure);
+    observer?.observe(bar, { box: 'border-box' });
+    return () => {
+      observer?.disconnect();
+      root.style.removeProperty(property);
+    };
+  }, [property]);
+  return ref;
+}
+
 function PatientApp({ accountControls, error, username, dayTap, clearDayTap, onNotificationTap }: AppShellProps & {
   dayTap: DayNotificationTap | undefined; clearDayTap(): void;
 }) {
   const main = useRef<HTMLElement>(null);
-  const navigation = useRef<HTMLElement>(null);
+  const header = useBarHeight('--app-header-height');
+  const navigation = useBarHeight('--patient-nav-height');
   const { pathname } = useLocation();
   const settingsRoute = useMatch('/settings');
   const preferences = useNotificationPreferences(settingsRoute !== null);
@@ -204,44 +222,34 @@ function PatientApp({ accountControls, error, username, dayTap, clearDayTap, onN
   const nativeDevice = useNativeNotifications(username, onNotificationTap);
   const webDevice = useWebNotifications(username, config.data.get({ noproxy: true })?.webPush);
   useEffect(() => { main.current?.focus(); }, [pathname]);
-  useLayoutEffect(() => {
-    const bar = navigation.current!;
-    const root = document.documentElement;
-    const measure = () => root.style.setProperty('--patient-nav-height', bar.offsetHeight + 'px');
-    measure();
-    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure);
-    observer?.observe(bar, { box: 'border-box' });
-    return () => {
-      observer?.disconnect();
-      root.style.removeProperty('--patient-nav-height');
-    };
-  }, []);
   return <>
-    <header className="masthead"><div className="shell">
-      <Link className="brand" to="/">medspread</Link>{accountControls}
-    </div></header>
-    <nav ref={navigation} className="patient-navigation" aria-label="Patient navigation">
-      <NavLink end className="nav-link" to="/">
-        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round">
-          <rect x="3.5" y="5.5" width="17" height="15" rx="2" />
-          <path d="M8 3.5v4m8-4v4M4 10h16" />
-        </svg>
-        <span>My Day</span>
-      </NavLink>
-      <NavLink className="nav-link" to="/requests">
-        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinejoin="round">
-          <path d="M4 5.5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9l-5 3v-3a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1Z" />
-        </svg>
-        <span>Requests</span>
-      </NavLink>
-      <NavLink className="nav-link patient-settings-link" to="/settings" aria-label="Settings">
-        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinejoin="round">
-          <path d="M10 3h4l.6 2.5 1.6.9 2.5-.7 2 3.4-1.9 1.8v2.2l1.9 1.8-2 3.4-2.5-.7-1.6.9L14 21h-4l-.6-2.5-1.6-.9-2.5.7-2-3.4 1.9-1.8v-2.2L3.3 9.1l2-3.4 2.5.7 1.6-.9z" />
-          <circle cx="12" cy="12" r="3" />
-        </svg>
-        <span>Settings</span>
-      </NavLink>
-    </nav>
+    <header className="app-header" ref={header}>
+      <div className="masthead"><div className="shell">
+        <Link className="brand" to="/">medspread</Link>{accountControls}
+      </div></div>
+      <nav ref={navigation} className="patient-navigation" aria-label="Patient navigation">
+        <NavLink end className="nav-link" to="/">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round">
+            <rect x="3.5" y="5.5" width="17" height="15" rx="2" />
+            <path d="M8 3.5v4m8-4v4M4 10h16" />
+          </svg>
+          <span>My Day</span>
+        </NavLink>
+        <NavLink className="nav-link" to="/requests">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinejoin="round">
+            <path d="M4 5.5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9l-5 3v-3a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1Z" />
+          </svg>
+          <span>Requests</span>
+        </NavLink>
+        <NavLink className="nav-link patient-settings-link" to="/settings" aria-label="Settings">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinejoin="round">
+            <path d="M10 3h4l.6 2.5 1.6.9 2.5-.7 2 3.4-1.9 1.8v2.2l1.9 1.8-2 3.4-2.5-.7-1.6.9L14 21h-4l-.6-2.5-1.6-.9-2.5.7-2-3.4 1.9-1.8v-2.2L3.3 9.1l2-3.4 2.5.7 1.6-.9z" />
+            <circle cx="12" cy="12" r="3" />
+          </svg>
+          <span>Settings</span>
+        </NavLink>
+      </nav>
+    </header>
     <main className="shell content patient-content max-w-2xl" ref={main} tabIndex={-1}>
       {error}
       <Routes>
@@ -287,7 +295,8 @@ function StaffApp({ active, admin, username, accountControls, error, onNotificat
   const nativeDevice = useNativeNotifications(username, onNotificationTap);
   const webDevice = useWebNotifications(username, runtime?.webPush);
   const main = useRef<HTMLElement>(null);
-  const navigation = useRef<HTMLElement>(null);
+  const header = useBarHeight('--app-header-height');
+  const navigation = useBarHeight('--staff-nav-height');
   const { pathname, hash } = useLocation();
   const previousPath = useRef(pathname);
 
@@ -301,26 +310,11 @@ function StaffApp({ active, admin, username, accountControls, error, onNotificat
       main.current?.focus({ preventScroll: true });
       window.scrollTo(0, 0);
     }
-  }, [hash, pathname]);
-
-  useLayoutEffect(() => {
-    const bar = navigation.current!;
-    const root = document.documentElement;
-    const measure = () => {
-      if (bar.offsetHeight) root.style.setProperty('--staff-nav-height', bar.offsetHeight + 'px');
-    };
-    measure();
-    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure);
-    observer?.observe(bar, { box: 'border-box' });
-    return () => {
-      observer?.disconnect();
-      root.style.removeProperty('--staff-nav-height');
-    };
-  }, []);
+  }, [hash, navigation, pathname]);
 
   return (
     <ClinicSession.Provider value={clinic.session}>
-      <header className="masthead">
+      <header className="app-header masthead" ref={header}>
         <div className="shell staff-header">
           <Link className="brand" to="/">medspread</Link>
           <nav className="tabs staff-header-tabs" aria-label="Main navigation">

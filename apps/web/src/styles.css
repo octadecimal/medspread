@@ -84,6 +84,22 @@
 
 @layer components {
   .shell { @apply mx-auto w-full px-4; max-width: 1232px; }
+  html:has(.app-header) {
+    scroll-padding-top: calc(var(--app-header-height, 0px) + var(--patient-context-height, 0px) + env(safe-area-inset-top) + .375rem);
+  }
+  .app-header {
+    position: sticky;
+    top: env(safe-area-inset-top);
+    z-index: 10;
+    background: var(--paper);
+  }
+  .app-header::before {
+    content: "";
+    position: absolute;
+    inset: auto 0 100%;
+    height: env(safe-area-inset-top);
+    background: var(--paper);
+  }
   .masthead { border-bottom: 1px solid var(--line); background: var(--surface); }
   .masthead .shell { display: flex; min-height: 59px; align-items: center; flex-wrap: wrap; gap: 4px 1rem; }
   .staff-header { container-type: inline-size; }

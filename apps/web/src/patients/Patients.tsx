@@ -16,6 +16,7 @@ import { formatWindow } from '../time';
 import { RouteError } from '../RouteError';
 import { PatientPanel, patientTabs, PatientTabs, patientTabLabel, patientUrl, type PatientTab } from './patient-tabs';
 import { PatientActivity } from './PatientActivity';
+import { PatientContext } from './PatientContext';
 import { PatientWeek } from './PatientWeek';
 
 const firstDay = Temporal.PlainDate.from('0001-01-01');
@@ -301,38 +302,42 @@ function PatientDetails({ patient, active, routeDate, missingTab, reload, onSave
   </>;
   return <>
     {(missingTab || (date && routeDate === null)) && <Navigate to={patientUrl(patient.id, active, date)} replace />}
-    <header className="patient-day-header">
-      <PatientInitials name={patient.name} />
-      <div className="patient-heading-info">
-        <h1 className="patient-heading" ref={heading} tabIndex={-1}>{patient.name}</h1>
-        <div className="patient-heading-meta">
-          {patient.username && <span>Username {patient.username}</span>}
-          {dayWindow?.date === date
-            ? <span>{dayWindow.windowSource === 'day' ? 'Daily window' : 'Medication window'} {formatWindow(dayWindow.medicationWindow)}</span>
-            : patient.medicationWindow ? <span>Patient default window {formatWindow(patient.medicationWindow)}</span>
-            : clinic && <span>Clinic default window {formatWindow(clinic.medicationWindow)}</span>}
-          {patient.archivedAt && <span>Archived</span>}
+    <PatientContext>
+      <div className="patient-day-header">
+        <div className="patient-profile">
+          <PatientInitials name={patient.name} />
+          <div className="patient-heading-info">
+            <h1 className="patient-heading" ref={heading} tabIndex={-1}>{patient.name}</h1>
+            <div className="patient-heading-meta">
+              {patient.username && <span>Username {patient.username}</span>}
+              {dayWindow?.date === date
+                ? <span>{dayWindow.windowSource === 'day' ? 'Daily window' : 'Medication window'} {formatWindow(dayWindow.medicationWindow)}</span>
+                : patient.medicationWindow ? <span>Patient default window {formatWindow(patient.medicationWindow)}</span>
+                : clinic && <span>Clinic default window {formatWindow(clinic.medicationWindow)}</span>}
+              {patient.archivedAt && <span className="patient-archived">Archived</span>}
+            </div>
+          </div>
         </div>
+        {active !== 'Activity' && <div className="patient-date-controls">
+          <div className="patient-stepper" role="group" aria-label="Date navigation">
+            <button type="button" aria-label={'Previous ' + unit} disabled={!start || start.equals(firstDay)}
+              onClick={() => moveDate(-1)}><span aria-hidden="true">‹</span></button>
+            <input aria-label="Patient day" type="date" min="0001-01-01" max="9999-12-31" value={date} onChange={(event) => {
+              const next = event.target.value;
+              if (next !== date && validDate(next)) void navigate(patientUrl(patient.id, active, next));
+            }} />
+            <button type="button" aria-label={'Next ' + unit} disabled={!start || start.equals(limit)}
+              onClick={() => moveDate(1)}><span aria-hidden="true">›</span></button>
+          </div>
+          <button className="ghost" type="button" disabled={!clinic} onClick={() => {
+            if (clinic) void navigate(patientUrl(patient.id, active, clinicDate(clinic.timezone, new Date())));
+          }}>Today</button>
+        </div>}
       </div>
-      {active !== 'Activity' && <div className="patient-date-controls">
-        <div className="patient-stepper" role="group" aria-label="Date navigation">
-          <button type="button" aria-label={'Previous ' + unit} disabled={!start || start.equals(firstDay)}
-            onClick={() => moveDate(-1)}><span aria-hidden="true">‹</span></button>
-          <input aria-label="Patient day" type="date" min="0001-01-01" max="9999-12-31" value={date} onChange={(event) => {
-            const next = event.target.value;
-            if (next !== date && validDate(next)) void navigate(patientUrl(patient.id, active, next));
-          }} />
-          <button type="button" aria-label={'Next ' + unit} disabled={!start || start.equals(limit)}
-            onClick={() => moveDate(1)}><span aria-hidden="true">›</span></button>
-        </div>
-        <button className="ghost" type="button" disabled={!clinic} onClick={() => {
-          if (clinic) void navigate(patientUrl(patient.id, active, clinicDate(clinic.timezone, new Date())));
-        }}>Today</button>
-      </div>}
-    </header>
-    <PatientTabs active={active} select={(next) => {
-      if (next !== active) void navigate(patientUrl(patient.id, next, date));
-    }} />
+      <PatientTabs active={active} select={(next) => {
+        if (next !== active) void navigate(patientUrl(patient.id, next, date));
+      }} />
+    </PatientContext>
     <PatientWorkspaces key={date} patient={patient} date={date} active={active} canCreate={Boolean(clinic)} weekStart={start?.toString() ?? ''}
       timezone={clinic?.timezone ?? 'UTC'}
       patientSettings={defaults} onWindowRead={setDayWindow} onPatientChanged={reload} onDayChanged={onDayChanged} />

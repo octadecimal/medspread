@@ -1,0 +1,67 @@
+import { randomUUID } from 'node:crypto';
+import type { Patient } from '@medspread/contracts';
+import { expect } from '@playwright/test';
+import { test } from './patient-fixtures';
+
+for (const viewport of [{ width: 1280, height: 480 }, { width: 390, height: 520 }, { width: 320, height: 520 }]) {
+  test.describe('Patient context at ' + viewport.width + 'px', () => {
+    test.use({ viewport, hasTouch: viewport.width < 500 });
+
+    test('keeps identity, section navigation and date controls at the top while reading', async ({ page, trackPatient }, testInfo) => {
+      await expect(await page.request.post('/api/auth/login', { data: { username: 'test.doctor', password: 'test' } })).toBeOK();
+      const weekStart = '2026-12-01';
+      const name = 'Avery Morgan';
+      const response = await page.request.post('/api/patients', {
+        data: { name, password: 'test', medicationWindow: { start: '09:00', end: '18:00' }, idempotencyKey: randomUUID() },
+      });
+      await expect(response).toBeOK();
+      const { id }: Patient = await response.json();
+      trackPatient(id);
+      await page.goto('/patients/' + id + '/week?date=' + weekStart);
+      const heading = page.getByRole('heading', { name, exact: true });
+      const windowLabel = page.getByText(/Patient default window/);
+      const tabs = page.getByRole('tablist', { name: 'Patient day sections' });
+      const active = tabs.getByRole('tab', { name: 'Week' });
+      const date = page.getByLabel('Patient day', { exact: true });
+      const next = page.getByRole('button', { name: 'Next week' });
+      const masthead = page.getByRole('banner');
+      await expect(windowLabel).toBeVisible();
+      await expect(active).toHaveAttribute('aria-selected', 'true');
+      await expect(page.getByRole('tabpanel')).toContainText('Dec 7');
+      const expandedTitle = await heading.evaluate(element => getComputedStyle(element).fontSize);
+      const documentHeight = await page.evaluate(() => document.documentElement.scrollHeight);
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      await expect.poll(async () => (await heading.boundingBox())!.y).toBeGreaterThanOrEqual((await masthead.boundingBox())!.height - 1);
+      expect(await heading.evaluate(element => parseFloat(getComputedStyle(element).fontSize))).toBeLessThan(parseFloat(expandedTitle));
+      await expect(windowLabel).toBeHidden();
+      expect(await heading.evaluate(element => element.scrollHeight - element.clientHeight)).toBeLessThan(3);
+      await expect(active).toBeInViewport({ ratio: 1 });
+      await expect(date).toBeInViewport({ ratio: 1 });
+      await expect(next).toBeInViewport({ ratio: 1 });
+      const today = page.getByRole('button', { name: 'Today', exact: true });
+      const dateBox = (await date.boundingBox())!;
+      const todayBox = (await today.boundingBox())!;
+      const dateCenter = dateBox.y + dateBox.height / 2;
+      const todayCenter = todayBox.y + todayBox.height / 2;
+      expect(Math.abs(dateCenter - todayCenter)).toBeLessThan(2);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewport.width);
+      expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(documentHeight);
+      await page.screenshot({ path: testInfo.outputPath('compact.png') });
+
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await expect(windowLabel).toBeVisible();
+      await expect(heading).toHaveCSS('font-size', expandedTitle);
+      const entry = page.getByRole('button', { name: /Saturday, December 5/ });
+      await entry.evaluate(element => element.scrollIntoView({ block: 'start' }));
+      await expect(windowLabel).toBeHidden();
+      const tabBox = (await tabs.boundingBox())!;
+      expect((await entry.boundingBox())!.y).toBeGreaterThanOrEqual(tabBox.y + tabBox.height);
+      await next.click();
+      await expect(date).toHaveValue('2026-12-08');
+      await active.press('ArrowRight');
+      await expect(tabs.getByRole('tab', { name: 'Activity' })).toBeFocused();
+      await expect(page).toHaveURL(/\/activity\?date=2026-12-08$/);
+      await expect(date).toHaveCount(0);
+    });
+  });
+}
