@@ -1,6 +1,6 @@
 import type { Immutable } from '@hookstate/core';
 import { Temporal } from '@js-temporal/polyfill';
-import { useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router';
 import type {
   AssignedMeeting, DayEdit, DayEditResult, DayPlan, DayRefreshChange, DaySource, EditScope, FieldError, LocalWindow, Medication, Meeting, Patient,
@@ -433,10 +433,13 @@ function useOngoingSettings(path: string, date: string, enabled: boolean, onPati
   };
 }
 
-export function DayWorkspace({ patient, date, canCreate, active, patientSettings, onPatientChanged, onDayChanged }: {
+export type DayWindow = Pick<Immutable<DayPlan>, 'date' | 'medicationWindow' | 'windowSource'>;
+
+export function DayWorkspace({ patient, date, canCreate, active, patientSettings, onPatientChanged, onDayChanged, onWindowRead }: {
   patient: Patient; date: string; canCreate: boolean; active: PatientTab;
   patientSettings?: ReactNode; onPatientChanged: () => void;
   onDayChanged?: () => void;
+  onWindowRead?: (window: DayWindow | null) => void;
 }) {
   const navigate = useNavigate();
   const [visited, setVisited] = useState(() => new Set([active]));
@@ -448,6 +451,11 @@ export function DayWorkspace({ patient, date, canCreate, active, patientSettings
   const resource = useDay(path, Boolean(date));
   const write = useRecordWrite(refresh);
   const day = resource.data.get({ noproxy: true });
+  const medicationWindow = day?.medicationWindow;
+  const windowSource = day?.windowSource;
+  useEffect(() => {
+    onWindowRead?.(medicationWindow && windowSource ? { date, medicationWindow, windowSource } : null);
+  }, [date, medicationWindow, onWindowRead, windowSource]);
   const failure = resource.failure.get();
   const missing = resource.status.get() === 404;
   const loading = resource.loading.get();

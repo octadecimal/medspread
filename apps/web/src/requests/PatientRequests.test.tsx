@@ -1,5 +1,5 @@
 import type { CareRequest } from '@medspread/contracts';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { PatientRequests } from './PatientRequests';
 import { MemoryRouter } from 'react-router';
@@ -31,6 +31,7 @@ it('refreshes history on open, change and reconnect while preserving a draft and
     id: 'request', patientName: 'Test Patient', recipient, message: 'Original request',
     status: 'sent', createdAt: '2026-11-27T12:00:00Z',
   };
+  const newerCompleted = { ...item, id: 'newer', message: 'Newer completed request', status: 'completed' } as const;
   let history = [item];
   let finishStale: ((response: Response) => void) | undefined;
   let holdNextRead = false;
@@ -51,12 +52,16 @@ it('refreshes history on open, change and reconnect while preserving a draft and
   expect(streams.map(({ url }) => url)).toEqual(['/api/me/requests/events']);
   const stream = streams[0]!;
 
-  history = [{ ...item, status: 'in-progress' }];
+  history = [newerCompleted, { ...item, status: 'in-progress' }];
   await act(async () => { stream.dispatchEvent(new Event('open')); });
   expect(fetchRequests).toHaveBeenCalledOnce();
   expect(screen.getByText('In progress', { exact: true })).toBeTruthy();
+  expect(within(screen.getByRole('list', { name: 'Request history' })).getAllByRole('listitem')[0]?.textContent)
+    .toContain(item.message);
   expect(screen.getByRole('button', { name: 'Meal replacement' })).toBeTruthy();
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Message staff' })); });
+  expect(screen.getByRole('button', { name: 'Message staff', pressed: true })).toBeTruthy();
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Meal replacement' }).disabled).toBe(true);
   const draft = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message' });
   fireEvent.change(screen.getByRole('combobox', { name: 'Staff member' }), { target: { value: recipient.id } });
   fireEvent.change(draft, { target: { value: 'A draft to keep' } });

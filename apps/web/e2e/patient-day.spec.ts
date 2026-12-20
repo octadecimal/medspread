@@ -164,7 +164,10 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
   await expect(page.getByText('Care team check-in', { exact: true })).toBeVisible();
 
   await page.getByRole('link', { name: 'Patients', exact: true }).click();
-  await button('Add patient').click();
+  await button('Add patient').press('Enter');
+  await expect(page.getByRole('textbox', { name: 'Patient name' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('textbox', { name: 'Username' })).toBeFocused();
   await page.getByLabel('Patient name').fill('Taylor Example');
   await page.getByLabel('Password', { exact: true }).fill('test');
   const creatingPatient = page.waitForResponse((response) => response.request().method() === 'POST'
@@ -366,7 +369,9 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
     await expect(dose(ordinal).getByText(outcome, { exact: true })).toBeVisible();
   }
   await back.click();
-  await expect(patientRow.getByText('1 delayed · 1 missed · 1 refused')).toBeVisible();
+  for (const status of ['1 delayed', '1 missed', '1 refused']) {
+    await expect(patientRow.getByText(status, { exact: true })).toBeVisible();
+  }
   await openPatient();
 
   await dose(2).getByRole('button', { name: 'Correct' }).click();
@@ -374,7 +379,8 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
   await dialog.getByRole('button', { name: 'Save correction' }).click();
   await expect(dose(2).getByText('Missed', { exact: true })).toBeVisible();
   await back.click();
-  await expect(patientRow.getByText('2 missed · 1 refused')).toBeVisible();
+  await expect(patientRow.getByText('2 missed', { exact: true })).toBeVisible();
+  await expect(patientRow.getByText('1 refused', { exact: true })).toBeVisible();
   await expect(patientRow.getByText('1 of 4 given')).toBeVisible();
   await openPatient();
 
@@ -398,20 +404,14 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
   await page.screenshot({ path: testInfo.outputPath('daily-desktop.png'), fullPage: true });
   await back.click();
   const name = patientRow.getByText('Taylor Example', { exact: true });
-  const defaultWindow = patientRow.getByText('Uses clinic window');
-  const bar = patientRow.locator('progress');
-  await expect(name).toHaveCSS('text-align', 'left');
-  await expect(defaultWindow).toHaveCSS('text-align', 'right');
-  await expect(bar).toHaveCSS('width', '110px');
-  await expect(page.getByText("Today's doses", { exact: true })).toBeVisible();
-  expect((await bar.boundingBox())!.x).toBeGreaterThan((await defaultWindow.boundingBox())!.x + (await defaultWindow.boundingBox())!.width);
+  const spread = patientRow.getByRole('img', { name: /timed doses/ });
+  const count = patientRow.getByText('1 of 4 given', { exact: true });
+  await expect(spread).toBeVisible();
+  await expect(patientRow.locator('progress')).toHaveCount(0);
+  expect((await spread.boundingBox())!.x).toBeGreaterThan((await name.boundingBox())!.x);
+  expect((await count.boundingBox())!.x).toBeGreaterThan((await spread.boundingBox())!.x);
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.getByText("Today's doses", { exact: true })).toBeHidden();
-  const windowBox = (await defaultWindow.boundingBox())!;
-  const barBox = (await bar.boundingBox())!;
-  expect((await name.boundingBox())!.x).toBeLessThan(windowBox.x);
-  expect(windowBox.y).toBeLessThan(barBox.y);
-  expect(windowBox.x + windowBox.width).toBeCloseTo(barBox.x + barBox.width);
+  expect((await spread.boundingBox())!.y).toBeGreaterThan((await name.boundingBox())!.y);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   await openPatient();
   await expect(checklist.getByRole('listitem')).toHaveCount(4);
@@ -429,6 +429,7 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
   await page.getByLabel('Patient day', { exact: true }).fill(activeDay);
   await expect(tab('Settings')).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('tabpanel', { name: 'Settings' }).getByText('8:30 AM – 6:00 PM · UTC', { exact: true })).toBeVisible();
+  await expect(page.getByText('Daily window 8:30 AM – 6:00 PM', { exact: true })).toBeVisible();
   await tab('Schedule').click();
   await dose(1).getByRole('button', { name: 'View record' }).click();
   await expect(dialog.getByText(actual)).toHaveCount(2);
@@ -445,8 +446,20 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
   await button('Save patient').click();
   await expect(button('Save patient')).toHaveCount(0);
   await back.click();
-  await expect(patientRow.getByText('8:00 AM – 7:00 PM')).toBeVisible();
+  await expect(patientRow).toHaveAccessibleDescription(/Patient default window 8:00 AM – 7:00 PM/);
   await expect(patientRow.getByText('1 of 4 given')).toBeVisible();
+
+  await openPatient();
+  await tab('Settings').click();
+  await button('Archive patient').click();
+  await expect(button('Confirm archive')).toBeVisible();
+  await button('Confirm archive').click();
+  await expect(button('Archive patient')).toHaveCount(0);
+  await tab('Schedule').click();
+  await expect(checklist.getByRole('listitem')).toHaveCount(4);
+  await back.click();
+  await expect(patientRow.getByText('Archived', { exact: true })).toBeVisible();
+  await expect(patientRow).toBeFocused();
 });
 
 test('reveals the first invalid medication field and saves row drafts across tabs', async ({ page }) => {

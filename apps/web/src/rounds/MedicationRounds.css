@@ -1,0 +1,94 @@
+.rounds-page {
+  overflow-wrap: anywhere;
+}
+
+.rounds-page .rounds-time {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .25rem .75rem;
+  margin: 1.25rem 0 .5rem;
+}
+
+.rounds-page .rounds-time h2 {
+  margin: 0;
+  font: 500 1.375rem var(--serif);
+  font-variant-numeric: tabular-nums;
+}
+
+.rounds-page .rounds-time h2 span {
+  font: 500 .875rem var(--sans);
+}
+
+.rounds-page .rounds-card {
+  padding-block: 0;
+}
+
+.rounds-page .rounds-card[data-late="true"] {
+  border-color: var(--ember-200);
+}
+
+.rounds-page .rounds-list > li {
+  padding-block: .75rem;
+}
+
+.rounds-page .rounds-list > li + li {
+  border-top: 1px solid var(--line);
+}
+
+.rounds-page .rounds-dose,
+.rounds-page .rounds-dose-action {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem 1rem;
+}
+
+.rounds-page .rounds-person {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+}
+
+.rounds-page .rounds-avatar {
+  display: grid;
+  place-items: center;
+  min-width: 1.875rem;
+  min-height: 1.875rem;
+  padding: .125rem .25rem;
+  border-radius: var(--r-full);
+  background: var(--pine-50);
+  color: var(--pine-700);
+  font-size: .75rem;
+  font-weight: 650;
+}
+
+.rounds-page .rounds-list a {
+  color: var(--pine-700);
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: .15em;
+}
+
+.rounds-page .rounds-dose-details p {
+  margin-top: .25rem;
+}
+
+@media (max-width: 40rem), (pointer: coarse) {
+  .rounds-page .rounds-dose-action,
+  .rounds-page .rounds-dose-action button {
+    width: 100%;
+  }
+
+  .rounds-page .rounds-dose-action button,
+  .rounds-page input[type="date"] {
+    min-height: 46px;
+  }
+
+  .rounds-page .rounds-list a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}

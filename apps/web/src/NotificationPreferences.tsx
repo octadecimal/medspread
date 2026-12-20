@@ -79,9 +79,9 @@ export function NotificationPreferences({ preferences }: { preferences: ReturnTy
   return <>
     {failure ? <LoadError message={failure} retry={retry} />
       : !settings || loading ? <p role="status">Loading notification preferences…</p>
-        : sections.map(({ id, title, rows }) => <section key={id} className="card" aria-labelledby={id}>
+        : sections.map(({ id, title, rows }) => <section key={id} className="card account-card" aria-labelledby={id}>
           <h2 id={id}>{title}</h2>
-          {rows.map(([key, label, subtitle]) => <label key={key} className="flex min-h-[48px] cursor-pointer items-center gap-3 py-1">
+          <div className="account-options">{rows.map(([key, label, subtitle]) => <label key={key} className="flex min-h-[48px] cursor-pointer items-center gap-3 py-2">
             <input type="checkbox" className="size-[18px] min-h-0 shrink-0 p-0" checked={settings[key]}
               aria-labelledby={`reminder-${key}-label`} aria-describedby={`reminder-${key}-subtitle`}
               onChange={(event) => void save(key, event.currentTarget.checked)} />
@@ -89,7 +89,7 @@ export function NotificationPreferences({ preferences }: { preferences: ReturnTy
               <span className="block" id={`reminder-${key}-label`}>{label}</span>
               <span className="muted block text-[0.875em] font-normal" id={`reminder-${key}-subtitle`}>{subtitle}</span>
             </span>
-          </label>)}
+          </label>)}</div>
         </section>)}
     {saving && <p role="status">Saving reminder preferences…</p>}
     {saveError && <p className="error" role="alert">{saveError}</p>}
@@ -101,7 +101,7 @@ export function DeviceNotificationSettings({ device }: {
 }) {
   if (!device) return null;
   const android = isAndroidApp();
-  return <section className="card" aria-labelledby="push-notifications-heading">
+  return <section className="card account-card" aria-labelledby="push-notifications-heading">
     <h2 id="push-notifications-heading">Push notifications</h2>
     <div aria-live="polite">
       {device.status === 'checking' && <p>Checking notification availability…</p>}
@@ -117,6 +117,6 @@ export function DeviceNotificationSettings({ device }: {
       {device.status === 'failed' && <p className="error">Could not enable notifications. Try again.</p>}
     </div>
     {(device.status === 'prompt' || device.status === 'permission' || device.status === 'failed' || device.status === 'blocked') &&
-      <div><button type="button" onClick={device.enable}>Enable notifications on this device</button></div>}
+      <div className="account-actions"><button className="primary" type="button" onClick={device.enable}>Enable notifications on this device</button></div>}
   </section>;
 }

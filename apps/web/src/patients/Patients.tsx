@@ -6,8 +6,11 @@ import { memo, useEffect, useId, useMemo, useRef, useState, type ComponentProps,
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
 import { Breadcrumb } from '../Breadcrumb';
 import { LoadError, useResource } from '../catalog/resource';
-import { DayWorkspace, readWindow, WindowFields } from '../days/day-settings';
+import { DayWorkspace, readWindow, WindowFields, type DayWindow } from '../days/day-settings';
 import { clinicDate, useRecordWrite } from '../days/day-store';
+import { DaySpread } from '../days/day-spread';
+import { doseNode } from '../days/day-rail';
+import { useDisplayClock } from '../days/display-clock';
 import { summarizeDoses } from '../days/dose-summary';
 import { formatWindow } from '../time';
 import { RouteError } from '../RouteError';
@@ -28,20 +31,33 @@ function validDate(date: string) {
   }
 }
 
-function DoseProgress({ day }: { day: Immutable<DaySummary> }) {
-  const { doses, given, attention } = summarizeDoses(day);
-  const total = doses.length;
+function PatientInitials({ name }: { name: string }) {
+  const initials = name.trim().split(/\s+/).slice(0, 2)
+    .map((word) => Array.from(word)[0] ?? '').join('').toLocaleUpperCase();
+  return <span className="patient-avatar" aria-hidden="true">{initials}</span>;
+}
 
+function DoseProgress({ day, now }: { day: Immutable<DaySummary>; now: number }) {
+  const { doses, given, attention } = summarizeDoses(day);
+  const dots = doses.map(({ obligation, status }, index) => {
+    const when = obligation?.currentPlannedAt ? Date.parse(obligation.currentPlannedAt) : Infinity;
+    return { key: obligation?.id ?? 'unplaced-' + index, when, node: doseNode(status, when, now) };
+  });
+  const late = dots.filter(({ node }) => node === 'overdue').length;
   return <>
-    <span>{total ? `${given} of ${total} given` : 'No doses'}</span>
-    {total > 0 && <progress aria-hidden="true" data-complete={given === total} value={given} max={total} />}
-    {attention.length > 0 && <span className="patient-attention">{attention.join(' · ')}</span>}
+    <DaySpread date={day.date} timezone={day.timezone} doses={dots} now={now} />
+    <span className="patient-given">{doses.length ? `${given} of ${doses.length} given` : 'No doses'}</span>
+    {(late > 0 || attention.length > 0) && <span className="patient-exceptions">
+      {late > 0 && <span className="patient-attention">{late} past planned time</span>}
+      {attention.map((label) => <span className="patient-attention" key={label}
+        data-tone={label.endsWith('missed') ? 'missed' : label.endsWith('refused') ? 'refused' : undefined}>{label}</span>)}
+    </span>}
   </>;
 }
 
-const PatientRow = memo(function PatientRow({ patient, today, clinicStatus, revision, summary, batchLoading }: {
+const PatientRow = memo(function PatientRow({ patient, today, clinicStatus, revision, summary, batchLoading, now }: {
   patient: Patient; today: string; clinicStatus: string; revision: number;
-  summary?: Immutable<PatientDaySummary>; batchLoading: boolean;
+  summary?: Immutable<PatientDaySummary>; batchLoading: boolean; now: number;
 }) {
   const archived = Boolean(patient.archivedAt);
   const [targetedDate, setTargetedDate] = useState('');
@@ -66,14 +82,19 @@ const PatientRow = memo(function PatientRow({ patient, today, clinicStatus, revi
   return <li>
     <Link className="patient-row" id={'patient-row-' + patient.id} aria-label={patient.name}
       aria-describedby={`${descriptionId}-window ${descriptionId}-summary`} to={patientUrl(patient.id, 'Schedule', today)}>
-      <span className="patient-name">{patient.name}</span>
-      <span className="patient-window muted" id={descriptionId + '-window'}>
-        {patient.medicationWindow ? formatWindow(patient.medicationWindow) : 'Uses clinic window'}
+      <span className="patient-identity"><PatientInitials name={patient.name} /><span className="patient-name">{patient.name}</span></span>
+      <span className="sr-only" id={descriptionId + '-window'}>
+        {patient.medicationWindow ? 'Patient default window ' + formatWindow(patient.medicationWindow) : 'Uses clinic window'}
       </span>
-      <span className="patient-progress" id={descriptionId + '-summary'}>
-        {archived ? 'Archived' : !today ? clinicStatus : loading ? 'Loading doses…' : missing ? 'No schedule yet'
-          : unavailable ? 'Dose summary unavailable' : day && <DoseProgress day={day} />}
-      </span>
+      <div className="patient-progress" id={descriptionId + '-summary'}>
+        {archived ? <span className="patient-row-state">Archived</span>
+          : !today ? <span className="patient-row-state">{clinicStatus}</span>
+          : loading ? <span className="patient-row-state">Loading doses…</span>
+          : missing ? <span className="patient-row-state">No schedule yet</span>
+          : unavailable ? <span className="patient-row-state patient-attention">Dose summary unavailable</span>
+          : day && <DoseProgress day={day} now={now} />}
+      </div>
+      <span className="patient-row-arrow" aria-hidden="true">›</span>
     </Link>
     {unavailable && <div className="patient-retry">
       <button type="button" aria-label={'Retry dose summary for ' + patient.name} onClick={() => {
@@ -84,8 +105,9 @@ const PatientRow = memo(function PatientRow({ patient, today, clinicStatus, revi
   </li>;
 });
 
-function PatientRows({ rows, today, clinicStatus, dayRevisions }: {
-  rows: readonly Patient[]; today: string; clinicStatus: string; dayRevisions: Record<string, number>;
+function PatientRows({ rows, today, clinicStatus, dayRevisions, now }: {
+  rows: readonly Patient[]; today: string; clinicStatus: string;
+  dayRevisions: Record<string, number>; now: number;
 }) {
   const path = '/patient-day-summaries?date=' + today;
   const resource = useResource<PatientDaySummary[]>(path, [], Boolean(today) && rows.some((row) => !row.archivedAt));
@@ -95,7 +117,7 @@ function PatientRows({ rows, today, clinicStatus, dayRevisions }: {
   const summaries = useMemo(() => new Map(results.map((summary) => [summary.patientId, summary])), [results]);
   return <ul aria-label="Patients">
     {rows.map((row) => <PatientRow key={row.id} patient={row} today={today}
-      clinicStatus={clinicStatus} revision={dayRevisions[row.id] ?? 0}
+      clinicStatus={clinicStatus} now={now} revision={dayRevisions[row.id] ?? 0}
       batchLoading={!row.archivedAt && loading} summary={loading || failure ? undefined : summaries.get(row.id)} />)}
   </ul>;
 }
@@ -108,6 +130,10 @@ function PatientForm({ patient, reload, onSaved, onCancel }: {
 }) {
   const write = useRecordWrite(reload);
   const [original] = useState(patient);
+  const nameField = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!original) nameField.current?.focus();
+  }, [original]);
   const [name, setName] = useState(original?.name ?? '');
   const [customUsername, setCustomUsername] = useState<string>();
   const usernameHint = useId();
@@ -136,7 +162,7 @@ function PatientForm({ patient, reload, onSaved, onCancel }: {
     <form className="card" onSubmit={(event) => void save(event)}>
       <h2>{patient ? 'Edit patient defaults' : 'Add patient'}</h2>
       <div className="fields">
-        <label className="wide">Patient name<input name="name" value={name} onChange={(event) => setName(event.target.value)} required /></label>
+        <label className="wide">Patient name<input ref={nameField} name="name" value={name} onChange={(event) => setName(event.target.value)} required /></label>
         {!original && <>
           <label>Username
             <input name="username" autoComplete="off" autoCapitalize="none" spellCheck={false} aria-describedby={usernameHint}
@@ -196,6 +222,7 @@ function PatientDetails({ patient, active, routeDate, missingTab, reload, onSave
   const navigate = useNavigate();
   const [editing, setEditing] = useState(false);
   const [archiving, setArchiving] = useState(false);
+  const [dayWindow, setDayWindow] = useState<DayWindow | null>(null);
   const write = useRecordWrite(reload);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => { heading.current?.focus(); }, []);
@@ -238,30 +265,41 @@ function PatientDetails({ patient, active, routeDate, missingTab, reload, onSave
   </>;
   return <>
     {(missingTab || (date && routeDate === null)) && <Navigate to={patientUrl(patient.id, active, date)} replace />}
-    <div className="card patient-day-header">
-      <div>
+    <header className="patient-day-header">
+      <PatientInitials name={patient.name} />
+      <div className="patient-heading-info">
         <h1 className="patient-heading" ref={heading} tabIndex={-1}>{patient.name}</h1>
-        {patient.username && <p className="muted [overflow-wrap:anywhere]">Username {patient.username}</p>}
-        {patient.archivedAt && <p className="muted">Archived</p>}
+        <div className="patient-heading-meta">
+          {patient.username && <span>Username {patient.username}</span>}
+          {dayWindow?.date === date
+            ? <span>{dayWindow.windowSource === 'day' ? 'Daily window' : 'Medication window'} {formatWindow(dayWindow.medicationWindow)}</span>
+            : patient.medicationWindow ? <span>Patient default window {formatWindow(patient.medicationWindow)}</span>
+            : clinic && <span>Clinic default window {formatWindow(clinic.medicationWindow)}</span>}
+          {patient.archivedAt && <span>Archived</span>}
+        </div>
       </div>
-      {active !== 'Activity' && <div className="actions items-end">
-        <button type="button" aria-label={'Previous ' + unit} disabled={!start || start.equals(firstDay)} onClick={() => moveDate(-1)}>Previous</button>
-        <label>Patient day<input type="date" min="0001-01-01" max="9999-12-31" value={date} onChange={(event) => {
-          const next = event.target.value;
-          if (next !== date && validDate(next)) void navigate(patientUrl(patient.id, active, next));
-        }} /></label>
-        <button type="button" aria-label={'Next ' + unit} disabled={!start || start.equals(limit)} onClick={() => moveDate(1)}>Next</button>
-        <button type="button" disabled={!clinic} onClick={() => {
+      {active !== 'Activity' && <div className="patient-date-controls">
+        <div className="patient-stepper" role="group" aria-label="Date navigation">
+          <button type="button" aria-label={'Previous ' + unit} disabled={!start || start.equals(firstDay)}
+            onClick={() => moveDate(-1)}><span aria-hidden="true">‹</span></button>
+          <input aria-label="Patient day" type="date" min="0001-01-01" max="9999-12-31" value={date} onChange={(event) => {
+            const next = event.target.value;
+            if (next !== date && validDate(next)) void navigate(patientUrl(patient.id, active, next));
+          }} />
+          <button type="button" aria-label={'Next ' + unit} disabled={!start || start.equals(limit)}
+            onClick={() => moveDate(1)}><span aria-hidden="true">›</span></button>
+        </div>
+        <button className="ghost" type="button" disabled={!clinic} onClick={() => {
           if (clinic) void navigate(patientUrl(patient.id, active, clinicDate(clinic.timezone, new Date())));
         }}>Today</button>
       </div>}
-    </div>
+    </header>
     <PatientTabs active={active} select={(next) => {
       if (next !== active) void navigate(patientUrl(patient.id, next, date));
     }} />
     <PatientWorkspaces key={date} patient={patient} date={date} active={active} canCreate={Boolean(clinic)} weekStart={start?.toString() ?? ''}
       timezone={clinic?.timezone ?? 'UTC'}
-      patientSettings={defaults} onPatientChanged={reload} onDayChanged={onDayChanged} />
+      patientSettings={defaults} onWindowRead={setDayWindow} onPatientChanged={reload} onDayChanged={onDayChanged} />
   </>;
 }
 
@@ -288,11 +326,11 @@ export function Patients() {
   const [adding, setAdding] = useState(false);
   const returnFocusId = useRef('');
   const [dayRevisions, setDayRevisions] = useState<Record<string, number>>({});
-  const [now, setNow] = useState(() => new Date());
   const clinicFailure = clinic.failure.get();
   const settings = clinic.data.get({ noproxy: true });
   const timezone = settings?.timezone;
-  const today = timezone ? clinicDate(timezone, now) : '';
+  const now = useDisplayClock(timezone ?? 'UTC');
+  const today = timezone ? clinicDate(timezone, new Date(now)) : '';
   const clinicStatus = clinicFailure ? 'Clinic settings unavailable' : 'Loading clinic settings…';
 
   useEffect(() => {
@@ -304,22 +342,6 @@ export function Patients() {
       returnFocusId.current = '';
     }
   }, [patientId]);
-
-  useEffect(() => {
-    if (!timezone) return;
-    const updateClock = () => {
-      const next = new Date();
-      if (clinicDate(timezone, next) !== today) setNow(next);
-    };
-    const midnight = Temporal.Instant.fromEpochMilliseconds(now.getTime()).toZonedDateTimeISO(timezone)
-      .add({ days: 1 }).startOfDay();
-    const timer = window.setTimeout(updateClock, midnight.epochMilliseconds - Date.now());
-    window.addEventListener('focus', updateClock);
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener('focus', updateClock);
-    };
-  }, [now, timezone, today]);
 
   function refreshSummary(id: string) {
     setDayRevisions((current) => ({ ...current, [id]: (current[id] ?? 0) + 1 }));
@@ -348,12 +370,15 @@ export function Patients() {
     </> : patients.loading.get() && <p role="status">Loading patients…</p>}
   </>;
 
+  const addPatient = <button type="button" className="primary patient-add"
+    disabled={patients.loading.get() || !!patients.failure.get() || adding}
+    onClick={() => setAdding(true)}>Add patient</button>;
+
   return (
-    <>
+    <div className="patients-directory">
       <div className="page-heading">
         <h1>Patients</h1>
-        <button type="button" className="primary" disabled={patients.loading.get() || !!patients.failure.get() || adding}
-          onClick={() => setAdding(true)}>Add patient</button>
+        {rows.length === 0 && addPatient}
       </div>
       {adding && <PatientForm reload={patients.retry} onSaved={(patient) => {
         saved(patient);
@@ -366,15 +391,21 @@ export function Patients() {
       {rows.length > 0 && <>
         {clinicNotice}
         <section className="card patient-list">
-          {today && <h2>Today, <time dateTime={today}>{new Intl.DateTimeFormat('en-US', {
-            dateStyle: 'long', timeZone: timezone,
-          }).format(now)}</time></h2>}
-          <div className="patient-list-labels muted" aria-hidden="true">
-            <span>Patient</span><span>Default window</span><span>Today's doses</span>
+          <div className="patient-list-heading">
+            {today ? <div>
+              <h2>Today, <time dateTime={today}>{new Intl.DateTimeFormat('en-US', {
+                dateStyle: 'long', timeZone: timezone,
+              }).format(now)}</time></h2>
+              <span className="patient-active-count">{rows.filter((patient) => !patient.archivedAt).length} active</span>
+            </div> : <h2>Patient directory</h2>}
+            {addPatient}
           </div>
-          <PatientRows rows={rows} today={today} clinicStatus={clinicStatus} dayRevisions={dayRevisions} />
+          <div className="patient-list-labels" aria-hidden="true">
+            <span>Patient</span><span>Today’s spread</span><span>Progress</span><span>Exceptions</span>
+          </div>
+          <PatientRows rows={rows} today={today} clinicStatus={clinicStatus} dayRevisions={dayRevisions} now={now} />
         </section>
       </>}
-    </>
+    </div>
   );
 }
