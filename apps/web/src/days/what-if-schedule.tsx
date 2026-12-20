@@ -55,7 +55,7 @@ function Comparison({ day, preview }: { day: Immutable<DayPlan>; preview: Previe
 }
 
 export function WhatIfSchedule({ day, trigger, initialResume, close, refresh, update, isCurrent }: {
-  day: Immutable<DayPlan>; trigger: HTMLElement; initialResume?: string; close: () => void; refresh: () => void;
+  day: Immutable<DayPlan>; trigger: HTMLElement; initialResume: string | undefined; close: () => void; refresh: () => void;
   update: (day: DayPlan) => boolean; isCurrent: (id: string, version: number) => boolean;
 }) {
   const [base] = useState(day);

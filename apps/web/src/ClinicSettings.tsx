@@ -77,7 +77,7 @@ export function ClinicSettings({ showDebug, showDebugNotifications, onDatabaseRe
       {loadError ? (
         <LoadError message={loadError} retry={resource.retry} />
       ) : !settings || resource.loading.get() ? <p role="status">Loading clinic settings…</p> : (
-        <form className="card editor" onSubmit={save} onChange={() => status.saved.set(false)}>
+        <form className="card editor" onSubmit={(event) => void save(event)} onChange={() => status.saved.set(false)}>
           <fieldset disabled={controlsDisabled}>
             <div className="fields">
               <div className="wide">

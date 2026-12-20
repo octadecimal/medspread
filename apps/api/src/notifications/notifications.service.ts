@@ -71,7 +71,7 @@ function deviceKey(token: string) {
 export class NotificationsService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(NotificationsService.name);
   private timer?: NodeJS.Timeout;
-  private running?: Promise<void>;
+  private running: Promise<void> | undefined;
 
   constructor(
     @Inject(DataSource) private readonly database: DataSource,

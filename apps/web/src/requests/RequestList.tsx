@@ -50,7 +50,7 @@ export function VisitorDetails({ visitor }: { visitor: VisitorRequestInput }) {
 
 type RequestAction = (request: CareRequest) => ReactNode;
 
-function VisitationRow({ batch, action }: { batch: VisitationRequest; action?: RequestAction }) {
+function VisitationRow({ batch, action }: { batch: VisitationRequest; action: RequestAction | undefined }) {
   return <li id={action ? visitationRowId(batch.id) : undefined} tabIndex={action ? -1 : undefined}>
     <div className="flex flex-wrap items-start justify-between gap-2">
       <strong>{action ? batch.patientName : 'Visitation request'}</strong>

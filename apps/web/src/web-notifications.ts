@@ -124,7 +124,7 @@ export function useWebNotifications(
         unsubscribe ??= onMessage(messaging, ({ notification, data, messageId }) => {
           if (signal.aborted || !notification?.title) return;
           void registration.showNotification(notification.title, {
-            body: notification.body,
+            ...(notification.body !== undefined && { body: notification.body }),
             icon: '/medspread-icon.png',
             tag: messageId,
             data: { medspread: data },

@@ -43,7 +43,7 @@ function audienceLabel(audience: EventAudience, patients: readonly Patient[]) {
   return audience.patientIds.map((id) => names.get(id) ?? 'Patient').join(', ');
 }
 
-function AudienceFields({ audience, patients }: { audience?: EventAudience; patients: readonly Patient[] }) {
+function AudienceFields({ audience, patients }: { audience: EventAudience | undefined; patients: readonly Patient[] }) {
   const patientIds = audience?.kind === 'patients' ? audience.patientIds : [];
   const [choice, setChoice] = useState<AudienceChoice>(() => audience?.kind === 'clinic' ? 'clinic'
     : patientIds.length > 1 ? 'selected' : 'one');
@@ -180,13 +180,15 @@ function EventEditor({ draft, patients, scheduleReady, reload, close, onSaved, o
 }
 
 function EventManager({ initialDate, patientId, eventId, openNew, onTemplateSaved }: {
-  initialDate?: string; patientId?: string; eventId?: string; openNew: boolean; onTemplateSaved: () => void;
+  initialDate: string | undefined; patientId: string | undefined; eventId: string | undefined;
+  openNew: boolean; onTemplateSaved: () => void;
 }) {
   const events = useResource<ScheduledEvent[]>('/events', []);
   const roster = useResource<Patient[]>('/patients', []);
   const clinic = useClinicSettings(!initialDate);
   const [dateOverride, setDate] = useState(initialDate);
-  const [draft, setDraft] = useState<Draft | undefined>(() => openNew && initialDate ? { date: initialDate, patientId } : undefined);
+  const [draft, setDraft] = useState<Draft | undefined>(() =>
+    openNew && initialDate ? { date: initialDate, ...(patientId && { patientId }) } : undefined);
   const [notice, setNotice] = useState('');
   const timezone = clinic.data.get({ noproxy: true })?.timezone;
   const date = dateOverride ?? (timezone ? clinicDate(timezone, new Date()) : '');
@@ -253,7 +255,7 @@ function EventManager({ initialDate, patientId, eventId, openNew, onTemplateSave
               : shown.schedule.kind === 'monthly' ? 'Monthly · Day ' + Number(shown.schedule.startDate.slice(-2))
                 : 'Once · ' + shown.schedule.date;
             const selected = {
-              date, event, definition: shown, occurrence: occurrence ?? undefined,
+              date, event, definition: shown, ...(occurrence && { occurrence }),
               canEditOccurrence: recurringOnDate && (!!occurrence || !!exception),
             };
             return <li key={event.id}>

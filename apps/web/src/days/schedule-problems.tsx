@@ -23,7 +23,7 @@ export function pinReviewDose(doses: readonly Immutable<DoseObligation>[]) {
 }
 
 export function ScheduleIssues({ day, conflicts, review }: {
-  day: Immutable<DayPlan>; conflicts: ScheduleIssue[]; review?: (target: ReviewTarget) => void;
+  day: Immutable<DayPlan>; conflicts: ScheduleIssue[]; review?: ((target: ReviewTarget) => void) | undefined;
 }) {
   const medications = new Map(day.medications.map((entry) => [entry.medicationId, entry]));
   const doses = new Map(day.obligations.map((dose) => [dose.id, dose]));

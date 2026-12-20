@@ -28,7 +28,7 @@ function canonicalTime({ hour, minute, period, precision }: TimeParts, minuteSte
 }
 
 export function TimeField({ label, name, defaultValue, required = false, step = 60, onChange }: {
-  label: string; name?: string; defaultValue?: string; required?: boolean; step?: number; onChange?: (value: string) => void;
+  label: string; name?: string; defaultValue?: string | undefined; required?: boolean; step?: number; onChange?: (value: string) => void;
 }) {
   const [draft, setDraft] = useState<TimeParts>(() => {
     if (!defaultValue) return { hour: '', minute: '', period: '', precision: '' };

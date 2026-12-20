@@ -1,7 +1,9 @@
+import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { devices, expect, test } from '@playwright/test';
 
 test('open patient history, staff dashboard and staff list update across sessions', async ({ page, browser, baseURL }) => {
+  assert(baseURL);
   const patient = await browser.newPage({ baseURL });
   const staff = await browser.newContext({ baseURL });
   try {
@@ -131,6 +133,7 @@ test('open patient history, staff dashboard and staff list update across session
 const mobileTest = test.extend(devices['Pixel 7']);
 
 mobileTest('patient sends a request on mobile and the named staff member completes it', async ({ page, browser, baseURL }) => {
+  assert(baseURL);
   const signIn = async (username: string, password?: string) => {
     await page.getByRole('combobox', { name: 'Account' }).selectOption(username);
     if (password) await page.getByLabel('Password', { exact: true }).fill(password);
@@ -340,6 +343,7 @@ mobileTest('patient sends a request on mobile and the named staff member complet
 });
 
 test('patient submits a batch and staff decides separately for each visitor', async ({ page, browser, baseURL }) => {
+  assert(baseURL);
   const patient = await browser.newPage({ baseURL, viewport: { width: 390, height: 670 } });
   try {
     await expect(await page.request.post('/api/auth/login', {

@@ -129,7 +129,7 @@ it('shows permission guidance while the browser prompt is pending and after dism
   expect(register).not.toHaveBeenCalled();
 
   permission.permission = 'granted';
-  act(() => window.dispatchEvent(new Event('focus')));
+  act(() => { window.dispatchEvent(new Event('focus')); });
   await waitFor(() => expect(result.current?.status).toBe('enabled'));
   expect(permission.requestPermission).toHaveBeenCalledOnce();
 });

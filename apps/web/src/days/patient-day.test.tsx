@@ -79,7 +79,7 @@ it.each([
   { stored: 'any', initial: 'any', chosen: '', saved: null, clinic: 'any', label: 'any time in window' },
 ] as const)('shows the explicit timing override $stored and saves $saved', async ({ stored, initial, chosen, saved, clinic, label }) => {
   const user = userEvent.setup();
-  const entry = { ...medication, rules: { ...medication.rules, windowTimingPreference: 'prefer-start' as const, windowTimingOverride: stored } };
+  const entry = { ...medication, rules: { ...medication.rules, windowTimingPreference: 'prefer-start' as const, ...(stored && { windowTimingOverride: stored }) } };
   const save = vi.fn().mockResolvedValue(true);
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json([
     { ...medication.rules, id: medication.medicationId, archivedAt: null, windowTimingPreference: clinic },

@@ -73,8 +73,8 @@ const tabs = Object.keys(tabFields) as MedicationTab[];
 interface MedicationRuleFieldsProps {
   row: Immutable<Medication> | undefined;
   rows: Immutable<Medication[]>;
-  errors?: readonly FieldError[];
-  windowTimingOverride?: WindowTimingPreference;
+  errors: readonly FieldError[] | undefined;
+  windowTimingOverride?: WindowTimingPreference | undefined;
 }
 
 const windowTimingLabels = {
@@ -89,7 +89,7 @@ export function patientWindowTimingLabel(override: WindowTimingPreference | unde
     : 'Follow clinic default';
 }
 
-export function MedicationRuleFields({ timingReview, ...props }: MedicationRuleFieldsProps & { timingReview?: object }) {
+export function MedicationRuleFields({ timingReview, ...props }: MedicationRuleFieldsProps & { timingReview: object | undefined }) {
   const [active, setActive] = useState<MedicationTab>(timingReview ? 'Timing' : 'Basics');
   useLayoutEffect(() => { if (timingReview) setActive('Timing'); }, [timingReview]);
   return <MedicationFields {...props} active={active} setActive={setActive} />;

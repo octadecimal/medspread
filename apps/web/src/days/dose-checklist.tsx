@@ -61,7 +61,7 @@ export const DoseChecklist = memo(function DoseChecklist({ day, archived, busy, 
         const { rules } = dose.medication;
         const details = [rules.strengthForm, rules.doseInstructions].filter(Boolean).join(' · ');
         const openDose = (trigger: HTMLElement, mode: DoseDialogSelection['mode'], status?: DoseDialogSelection['status']) =>
-          open({ trigger, mode, id: dose.id, ownerDayId: day.id, status });
+          open({ trigger, mode, id: dose.id, ownerDayId: day.id, ...(status && { status }) });
         const headingId = doseHeadingId(dose.id);
         const timeAction = dose.pinnedAt ? 'Edit dose time' : 'Set dose time';
         return <li key={dose.id} aria-labelledby={headingId}>

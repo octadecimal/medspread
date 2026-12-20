@@ -42,7 +42,7 @@ function canRecord(history: History) {
 }
 
 function OutcomeForm({ history, mode, initialStatus, path, refresh, refreshing, setWorking, markSaved, finish }: {
-  history: History; mode: 'record' | 'correct'; initialStatus?: AdministrationStatus; path: string;
+  history: History; mode: 'record' | 'correct'; initialStatus: AdministrationStatus | undefined; path: string;
   refresh: () => void; refreshing: boolean; setWorking: (value: boolean) => void;
   markSaved: (outcome: AdministrationResult, replan: boolean) => void; finish: () => void;
 }) {

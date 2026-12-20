@@ -88,10 +88,13 @@ function visibleSchedule(day: DisplayDay, now: number) {
 }
 
 type Snapshot = {
-  request: Date; day: DisplayDay; serializedDay: string; updatedAt?: string;
-  dayTap?: DayNotificationTap; selectedTarget?: MyDayReminderTarget;
+  request: Date; day: DisplayDay; serializedDay: string; updatedAt: string | undefined;
+  dayTap: DayNotificationTap | undefined; selectedTarget: MyDayReminderTarget | undefined;
 };
-type View = { request: Date; pending: boolean; snapshot?: Snapshot; failure?: string; dayTap?: DayNotificationTap };
+type View = {
+  request: Date; pending: boolean; dayTap: DayNotificationTap | undefined;
+  snapshot?: Snapshot; failure?: string | undefined;
+};
 
 function dayForRequest(snapshot: Snapshot | undefined, request: Date) {
   if (!snapshot) return undefined;
@@ -108,7 +111,7 @@ function locateReminder(day: DisplayDay, target: MyDayReminderTarget | undefined
   return meeting ? { ...target, itemId: meeting.id } : undefined;
 }
 
-export function MyDay({ dayTap, onDayTapHandled }: { dayTap?: DayNotificationTap; onDayTapHandled?: () => void }) {
+export function MyDay({ dayTap, onDayTapHandled }: { dayTap?: DayNotificationTap | undefined; onDayTapHandled?: () => void }) {
   const [{ request, pending, snapshot, failure, dayTap: activeTap }, setView] = useState<View>(
     () => ({ request: new Date(), pending: true, dayTap }),
   );

@@ -303,7 +303,7 @@ it('refreshes after creating a day across Back navigation and clears the summary
   const date = screen.getByLabelText<HTMLInputElement>('Patient day');
   expect(date.value).toBe('2026-11-24');
   vi.setSystemTime(new Date('2026-11-25T08:00:00Z'));
-  act(() => window.dispatchEvent(new Event('focus')));
+  act(() => { window.dispatchEvent(new Event('focus')); });
   expect(date.value).toBe('2026-11-24');
   await user.click(breadcrumb().getByRole('link', { name: 'Patients' }));
   await screen.findByRole('heading', { name: 'Today, November 25, 2026' });

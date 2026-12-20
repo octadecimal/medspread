@@ -116,7 +116,7 @@ function SavedDay({ day }: { day: Immutable<DayPlan> }) {
 
 function WeekDay({ date, path, patientId, current, previous, retry }: {
   date: string; path: string; patientId: string;
-  current?: EffectivePlan | null; previous?: EffectivePlan | null; retry: () => void;
+  current: EffectivePlan | null | undefined; previous: EffectivePlan | null | undefined; retry: () => void;
 }) {
   const resource = useDay(path + '/days/' + date, true);
   const day = resource.data.get({ noproxy: true });

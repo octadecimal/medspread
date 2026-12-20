@@ -180,7 +180,8 @@ export class SchedulingService {
     const administrationEventId = request.administrationEventId ?? null;
     const fingerprint = contextFingerprint(input, scheduleFrom, administrationEventId, overrides);
     const solving = this.workerTail.then(() => runScheduler({
-      ...input, day: proposed.day, remainingOnly: request.remainingOnly,
+      ...input, day: proposed.day,
+      ...(request.remainingOnly !== undefined && { remainingOnly: request.remainingOnly }),
       ...(automatic && { medicationIds: automatic.medicationIds, remainingOnly: true }),
     }));
     this.workerTail = solving.catch(() => undefined);

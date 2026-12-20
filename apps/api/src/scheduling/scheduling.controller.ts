@@ -6,11 +6,11 @@ import { SchedulingService } from './scheduling.service';
 
 const applyInput = versionedInput.extend({ proposalId: idSchema });
 const previewInput = versionedInput.extend({
-  scheduleFrom: exactInstant.optional(), remainingOnly: z.boolean().optional(), administrationEventId: idSchema.optional(),
+  scheduleFrom: exactInstant.exactOptional(), remainingOnly: z.boolean().exactOptional(), administrationEventId: idSchema.exactOptional(),
   overrides: z.strictObject({
-    meeting: z.strictObject({ assignmentId: idSchema, startTime: localTime }).optional(),
-    pin: z.strictObject({ obligationId: idSchema, pinnedAt: exactInstant }).optional(),
-  }).refine(({ meeting, pin }) => Boolean(meeting || pin), { message: 'Choose a group move or a dose pin.' }).optional(),
+    meeting: z.strictObject({ assignmentId: idSchema, startTime: localTime }).exactOptional(),
+    pin: z.strictObject({ obligationId: idSchema, pinnedAt: exactInstant }).exactOptional(),
+  }).refine(({ meeting, pin }) => Boolean(meeting || pin), { message: 'Choose a group move or a dose pin.' }).exactOptional(),
 }).refine((request) => !request.administrationEventId || (request.scheduleFrom === undefined && request.overrides === undefined),
   { message: 'A dose-triggered update uses the saved day settings.' });
 const pinInput = versionedInput.extend({
