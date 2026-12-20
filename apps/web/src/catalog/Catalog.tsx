@@ -153,7 +153,7 @@ export function Catalog<T extends NamedRecord, Input extends object>({
   const cancel = () => { if (stale) resource.retry(); edit(null); };
   const backToList = () => { selected.set(null); cancel(); };
   return (
-    <>
+    <div className="editor-surface">
       {detailScreen && <nav className="breadcrumb" aria-label="Breadcrumb">
         <ol role="list">
           <li><button type="button" onClick={backToList}>{title}</button></li>
@@ -169,9 +169,9 @@ export function Catalog<T extends NamedRecord, Input extends object>({
           <fieldset disabled={busy}>
             <legend className={editorScreen ? 'sr-only' : undefined}>{editTitle}</legend>
             {fields}
-            <div className="actions">
+            <div className="actions editor-footer">
               <button className="primary" type="submit" disabled={stale}>Save {noun}</button>
-              <button type="button" onClick={cancel}>{stale ? 'Discard draft and reload' : 'Cancel'}</button>
+              <button className="ghost" type="button" onClick={cancel}>{stale ? 'Discard draft and reload' : 'Cancel'}</button>
             </div>
           </fieldset>
         </form>,
@@ -192,13 +192,13 @@ export function Catalog<T extends NamedRecord, Input extends object>({
                     <div className="actions">
                       <button type="button" ref={archiveCancel} aria-describedby={archivePrompt} disabled={busy}
                         onClick={() => ui.merge({ archiving: null, failure: '' })}>Cancel</button>
-                      <button type="button" aria-describedby={archivePrompt} disabled={busy}
+                      <button className="ghost editor-danger" type="button" aria-describedby={archivePrompt} disabled={busy}
                         onClick={() => void archive(row.id)}>Confirm archive</button>
                     </div>
                     {error && <p className="error" role="alert">{error}</p>}
                   </div> : <div className="actions">
-                    <button type="button" aria-label={'Edit ' + row.name} disabled={actionsDisabled} onClick={() => edit(row.id)}>Edit</button>
-                    <button id={`${archivePrompt}-${row.id}`} type="button" aria-label={'Archive ' + row.name}
+                    <button className="ghost" type="button" aria-label={'Edit ' + row.name} disabled={actionsDisabled} onClick={() => edit(row.id)}>Edit</button>
+                    <button className="ghost editor-danger" id={`${archivePrompt}-${row.id}`} type="button" aria-label={'Archive ' + row.name}
                       disabled={actionsDisabled} onClick={(event) => {
                         archiveTriggerId.current = event.currentTarget.id;
                         ui.merge({ archiving: row.id, failure: '' });
@@ -225,6 +225,6 @@ export function Catalog<T extends NamedRecord, Input extends object>({
           </ul>
         </section>
       )}
-    </>
+    </div>
   );
 }

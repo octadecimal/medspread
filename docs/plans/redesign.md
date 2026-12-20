@@ -371,30 +371,20 @@ Rules:
 
 ### Slice 11: Catalogs, scheduled events and patient editors
 
-- **Status:** in progress
+- **Status:** merged in #13
 - **Merge:** on green
 - **Depends on:** Slice 1
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/medspread/pull/3 (9dbba9c6bcb5bbd851978680b728680d138b8aca) on Dec 19, 2026.
+Staff catalogs and patient editors use quiet rows, grouped forms and field-level
+validation. Scheduled event rows surface clinic-local times and keep recurrence
+and exception details visible.
 
-Mockup: [Patterns · List of things and Form](mockups/redesign/11.html)
+Rules:
 
-**Outcome** Catalogs and patient editors share the form patterns from Slice 1.
-
-**Changes for members** Staff see quieter lists, clearer field groups and
-validation beside the affected fields.
-
-Own `catalog/Catalog.tsx`, `catalog/Medications.tsx`, `catalog/Meetings.tsx`,
-`catalog/meeting-fields.tsx`, `events/ScheduledEvents.tsx` and `days/day-settings.tsx`.
-Use Slice 1's shared time fields.
-Cover patient Medications, Events and Settings, day creation, inherited change
-review and schedule feedback. Keep field names, recurrence and exception
-rules, scopes, drafts, invalid-field focus, archive and cancellation safeguards.
-Keep review navigation and date/time parsing intact.
-
-**Verify** Run `events`, `patient-day` and `routing`. Exercise catalog and patient
-editors, invalid inputs, daily versus ongoing edits, inherited updates,
-scheduled event exceptions, pins, review links and unsaved drafts across tabs.
+- Reuse the same event detail fields for scheduled events, templates and patient
+  event editors. Keep shared time parsing and existing form-level alerts.
+- Preserve drafts across medication tabs and keep daily and ongoing scopes,
+  inherited-settings review and destructive-action confirmations explicit.
 
 ## Considered and set aside
 
