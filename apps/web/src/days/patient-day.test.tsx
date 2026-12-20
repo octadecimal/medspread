@@ -1051,7 +1051,9 @@ it('moves Now past simultaneous due doses, catches up on resume and clears at cl
   expect(spread?.querySelectorAll('[data-node="pending"]')).toHaveLength(2);
   const timeline = within(screen.getByRole('region', { name: 'Daily timeline' }));
   const summary = within(screen.getByRole('complementary', { name: 'Day summary' }));
+  expect(summary.getByText('Not generated')).toBeTruthy();
   expect(summary.getByText('8:00 AM', { selector: '.next-time' })).toBeTruthy();
+  expect(summary.getByText('+1 more at 8:00 AM')).toBeTruthy();
   const given = timeline.getAllByRole('button', { name: 'Given' })[0]!;
   given.focus();
   expect(given.classList.contains('primary')).toBe(false);
@@ -1060,6 +1062,7 @@ it('moves Now past simultaneous due doses, catches up on resume and clears at cl
   expect(document.activeElement).toBe(given);
   expect(given.classList.contains('primary')).toBe(true);
   expect(summary.getByText('No upcoming planned doses')).toBeTruthy();
+  expect(summary.queryByText(/more at/)).toBeNull();
   expect(summary.getByText(/2 past planned time/)).toBeTruthy();
   expect(timeline.getAllByText(/past planned time/)).toHaveLength(2);
   act(() => { vi.advanceTimersByTime(120000); });
@@ -1074,6 +1077,34 @@ it('moves Now past simultaneous due doses, catches up on resume and clears at cl
   expect(timeline.queryByText('Missed', { selector: '.status-tag' })).toBeNull();
   view.unmount();
   expect(vi.getTimerCount()).toBe(0);
+});
+
+it('includes cross-date administrations once in progress and last given without adding actions', () => {
+  vi.setSystemTime(new Date(date + 'T18:00:00Z'));
+  const carried = { ...dose, id: 'prior', status: 'given' as const };
+  const day: DayPlan = {
+    ...initialDay, scheduleStatus: 'approved',
+    obligations: [{ ...dose, status: 'given' }, { ...dose, id: 'future', ordinal: 2, currentPlannedAt: date + 'T20:00:00Z' }],
+    givenAtByObligation: { dose: date + 'T16:30:00Z' },
+    scheduledCarryovers: [{ ownerDayId: 'yesterday', obligation: carried }],
+    receivedAdministrations: [{
+      ownerDayId: 'yesterday', obligationId: carried.id, eventId: 'event', occurredAt: date + 'T17:00:00Z',
+      medication: { ...medication, rules: { ...medication.rules, name: 'Overnight tablet' } },
+    }],
+  };
+  const view = render(<Timeline day={day} archived={false} busy={false} open={vi.fn()} />);
+  const summary = within(screen.getByRole('complementary', { name: 'Day summary' }));
+  expect(summary.getByText('2 of 3 given')).toBeTruthy();
+  expect(summary.getByText('Overnight tablet · 9:00 AM')).toBeTruthy();
+  expect(summary.getByText('Ready')).toBeTruthy();
+  expect(summary.queryByText(/more at/)).toBeNull();
+  expect(screen.getAllByRole('button', { name: 'View record' })).toHaveLength(2);
+  expect(screen.getAllByRole('button', { name: 'Given' })).toHaveLength(1);
+  view.rerender(<Timeline day={{ ...day, scheduleStatus: 'needs-review', scheduledCarryovers: [], givenAtByObligation: { dose: date + 'T17:30:00Z' } }}
+    archived={false} busy={false} open={vi.fn()} />);
+  expect(summary.getByText('2 of 3 given')).toBeTruthy();
+  expect(summary.getByText('Example tablet · 9:30 AM')).toBeTruthy();
+  expect(summary.getByText('Needs review')).toBeTruthy();
 });
 
 it.each([

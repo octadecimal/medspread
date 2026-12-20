@@ -1,4 +1,5 @@
 @layer components {
+  #dose-checklist-heading:focus { outline: 2px solid var(--pine-500); outline-offset: 2px; }
   .daily-columns .dose-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; max-width: 100%; }
   .daily-columns .dose-utility { color: var(--ink-2); font-weight: 500; }
   .daily-columns .dose-utility:hover:enabled { background: var(--sunken); }
@@ -24,7 +25,7 @@
   }
   @media (pointer: coarse) {
     .daily-columns :is(.dose-icon, .outcome-options button) { min-width: 44px; min-height: 44px; }
-    .daily-columns :is(.dose-actions, .outcome-options, .outcome-options .primary) { width: 100%; }
+    .daily-columns :is(.dose-actions:has(.outcome-options), .outcome-options, .outcome-options .primary) { width: 100%; }
     .daily-columns .outcome-options:has(.primary) { gap: 4px; }
     .daily-columns .outcome-options:has(.primary) button { border-radius: var(--r-sm); margin: 0; }
   }

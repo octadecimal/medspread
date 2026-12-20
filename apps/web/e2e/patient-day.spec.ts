@@ -110,6 +110,36 @@ test('updates an existing schedule after pin, unpin and timing edits', async ({ 
   await expect(page.getByRole('listitem', { name: 'Automatic update medication · Dose 3' }).getByText(/^\d{1,2}:\d{2} (AM|PM)$/)).toBeVisible();
 });
 
+test('returns visible focus to Medication rounds after a mouse save', async ({ page, trackPatient }, testInfo) => {
+  const date = utcDate(-1);
+  const { id } = await create(page, '/patients', { ...key(), name: 'Rounds Example', password: 'test', medicationWindow: null });
+  trackPatient(id);
+  const medication = await create(page, '/medications', {
+    name: 'Rounds example medication', strengthForm: '', doseInstructions: '', requiredCount: 2, dailyMaximum: 2,
+    minIntervalMinutes: null, maxIntervalMinutes: null, allowedWindows: [], fixedTimes: [], separations: [],
+  });
+  await expect(await page.request.put('/api/patients/' + id + '/regimen/' + date, {
+    data: { ...key(), medicationId: medication.id, expectedVersion: 1 },
+  })).toBeOK();
+  await create(page, '/patients/' + id + '/days/' + date, key());
+  await page.goto('/staff/rounds?date=' + date);
+  const heading = page.getByRole('heading', { name: 'Medication rounds' });
+  for (const [width, ordinal] of [[390, 1], [1440, 2]] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    const action = page.getByRole('button', { name: 'Record outcome for Rounds Example · Rounds example medication · Dose ' + ordinal });
+    await action.click();
+    const dialog = page.getByRole('dialog', { name: 'Record outcome' });
+    await dialog.getByLabel('Outcome').selectOption('missed');
+    await dialog.getByRole('button', { name: 'Save outcome' }).click();
+    await expect(action).toHaveCount(0);
+    await expect(heading).toBeFocused();
+    await expect(heading).toHaveCSS('outline-style', 'solid');
+    await expect(heading).toHaveCSS('outline-width', '2px');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    await page.screenshot({ path: testInfo.outputPath('rounds-after-save-' + width + '.png') });
+  }
+});
+
 test('plans a patient day, records and corrects outcomes, and inherits ongoing settings', async ({ page, trackPatient }, testInfo) => {
   const activeDay = utcDate(-1);
   const followingDay = utcDate(0);
@@ -164,6 +194,7 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
   await expect(page.getByText('Care team check-in', { exact: true })).toBeVisible();
 
   await page.getByRole('link', { name: 'Patients', exact: true }).click();
+  await expect(button('Add patient')).toBeEnabled();
   await button('Add patient').press('Enter');
   await expect(page.getByRole('textbox', { name: 'Patient name' })).toBeFocused();
   await page.keyboard.press('Tab');
@@ -463,7 +494,7 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
   await button('Confirm archive').click();
   await expect(button('Archive patient')).toHaveCount(0);
   await tab('Schedule').click();
-  await expect(checklist.getByRole('listitem')).toHaveCount(4);
+  await expect(medicationSlots).toHaveCount(4);
   await back.click();
   await expect(patientRow.getByText('Archived', { exact: true })).toBeVisible();
   await expect(patientRow).toBeFocused();

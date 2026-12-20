@@ -221,6 +221,8 @@ Rules:
   time and unrecorded state accessible without a Pending chip.
 - Use the clinic clock for emphasis only. Preserve action eligibility and
   show actual times only when supplied.
+- Count received administrations once in progress. Include simultaneous
+  doses in the next planned dose summary.
 
 ### Slice 6: Preview changes and schedule review
 

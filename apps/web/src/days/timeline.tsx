@@ -8,9 +8,27 @@ import { DaySpread } from './day-spread';
 import { clinicDate } from './day-store';
 import { useDisplayClock } from './display-clock';
 import { DoseActions, doseHeadingId, DoseStatusTag, type DoseControls } from './dose-checklist';
+import { summarizeDoses } from './dose-summary';
 
 function details({ medication: { rules } }: Immutable<DayPlan['obligations'][number]>) {
   return [rules.strengthForm, rules.doseInstructions].filter(Boolean).join(' · ');
+}
+
+function dayProgress(day: Immutable<DayPlan>) {
+  const { doses, given } = summarizeDoses(day);
+  const actuals = new Map(day.receivedAdministrations.map(event =>
+    [event.obligationId, { name: event.medication.rules.name, at: event.occurredAt }]));
+  for (const { status, obligation } of doses) {
+    if (status !== 'given' || !obligation) continue;
+    if (actuals.has(obligation.id)) continue;
+    const at = day.givenAtByObligation?.[obligation.id];
+    // Without every actual timestamp we can't tell which dose was given last.
+    if (!at) return { total: doses.length, given, last: undefined };
+    actuals.set(obligation.id, { name: obligation.medication.rules.name, at });
+  }
+  const last = actuals.size === given
+    ? [...actuals.values()].sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0] : undefined;
+  return { total: doses.length, given, last };
 }
 
 export const Timeline = memo(function Timeline({ day, highlighted, children, ...controls }: DoseControls & {
@@ -40,6 +58,7 @@ export const Timeline = memo(function Timeline({ day, highlighted, children, ...
     const instructions = details(dose);
     const planned = 'planned-' + heading;
     const status = 'status-' + heading;
+    const tag = dose.status !== 'pending' && <span id={status}><DoseStatusTag day={day} dose={dose} /></span>;
     const elapsed = Math.floor((now - when) / 60000);
     return {
       key: heading, when, time, node, dose, outstanding, instructions,
@@ -54,13 +73,15 @@ export const Timeline = memo(function Timeline({ day, highlighted, children, ...
         {dose.pinnedAt && <p>Time set for {clinicTimestamp(dose.pinnedAt, timezone)}</p>}
         {dose.cancellationReason && <p>{dose.cancellationReason}</p>}
         {conflict && <span className="timing-conflict-marker" aria-hidden="true">Timing conflict</span>}
-        {dose.status === 'pending'
-          ? <span id={status} className={overdue && !today ? 'rail-late' : 'sr-only'}>Not recorded yet</span>
-          : <span id={status}><DoseStatusTag day={day} dose={dose} /></span>}
+        {dose.status === 'pending' && <span id={status} className={overdue && !today ? 'rail-late' : 'sr-only'}>Not recorded yet</span>}
+        {outstanding && tag}
         {overdue && today && <p className="rail-late">{elapsed || '<1'} min past planned time</p>}
         {overdue && !today && dose.status === 'delayed' && <p className="rail-late">Past planned time</p>}
       </div>,
-      actions: <DoseActions {...controls} day={day} dose={dose} overdue={overdue} />,
+      actions: <>
+        {!outstanding && tag}
+        <DoseActions {...controls} day={day} dose={dose} overdue={overdue} />
+      </>,
     };
   }).sort((a, b) => a.when - b.when || a.dose.ordinal - b.dose.ordinal || a.dose.id.localeCompare(b.dose.id));
   const events = day.meetings.flatMap(({ id, rules }) => {
@@ -79,16 +100,10 @@ export const Timeline = memo(function Timeline({ day, highlighted, children, ...
   const entries: RailEntry[] = [...doses, ...events];
   const upcoming = doses.filter(row => row.outstanding && Number.isFinite(row.when) && row.when >= now);
   const next = upcoming[0];
+  const simultaneous = upcoming.filter(row => row.when === next?.when).length;
   const past = doses.filter(row => row.outstanding && row.when < now).length;
   const unscheduled = doses.filter(row => row.outstanding && !Number.isFinite(row.when)).length;
-  const total = doses.filter(row => row.node !== 'cancelled').length;
-  const given = doses.filter(row => row.node === 'given');
-  const actuals = given.flatMap(({ dose }) => {
-    const at = day.givenAtByObligation?.[dose.id];
-    return at ? [{ name: dose.medication.rules.name, at }] : [];
-  });
-  const last = actuals.length === given.length
-    ? actuals.sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0] : undefined;
+  const { total, given, last } = dayProgress(day);
   const event = events.filter(row => Number.isFinite(row.when) && row.when >= now).sort((a, b) => a.when - b.when)[0];
 
   return <div className="daily-columns">
@@ -111,6 +126,7 @@ export const Timeline = memo(function Timeline({ day, highlighted, children, ...
           <p className="next-time">{next.time}</p>
           <strong>{next.dose.medication.rules.name} · Dose {next.dose.ordinal}</strong>
           {next.instructions && <p>{next.instructions}</p>}
+          {simultaneous > 1 && <p>+{simultaneous - 1} more at {next.time}</p>}
         </> : <strong>No upcoming planned doses</strong>}
       </section>
       <section className="card day-progress">
@@ -118,12 +134,12 @@ export const Timeline = memo(function Timeline({ day, highlighted, children, ...
           {total > 0 && <div className="given-ring" aria-hidden="true">
             <svg viewBox="0 0 76 76" fill="none" strokeWidth="7">
               <circle cx="38" cy="38" r="32" stroke="var(--line)" />
-              <circle cx="38" cy="38" r="32" stroke="var(--pine-500)" pathLength="1" strokeDasharray={given.length / total + ' 1'} />
+              <circle cx="38" cy="38" r="32" stroke="var(--pine-500)" pathLength="1" strokeDasharray={given / total + ' 1'} />
             </svg>
-            <b>{given.length}/{total}</b>
+            <b>{given}/{total}</b>
           </div>}
           <div>
-            <h2>{total ? given.length + ' of ' + total + ' given' : 'No active doses'}</h2>
+            <h2>{total ? given + ' of ' + total + ' given' : 'No active doses'}</h2>
             <p>{past} past planned time · {upcoming.length} still to come{unscheduled > 0 && ' · ' + unscheduled + ' unscheduled'}</p>
           </div>
         </div>
@@ -131,7 +147,7 @@ export const Timeline = memo(function Timeline({ day, highlighted, children, ...
         <dl>
           {last && <div><dt>Last given</dt><dd>{last.name} · {plannedTime(last.at, date, timezone)}</dd></div>}
           {event && <div><dt>Next event</dt><dd>{event.name} · {plannedTime(new Date(event.when).toISOString(), date, timezone)}</dd></div>}
-          <div><dt>Saved schedule</dt><dd>{day.scheduleStatus === 'approved' ? 'Approved' : day.scheduleStatus === 'draft' ? 'Draft' : 'Needs review'}</dd></div>
+          <div><dt>Saved schedule</dt><dd>{day.scheduleStatus === 'approved' ? 'Ready' : day.scheduleStatus === 'draft' ? 'Not generated' : 'Needs review'}</dd></div>
         </dl>
       </section>
     </aside>

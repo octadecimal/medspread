@@ -25,6 +25,7 @@
   .daily-columns .dose-details p { margin-top: 1px; font-size: .84375rem; line-height: 1.45; }
   .daily-columns .dose-details p:not(.rail-late) { color: var(--ink-2); }
   .daily-columns .dose-details :is(.status-tag, .rail-late) { margin-top: 5px; }
+  .daily-columns .rail-actions { align-items: center; }
   .daily-columns .timeline-dose-number { font-weight: 500; }
   .daily-columns .rail-row[data-node="delayed"][data-past="true"] {
     margin-inline: 6px;
@@ -46,7 +47,7 @@
     background: var(--ember-50);
   }
   .daily-columns .timing-conflict-row .timeline-dose-number { color: var(--ember-700); font-weight: 600; }
-  .daily-columns .timing-conflict-row:last-child { padding-bottom: 12px; }
+  .daily-columns .timing-conflict-row:last-child { padding-bottom: 12px; border-bottom: 1px solid var(--ember-200); }
   .daily-columns .timing-conflict-row .actions { margin-inline-start: auto; gap: 4px; }
   .daily-columns .timing-conflict-row .dose-utility { padding-inline: 6px; }
 
@@ -100,6 +101,6 @@
   }
   @media (max-width: 480px) {
     .daily-columns .rail-row { grid-template-columns: 4.25rem 1.25rem minmax(0, 1fr); column-gap: .375rem; }
-    .daily-columns .rail-actions { grid-column: 1 / -1; }
+    .daily-columns .rail-actions:has(.outcome-options) { grid-column: 1 / -1; }
   }
 }
