@@ -4,7 +4,8 @@
 
 This proposal translates the [implementation brief](../redesign/HANDOFF.md) and
 [study r3](../redesign/index.html) at `db46348` into one pull request per slice.
-The owner approved the direction on Dec 19, 2026. No slice is authorized yet.
+The owner approved the direction on Dec 19, 2026. Slices remain proposed
+until the plan merges and the build records the owner's selection.
 
 [Planning index](../plans.md)
 
@@ -24,11 +25,12 @@ dose until its window closes.
 1. Use Calm clinical, including warm paper, pine accents, serif titles and the day spread (owner, Dec 19, 2026).
 2. Merge the staff timeline and checklist into one actionable timeline (owner, Dec 19, 2026).
 3. Default to 100% text for staff and 112.5% for patients while keeping the device preference (owner, Dec 19, 2026).
+4. Merge this plan and all pull requests through the redesign build on green, including all 11 slices. No separate owner testing or approval pause is required. Deployment remains separate (owner, Dec 19, 2026).
 
 ## Slices
 
-Start with Slice 1. Test its shared controls, typography, timeline and spread
-on real screens with the owner before merging it. Slices 2–11 can then start
+Start with Slice 1. Verify its shared controls, typography, timeline and spread
+on real screens before merge. Once it merges, Slices 2–11 can start
 together. Each uses those production components and can be tested against the
 existing routes without any other page redesign.
 
@@ -79,12 +81,14 @@ drawing compare the other width against the same pattern and explain the reflow.
 Check actual fonts, hierarchy, status cues, focus, target size and large text.
 Require no clipping or horizontal page overflow. At 390px the reference
 itself overflows on Patient day, Week, Preview and some phone frames. Reflow
-the live content and record intentional differences. Supply the preview and a short
-hands-on checklist for testing and explicit merge approval.
+the live content and record intentional differences. Supply the preview and a
+short checklist with expected results. Complete independent review and address
+findings before merging on the current green head (Decision 4).
 
 ### Slice 1: Shared styles, day components and navigation
 
 - **Status:** proposed
+- **Merge:** on green
 
 Mockup: [Direction, Patterns, Staff · Patient day and Patient · My Day](mockups/redesign/1.html)
 
@@ -133,6 +137,7 @@ doses, events, missing times, DST transitions and a date other than today.
 ### Slice 2: Sign-in and account settings
 
 - **Status:** proposed
+- **Merge:** on green
 - **Depends on:** Slice 1
 
 Mockup: [Sign in and Patterns · Form](mockups/redesign/2.html)
@@ -156,6 +161,7 @@ errors and notification states with test doubles.
 ### Slice 3: Staff Today
 
 - **Status:** proposed
+- **Merge:** on green
 - **Depends on:** Slice 1
 
 Mockup: [Staff · Today](mockups/redesign/3.html)
@@ -186,6 +192,7 @@ carryovers, both link destinations and request updates in the right rail.
 ### Slice 4: Patients list, patient header and navigation
 
 - **Status:** proposed
+- **Merge:** on green
 - **Depends on:** Slice 1
 
 Mockup: [Patterns · List of people and Staff · Patient day](mockups/redesign/4.html)
@@ -209,6 +216,7 @@ and draft preservation across all six tabs.
 ### Slice 5: One actionable staff day and outcome dialogs
 
 - **Status:** proposed
+- **Merge:** on green
 - **Depends on:** Slice 1
 
 Mockup: [Staff · Patient day, Patterns · Dialog and Preview changes](mockups/redesign/5.html)
@@ -248,6 +256,7 @@ history, corrections, dialog dismissal and focus after a trigger disappears.
 ### Slice 6: Preview changes and schedule review
 
 - **Status:** proposed
+- **Merge:** on green
 - **Depends on:** Slice 1
 
 Mockup: [Staff · Preview changes](mockups/redesign/6.html)
@@ -272,6 +281,7 @@ reach the correct heading, dose or editor.
 ### Slice 7: Patient Week and Activity
 
 - **Status:** proposed
+- **Merge:** on green
 - **Depends on:** Slice 1
 
 Mockup: [Staff · Week and Patterns](mockups/redesign/7.html)
@@ -294,6 +304,7 @@ loading more history and following a dose link.
 ### Slice 8: Patient My Day
 
 - **Status:** proposed
+- **Merge:** on green
 - **Depends on:** Slice 1
 
 Mockup: [Patient · My Day](mockups/redesign/8.html)
@@ -318,6 +329,7 @@ and given items, reassigned reminders, reconnect and live staff updates.
 ### Slice 9: Patient and staff requests
 
 - **Status:** proposed
+- **Merge:** on green
 - **Depends on:** Slice 1
 
 Mockup: [Patient · Requests, Staff · Today and Patterns](mockups/redesign/9.html)
@@ -342,6 +354,7 @@ versus all-staff counts and live updates across sessions.
 ### Slice 10: Rounds, Groups and Shift handoff
 
 - **Status:** proposed
+- **Merge:** on green
 - **Depends on:** Slice 1
 
 Mockup: [Staff · Rounds and Today · Coming up](mockups/redesign/10.html)
@@ -363,6 +376,7 @@ data, refresh and schedule links on touch and keyboard.
 ### Slice 11: Catalogs, scheduled events and patient editors
 
 - **Status:** proposed
+- **Merge:** on green
 - **Depends on:** Slice 1
 
 Mockup: [Patterns · List of things and Form](mockups/redesign/11.html)
