@@ -47,8 +47,9 @@ it.each([
   expect(nextMedication.getAllByRole('heading', { level: 3 }).map(({ textContent }) => textContent)).toEqual(['Upcoming dose']);
   expect(nextMeeting.getAllByRole('heading', { level: 3 }).map(({ textContent }) => textContent)).toEqual(['Care team meeting']);
   const meetingTime = meetingAt === '15:05' ? '3:05 PM' : '3:10 PM';
-  const meetingMetadata = nextMeeting.getByText(meetingTime).parentElement;
+  const meetingMetadata = nextMeeting.getByText(meetingTime).closest('p');
   expect(meetingMetadata?.textContent).toBe(meetingTime + ' · 15 min');
+  expect(nextMeeting.getByText('15 min')).toBeTruthy();
   expect(nextMeeting.getByRole('heading', { name: 'Care team meeting' }).compareDocumentPosition(meetingMetadata!))
     .toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   expect(nextMeeting.queryByText('Scheduled')).toBeNull();
@@ -67,6 +68,57 @@ it.each([
   const unscheduled = within(schedule.getByRole('listitem', { name: 'Unscheduled medication' }));
   expect(unscheduled.getByText('Unscheduled')).toBeTruthy();
   expect(unscheduled.getByText('Given')).toBeTruthy();
+});
+
+it('orders an unscheduled Given by its actual time without creating a planned slot', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-11-24T13:12:00Z'));
+  const medication = {
+    kind: 'medication', strengthForm: '', doseInstructions: '', windowEndAt: null,
+  } as const;
+  const day: PatientDay = { date: '2026-11-24', timezone: 'UTC', scheduleStatus: 'approved', items: [
+    { ...medication, id: 'early', name: 'Recorded early', status: 'given', scheduledAt: '2026-11-24T14:00:00Z',
+      occurredAt: '2026-11-24T09:00:00Z' },
+    { ...medication, id: 'next', name: 'Evening dose', status: 'pending', scheduledAt: '2026-11-24T21:00:00Z', occurredAt: null },
+    { ...medication, id: 'given', name: 'Morning dose', status: 'given', scheduledAt: null, occurredAt: '2026-11-24T10:00:00Z' },
+  ] };
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json(day)));
+  await act(async () => { render(<MyDay />); });
+  const schedule = within(screen.getByRole('region', { name: 'Today’s schedule' }));
+  const given = schedule.getByRole('listitem', { name: 'Morning dose' });
+  expect(within(given).getByText('Unscheduled')).toBeTruthy();
+  expect(within(given).getByText('10:00 AM').closest('.status-tag')?.textContent).toBe('Given at 10:00 AM');
+  expect(schedule.getByRole('img', { name: /2 timed doses.*1 without a planned slot/ })).toBeTruthy();
+  const now = schedule.getByText('Now · 1:12 PM');
+  expect(given.compareDocumentPosition(now)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  expect(now.compareDocumentPosition(schedule.getByRole('listitem', { name: 'Recorded early' })))
+    .toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+});
+
+it('counts only eligible medications at the same instant and updates the countdown', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-11-24T13:12:00Z'));
+  const dose = {
+    kind: 'medication', scheduledAt: '2026-11-24T15:00:00Z', status: 'pending', strengthForm: '', doseInstructions: '',
+    occurredAt: null, windowEndAt: null,
+  } as const;
+  const day: PatientDay = { date: '2026-11-24', timezone: 'UTC', scheduleStatus: 'approved', items: [
+    { ...dose, id: 'first', name: 'First dose' },
+    { ...dose, id: 'same', name: 'Concurrent dose', scheduledAt: '2026-11-24T10:00:00-05:00', status: 'delayed' },
+    { ...dose, id: 'closed', name: 'Closed dose', windowEndAt: '2026-11-24T13:00:00Z' },
+    { ...dose, id: 'done', name: 'Resolved dose', status: 'refused' },
+    { ...dose, id: 'other', name: 'Different instant', scheduledAt: '2026-11-24T15:00:30Z' },
+    { kind: 'meeting', id: 'event', name: 'Event', scheduledAt: dose.scheduledAt, durationMinutes: 30 },
+  ] };
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json(day)));
+  await act(async () => { render(<MyDay />); });
+  const hero = within(screen.getByRole('region', { name: 'Next Medication' }));
+  expect(hero.getByRole('heading', { name: 'First dose' })).toBeTruthy();
+  expect(hero.getByText('in 1 h 48 min')).toBeTruthy();
+  expect(hero.getByText('+1 more at this time')).toBeTruthy();
+  expect(screen.getByRole('listitem', { name: 'Concurrent dose' })).toBeTruthy();
+  await act(() => vi.advanceTimersByTimeAsync(60_000));
+  expect(hero.getByText('in 1 h 47 min')).toBeTruthy();
 });
 
 it('includes the clinic date for an unscheduled Given carried in from a different owner day', async () => {
@@ -163,6 +215,8 @@ it('shows the window closed after the last eligible instant and preserves the sc
   const opened = await act(async () => render(<MyDay />));
   const nextMedication = within(screen.getByRole('region', { name: 'Next Medication' }));
   expect(nextMedication.getByText('Evening medication')).toBeTruthy();
+  expect(nextMedication.getByText('Due now')).toBeTruthy();
+  expect(nextMedication.queryByText(/more at this time/)).toBeNull();
   expect(nextMedication.queryByText('Medication window closed.')).toBeNull();
   await act(async () => vi.advanceTimersByTimeAsync(1));
   expect(nextMedication.getByText('Later medication')).toBeTruthy();

@@ -42,16 +42,27 @@ function outstanding(item: DisplayItem) {
   return item.kind === 'medication' && (item.status === 'pending' || item.status === 'delayed');
 }
 
+// Match the patient feed's order without treating an actual time as a planned slot.
+function railTime(item: DisplayItem) {
+  return item.kind === 'medication' && !item.scheduledAt && item.occurredAt ? Date.parse(item.occurredAt) : item.when;
+}
+
 function nextItems(day: DisplayDay, now: number) {
   const next: Partial<Record<MyDayItem['kind'], DisplayItem>> = {};
+  let additional = 0;
   if (day.scheduleStatus === 'approved') {
     for (const item of day.items) {
       if (!item.scheduledAt || item.when < now || item.windowEnd < now) continue;
       if (item.kind === 'medication' && !outstanding(item)) continue;
-      if (item.when < (next[item.kind]?.when ?? Infinity)) next[item.kind] = item;
+      if (item.when < (next[item.kind]?.when ?? Infinity)) {
+        next[item.kind] = item;
+        if (item.kind === 'medication') additional = 0;
+      } else if (item.kind === 'medication' && item.when === next.medication?.when) {
+        additional++;
+      }
     }
   }
-  return next;
+  return { ...next, additional };
 }
 
 function timeUntil(when: number, now: number) {
@@ -62,7 +73,7 @@ function timeUntil(when: number, now: number) {
 }
 
 function NextItems({ day, now }: { day: DisplayDay; now: number }) {
-  const { medication, meeting } = nextItems(day, now);
+  const { medication, meeting, additional } = nextItems(day, now);
   const clock = medication?.content.scheduledTime.match(/^(\d+:\d+) (.+)$/);
   const remaining = day.items.filter(item => item.scheduledAt && outstanding(item));
   const closed = remaining.length > 0 && remaining.every(item => item.windowEnd < now);
@@ -75,6 +86,7 @@ function NextItems({ day, now }: { day: DisplayDay; now: number }) {
         </time>
         <h3>{medication.name}</h3>
         {medication.content.details && <p>{medication.content.details}</p>}
+        {additional > 0 && <p>+{additional} more at this time</p>}
         <span className="my-day-countdown">{timeUntil(medication.when, now)}</span>
         {medication.content.status === 'delayed' && <span className="status-tag" data-status="delayed">Delayed</span>}
       </> : <p>{closed ? 'Medication window closed.' : 'No upcoming medication today.'}</p>}
@@ -87,8 +99,9 @@ function NextItems({ day, now }: { day: DisplayDay; now: number }) {
         <h2 id="my-day-next-meeting">Next Event</h2>
         {meeting?.kind === 'meeting' ? <h3>{meeting.name}</h3> : <p>No upcoming event today.</p>}
       </div>
-      {meeting?.kind === 'meeting' && <p><time dateTime={meeting.scheduledAt}>{meeting.content.scheduledTime}</time>
-        <span> · {meeting.durationMinutes} min</span>
+      {meeting?.kind === 'meeting' && <p>
+        <span><time dateTime={meeting.scheduledAt}>{meeting.content.scheduledTime}</time> ·</span>{' '}
+        <span>{meeting.durationMinutes} min</span>
       </p>}
     </section>
   </>;
@@ -99,7 +112,7 @@ function ItemDetails({ item, day, now }: { item: DisplayItem; day: DisplayDay; n
   // For a skipped local end, display the clock change following the last valid millisecond.
   const closedAt = item.windowEnd < now && new Date(Math.ceil(item.windowEnd / 1000) * 1000).toISOString();
   return <>
-    <h3>{item.name}</h3>
+    <h3 data-unscheduled={item.scheduledAt ? undefined : ''}>{item.name}</h3>
     {details && <p className="muted">{details}</p>}
     {item.kind === 'medication' && item.status !== 'pending' && <span className="status-tag" data-status={item.status}>
       {givenTime && item.occurredAt ? <GivenAt instant={item.occurredAt} label={givenTime} /> : statusLabels[item.status]}
@@ -135,7 +148,7 @@ const Schedule = memo(function Schedule({ day, now, selectedTarget }: {
       moved && 'my-day-reminder-time',
     ].filter(Boolean).join(' ');
     return {
-      key: item.id, when: item.when, time: item.content.scheduledTime,
+      key: item.id, when: railTime(item), time: item.content.scheduledTime,
       node: item.kind === 'meeting' ? 'event' : doseNode(item.status, item.when, now),
       rowProps: {
         'aria-label': item.name, 'aria-describedby': description || undefined,
@@ -149,7 +162,8 @@ const Schedule = memo(function Schedule({ day, now, selectedTarget }: {
       </>,
     };
   });
-  const doses = entries.filter(entry => entry.node !== 'event' && entry.node !== 'cancelled');
+  const doses = day.items.flatMap(item => item.kind === 'medication' && item.status !== 'cancelled'
+    ? [{ key: item.id, when: item.when, node: doseNode(item.status, item.when, now) }] : []);
   const events = day.items.flatMap(item => item.kind === 'meeting'
     ? [{ key: item.id, when: item.when, duration: item.durationMinutes }] : []);
   return <section aria-labelledby="my-day-schedule">
@@ -170,11 +184,12 @@ const Schedule = memo(function Schedule({ day, now, selectedTarget }: {
 });
 
 function visibleSchedule(day: DisplayDay, now: number) {
-  const { medication, meeting } = nextItems(day, now);
+  const { medication, meeting, additional } = nextItems(day, now);
   return JSON.stringify([
     day.scheduleStatus,
     day.items.map(({ content, windowEnd }) => [content, windowEnd]),
     medication?.content,
+    additional,
     meeting?.content,
   ]);
 }
@@ -257,7 +272,7 @@ export function MyDay({ dayTap, onDayTapHandled }: { dayTap?: DayNotificationTap
   }, [ready, request, setRequest]);
   useDayRefresh(snapshot?.day.timezone, request, pending, setRequest);
 
-  const slots = day?.items.flatMap(item => [item.when, item.windowEnd]).filter(Number.isFinite);
+  const slots = day?.items.flatMap(item => [railTime(item), item.windowEnd]).filter(Number.isFinite);
   const now = useDisplayClock(day?.timezone ?? 'UTC', day?.date, slots);
   const updatedAt = snapshot?.updatedAt;
   const { date, timezone } = day ?? {};

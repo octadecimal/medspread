@@ -9,6 +9,42 @@ const key = () => ({ idempotencyKey: randomUUID() });
 const write = (expectedVersion: number) => ({ ...key(), expectedVersion });
 const eventsPath = '/api/me/day/events';
 
+test('keeps the unscheduled label intact with large text on narrow screens', async ({ page, browser, baseURL, trackPatient }) => {
+  await expect(await page.request.post('/api/auth/login', { data: { username: 'test.doctor', password: 'test' } })).toBeOK();
+  const created = await page.request.post('/api/patients', { data: {
+    ...key(), name: 'Example reader', password: 'test', medicationWindow: null,
+  } });
+  await expect(created).toBeOK();
+  const { id, username } = await created.json();
+  trackPatient(id);
+  const patient = await browser.newPage({ baseURL });
+  try {
+    await expect(await patient.request.post('/api/auth/login', { data: { username, password: 'test' } })).toBeOK();
+    await patient.addInitScript(() => localStorage.setItem('medspread:text-size', 'large'));
+    await patient.route('**/api/me/day', route => route.fulfill({ json: {
+      date: '2026-11-24', timezone: 'UTC', scheduleStatus: 'unavailable', items: [
+        { kind: 'medication', id: 'unscheduled', name: 'Recorded dose', status: 'given', scheduledAt: null,
+          occurredAt: '2026-11-24T10:00:00Z', windowEndAt: null, strengthForm: '', doseInstructions: '' },
+      ],
+    } }));
+    await patient.goto('/');
+    const label = patient.getByRole('listitem', { name: 'Recorded dose' }).getByText('Unscheduled');
+    await expect(label).toBeVisible();
+    await patient.evaluate(() => document.fonts.ready);
+    for (const width of [320, 390, 1440]) {
+      await patient.setViewportSize({ width, height: 844 });
+      expect(await label.evaluate(element => {
+        const text = document.createRange();
+        text.selectNodeContents(element);
+        return text.getClientRects().length;
+      })).toBe(1);
+      expect(await patient.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    }
+  } finally {
+    await patient.close();
+  }
+});
+
 test('updates a separate patient browser after staff commits and after a dropped connection', async ({ browser, page: staff, baseURL, trackPatient }) => {
   const unproxied = new URL(baseURL!);
   let activeStream: ServerResponse | undefined;
