@@ -244,19 +244,21 @@ it('focuses the selected upcoming dose on the requested patient day once it load
   link.focus();
   await user.keyboard('{Enter}');
   await screen.findByText('Loading patient day...');
-  expect(screen.queryByRole('region', { name: 'Dose checklist' })).toBeNull();
+  expect(screen.queryByRole('region', { name: 'Daily timeline' })).toBeNull();
   resolveSchedule(Response.json(schedule));
 
-  const checklist = within(await screen.findByRole('region', { name: 'Dose checklist' }));
-  const selected = checklist.getByRole('heading', { name: 'Example medication · Dose 2' });
+  const timeline = within(await screen.findByRole('region', { name: 'Daily timeline' }));
+  const selected = timeline.getByRole('heading', { name: 'Example medication · Dose 2' });
   expect(document.activeElement).toBe(selected);
+  expect(document.querySelectorAll('#dose-second')).toHaveLength(1);
+  expect(timeline.getByRole('listitem', { name: 'Example medication · Dose 2' }).contains(selected)).toBe(true);
   expect(screen.getByLabelText<HTMLInputElement>('Patient day').value).toBe(today);
   expect(screen.getByRole('heading', { name: 'Alpha', level: 1 })).toBeTruthy();
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(requests.mock.calls.some(([, options]) => options?.method && options.method !== 'GET')).toBe(false);
 });
 
-it('expands past pending doses and focuses the selected checklist entry', async () => {
+it('expands past pending doses and focuses the selected timeline entry', async () => {
   const user = userEvent.setup();
   const schedule = day('alpha', {
     obligations: [dose('later', 'pending', '2026-11-25T02:15:00Z'),
@@ -286,8 +288,8 @@ it('expands past pending doses and focuses the selected checklist entry', async 
   expect(within(details!).getByText('60 min')).toBeTruthy();
   await user.click(links[1]!);
 
-  const checklist = within(await screen.findByRole('region', { name: 'Dose checklist' }));
-  expect(document.activeElement).toBe(checklist.getByRole('heading', { name: 'Example medication · Dose 2' }));
+  const timeline = within(await screen.findByRole('region', { name: 'Daily timeline' }));
+  expect(document.activeElement).toBe(timeline.getByRole('heading', { name: 'Example medication · Dose 2' }));
   expect(screen.getByLabelText<HTMLInputElement>('Patient day').value).toBe(today);
 });
 
