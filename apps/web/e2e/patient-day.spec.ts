@@ -164,6 +164,7 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
   await expect(page.getByText('Care team check-in', { exact: true })).toBeVisible();
 
   await page.getByRole('link', { name: 'Patients', exact: true }).click();
+  await expect(button('Add patient')).toBeEnabled();
   await button('Add patient').press('Enter');
   await expect(page.getByRole('textbox', { name: 'Patient name' })).toBeFocused();
   await page.keyboard.press('Tab');
