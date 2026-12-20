@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import type { AdministrationEvent, AdministrationHistory, AssignedMeeting, DayPlan, DoseObligation, RegimenMedication } from '@medspread/contracts';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { ScheduleProblems } from './schedule-problems';
 import { Timeline } from './timeline';
 import { App } from '../App';
 import { stubSignedInFetch } from '../staff-test-fetch';
@@ -280,7 +281,7 @@ it('orders planned doses by instant and keeps repeated local times distinguishab
   ] };
   const { open } = setup(() => Response.json(null, { status: 404 }), () => day);
   await open();
-  const list = within(await screen.findByRole('region', { name: 'Dose checklist' }));
+  const list = within(await screen.findByRole('region', { name: 'Daily timeline' }));
   const planned = ['2026-10-31 11:30 PM -07:00', '1:30 AM -07:00', '1:30 AM -08:00', '2:00 AM'];
   expect(list.getAllByText(/^(Planned|Unscheduled)/).map(({ textContent }) => textContent))
     .toEqual([...planned.map((at) => 'Planned ' + at), 'Unscheduled']);
@@ -293,7 +294,12 @@ it('offers Given, Missed, and Refused shortcuts and focuses the administration d
   const { user, open } = setup(() => Response.json({ ownerDay: initialDay, obligation: dose, latestEventId: null,
     effectiveEventId: null, receivingDays: [], events: [] }));
   await open();
-  const list = await screen.findByRole('region', { name: 'Dose checklist' });
+  const list = await screen.findByRole('region', { name: 'Daily timeline' });
+  expect(screen.queryByRole('heading', { name: 'Dose checklist' })).toBeNull();
+  expect(screen.getAllByRole('heading', { name: 'Example tablet · Dose 1' })).toHaveLength(1);
+  const row = within(list).getByRole('listitem', { name: 'Example tablet · Dose 1', description: /Unscheduled.*Not recorded yet/ });
+  expect(within(row).getByText('Test form · One test unit')).toBeTruthy();
+  expect(within(row).queryByText('Pending')).toBeNull();
   for (const name of ['Given', 'Missed', 'Refused']) {
     expect(within(list).getByRole('button', { name })).toBeTruthy();
   }
@@ -318,9 +324,9 @@ it('offers Given, Missed, and Refused shortcuts and focuses the administration d
 it('defaults to the clinic time on first selecting Given and retains the edited time across outcome changes', async () => {
   const { user, open } = setup(() => Response.json(history()));
   await open();
-  const checklist = within(await screen.findByRole('region', { name: 'Dose checklist' }));
+  const timeline = within(await screen.findByRole('region', { name: 'Daily timeline' }));
   vi.setSystemTime(new Date(date + 'T19:59:00Z'));
-  await user.click(checklist.getByRole('button', { name: 'Missed' }));
+  await user.click(timeline.getByRole('button', { name: 'Missed' }));
   const dialog = within(await screen.findByRole('dialog', { name: 'Record outcome' }));
   const outcome = await dialog.findByRole<HTMLSelectElement>('combobox', { name: 'Outcome' });
   expect(outcome.value).toBe('missed');
@@ -429,7 +435,7 @@ it('shows specific timing conflicts below the timeline and highlights only affec
   const highlighted = timeline.querySelectorAll('[data-timing-conflict]');
   expect(highlighted).toHaveLength(3);
   expect(Array.from(highlighted, (row) => row.textContent)).toEqual([
-    expect.stringContaining('Example tabletDose 2'), expect.stringContaining('Example tabletDose 3'), expect.stringContaining('Example tabletDose 4'),
+    expect.stringContaining('Example tablet · Dose 2'), expect.stringContaining('Example tablet · Dose 3'), expect.stringContaining('Example tablet · Dose 4'),
   ]);
   expect(document.activeElement).toBe(highlighted[0]);
   await user.click(within(card).getAllByRole('button', { name: 'Review timing' })[0]!);
@@ -459,9 +465,9 @@ it('opens the affected dose time control from a timing conflict involving a pin'
   await user.click(await screen.findByRole('button', { name: 'Generate schedule' }));
   const timing = within(await screen.findByRole('region', { name: 'Timing conflicts' }));
   await user.click(timing.getByRole('button', { name: 'Review timing' }));
-  const checklist = within(screen.getByRole('region', { name: 'Dose checklist' }));
-  expect(document.activeElement).toBe(checklist.getByRole('heading', { name: 'Example tablet · Dose 1' }));
-  await user.click(checklist.getByRole('button', { name: 'Edit dose time' }));
+  const timeline = within(screen.getByRole('region', { name: 'Daily timeline' }));
+  expect(document.activeElement).toBe(timeline.getByRole('heading', { name: 'Example tablet · Dose 1' }));
+  await user.click(timeline.getByRole('button', { name: 'Edit dose time' }));
   expect(await screen.findByRole('dialog', { name: 'Set dose time' })).toBeTruthy();
 });
 
@@ -634,8 +640,8 @@ it('keeps an infeasible edit saved and recalculates remaining doses without resa
   const review = within(await screen.findByRole('region', { name: 'Schedule needs review' }));
   expect(review.getByText('Change saved.')).toBeTruthy();
   expect(review.getByText('The pinned time conflicts.')).toBeTruthy();
-  expect(review.getByRole('button', { name: 'Review dose checklist' })).toBeTruthy();
-  expect(review.getByText('Use Set dose time or Edit dose time in the dose checklist.')).toBeTruthy();
+  expect(review.getByRole('button', { name: 'Review daily timeline' })).toBeTruthy();
+  expect(review.getByText('Use Set dose time or Edit dose time on the daily timeline.')).toBeTruthy();
   await user.click(review.getByRole('button', { name: 'Recalculate all remaining doses' }));
   expect(previews.map(({ version }) => version)).toEqual([2, 2]);
   await complete(1);
@@ -733,12 +739,11 @@ it('shows the clinic date of a cross-day actual and keeps a legacy Given badge',
   ], givenAtByObligation: { [dose.id]: '2026-11-25T08:00:00Z' } };
   const { open } = setup(() => Response.json(null, { status: 404 }), () => day);
   await open();
-  for (const region of ['Daily timeline', 'Dose checklist']) {
-    const view = within(await screen.findByRole('region', { name: region }));
-    expect(view.getByText('2026-11-25 12:00 AM -08:00').closest('.status-tag')?.textContent)
-      .toBe('Given at 2026-11-25 12:00 AM -08:00');
-    expect(view.getByText('Given', { exact: true })).toBeTruthy();
-  }
+  const view = within(await screen.findByRole('region', { name: 'Daily timeline' }));
+  expect(view.getByText('2026-11-25 12:00 AM -08:00').closest('.status-tag')?.textContent)
+    .toBe('Given at 2026-11-25 12:00 AM -08:00');
+  expect(view.getByText('Given', { exact: true })).toBeTruthy();
+  expect(screen.queryByText('Last given')).toBeNull();
 });
 
 it.each(['infeasible', 'stale', 'error', 'unconfirmed', 'intervening edit'])('keeps a saved Given after an automatic schedule %s', async (failure) => {
@@ -765,7 +770,7 @@ it.each(['infeasible', 'stale', 'error', 'unconfirmed', 'intervening edit'])('ke
     } });
   }, () => day);
   await open();
-  const list = within(await screen.findByRole('region', { name: 'Dose checklist' }));
+  const list = within(await screen.findByRole('region', { name: 'Daily timeline' }));
   const first = within(list.getByRole('listitem', { name: 'Example tablet · Dose 1' }));
   await user.click(first.getByRole('button', { name: 'Given' }));
   const dialog = within(await screen.findByRole('dialog'));
@@ -844,7 +849,7 @@ it('retains a correction draft on conflict and requires an explicit retry', asyn
   } });
 });
 
-it('records a time on the selected clinic date and keeps other days off the checklist', async () => {
+it('records a time on the selected clinic date and keeps other days off the timeline', async () => {
   const carried = { ...dose, id: 'carried', currentPlannedAt: '2026-11-24T18:00:00Z', status: 'delayed' as const };
   const day = { ...initialDay, receivedAdministrations: [
     { obligationId: 'received', ownerDayId: 'old-day', eventId: 'event', medication, occurredAt: recorded.occurredAt! },
@@ -863,8 +868,8 @@ it('records a time on the selected clinic date and keeps other days off the chec
   }, () => day);
   await open();
   vi.setSystemTime(new Date('2026-11-27T04:30:00Z'));
-  const list = within(await screen.findByRole('region', { name: 'Dose checklist' }));
-  expect(list.getAllByRole('listitem')).toHaveLength(1);
+  const list = within(await screen.findByRole('region', { name: 'Daily timeline' }));
+  expect(list.getAllByRole('listitem', { name: /Dose/ })).toHaveLength(1);
   await user.click(list.getByRole('button', { name: 'Given' }));
   const dialog = within(await screen.findByRole('dialog'));
   const hour = await dialog.findByLabelText<HTMLInputElement>('Given at hour');
@@ -1037,16 +1042,26 @@ it('moves Now past simultaneous due doses, catches up on resume and clears at cl
   vi.setSystemTime(new Date('2026-11-24T16:00:20Z'));
   const due = { ...dose, currentPlannedAt: '2026-11-24T16:00:20Z' };
   const day = { ...initialDay, obligations: [due, { ...due, id: 'second' }, { ...dose, id: 'unscheduled' }] };
-  const view = render(<Timeline day={day} />);
+  const view = render(<Timeline day={day} archived={false} busy={false} open={vi.fn()} />);
   expect(screen.getByText('Now · 8:00 AM')).toBeTruthy();
   expect(screen.getByText('Without a planned slot')).toBeTruthy();
   expect(screen.getByRole('img', { name: /2 timed doses.*1 without a planned slot/ })).toBeTruthy();
   const spread = view.container.querySelector('.day-spread');
   expect(spread?.querySelectorAll('.spread-column')).toHaveLength(1);
   expect(spread?.querySelectorAll('[data-node="pending"]')).toHaveLength(2);
-  expect(screen.queryByText(/past planned time/)).toBeNull();
+  const timeline = within(screen.getByRole('region', { name: 'Daily timeline' }));
+  const summary = within(screen.getByRole('complementary', { name: 'Day summary' }));
+  expect(summary.getByText('8:00 AM', { selector: '.next-time' })).toBeTruthy();
+  const given = timeline.getAllByRole('button', { name: 'Given' })[0]!;
+  given.focus();
+  expect(given.classList.contains('primary')).toBe(false);
+  expect(timeline.queryByText(/past planned time/)).toBeNull();
   act(() => { vi.advanceTimersByTime(1); });
-  expect(screen.getAllByText(/past planned time/)).toHaveLength(2);
+  expect(document.activeElement).toBe(given);
+  expect(given.classList.contains('primary')).toBe(true);
+  expect(summary.getByText('No upcoming planned doses')).toBeTruthy();
+  expect(summary.getByText(/2 past planned time/)).toBeTruthy();
+  expect(timeline.getAllByText(/past planned time/)).toHaveLength(2);
   act(() => { vi.advanceTimersByTime(120000); });
   expect(screen.getAllByText('2 min past planned time')).toHaveLength(2);
   vi.setSystemTime(new Date('2026-11-25T07:59:59Z'));
@@ -1054,9 +1069,9 @@ it('moves Now past simultaneous due doses, catches up on resume and clears at cl
   expect(screen.getByText('Now · 11:59 PM')).toBeTruthy();
   act(() => { vi.advanceTimersByTime(1000); });
   expect(screen.queryByText(/^Now ·/)).toBeNull();
-  expect(screen.queryByText(/past planned time/)).toBeNull();
+  expect(timeline.queryByText(/past planned time/)).toBeNull();
   expect(screen.getAllByText('Not recorded yet', { selector: '.rail-late' })).toHaveLength(2);
-  expect(screen.queryByText(/missed/i)).toBeNull();
+  expect(timeline.queryByText('Missed', { selector: '.status-tag' })).toBeNull();
   view.unmount();
   expect(vi.getTimerCount()).toBe(0);
 });
@@ -1070,7 +1085,7 @@ it.each([
   const day: DayPlan = { ...initialDay, date, meetings: [{
     id: 'visit', meetingId: 'event', source: 'day', rules: { name: 'Visit', startTime, durationMinutes: 20 },
   }] };
-  const { container } = render(<Timeline day={day} />);
+  const { container } = render(<Timeline day={day} archived={false} busy={false} open={vi.fn()} />);
   expect(screen.queryByText(/^Now ·/)).toBeNull();
   expect(container.querySelectorAll('.spread-band')).toHaveLength(count);
   if (count) {
@@ -1078,4 +1093,46 @@ it.each([
     expect(screen.getByText(/UTC offset -07:00/)).toBeTruthy();
     expect(screen.getByText(/UTC offset -08:00/)).toBeTruthy();
   } else expect(screen.getByText(/Nonexistent local start/)).toBeTruthy();
+});
+
+it('keeps delayed, cancelled and archived entries explicit and restricts edits while busy', () => {
+  vi.setSystemTime(new Date(date + 'T17:00:00Z'));
+  const day: DayPlan = { ...initialDay, obligations: [
+    { ...dose, status: 'delayed', currentPlannedAt: date + 'T16:30:00Z' },
+    { ...dose, id: 'cancel', ordinal: 2, status: 'cancelled', cancellationReason: 'Plan changed' },
+    { ...dose, id: 'given', ordinal: 3, status: 'given' },
+  ], givenAtByObligation: { given: date + 'T16:05:00Z' } };
+  const view = render(<Timeline day={day} archived={false} busy open={vi.fn()} />);
+  const timeline = within(screen.getByRole('region', { name: 'Daily timeline' }));
+  expect(timeline.getByText('Delayed')).toBeTruthy();
+  expect(timeline.getByText('30 min past planned time')).toBeTruthy();
+  expect(timeline.getByText('Plan changed')).toBeTruthy();
+  expect(timeline.getByRole<HTMLButtonElement>('button', { name: 'Given' }).disabled).toBe(true);
+  expect(screen.getByText('1 of 2 given')).toBeTruthy();
+  expect(screen.getByText('Example tablet · 8:05 AM')).toBeTruthy();
+  view.rerender(<Timeline day={day} archived busy={false} open={vi.fn()} />);
+  expect(timeline.getAllByRole('button')).toEqual(timeline.getAllByRole('button', { name: 'View record' }));
+  expect(timeline.getAllByRole('button')).toHaveLength(3);
+});
+
+it('keeps the issue and review destination when a pinned dose cannot be identified', async () => {
+  const { user, open } = setup(() => Response.json({ id: 'proposal', result: {
+    status: 'infeasible', inputVersion: 1, assignments: [], unresolved: [],
+    conflicts: [{ ruleId: 'pinned-time', message: 'The pinned time conflicts.', obligationIds: [], medicationIds: [] }],
+  } }));
+  await open();
+  await user.click(await screen.findByRole('button', { name: 'Generate schedule' }));
+  await user.click(await screen.findByRole('button', { name: 'Review daily timeline' }));
+  expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Daily timeline' }));
+});
+
+it('shows pinned-time issues in preview, adjustment and rounds without schedule-only review actions', () => {
+  render(<ScheduleProblems day={initialDay} result={{
+    status: 'infeasible', inputVersion: 1, optimalityProven: false, assignments: [], unresolved: [],
+    conflicts: [{ ruleId: 'pinned-time', message: 'The pinned time conflicts.', obligationIds: [], medicationIds: [] }],
+    discrepancies: [], carryForward: [], objective: null,
+  }} />);
+  expect(screen.getByRole('heading', { name: 'Dose times' })).toBeTruthy();
+  expect(screen.getByText('The pinned time conflicts.')).toBeTruthy();
+  expect(screen.queryByRole('button')).toBeNull();
 });

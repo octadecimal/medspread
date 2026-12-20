@@ -37,7 +37,7 @@ export function ScheduleIssues({ day, conflicts, review }: {
     }
     if (!affected.size) {
       if (issue.ruleId === 'meeting') affected.set('#meetings', 'Day events');
-      else if (issue.ruleId === 'pinned-time') affected.set('#checklist', 'Dose checklist');
+      else if (issue.ruleId === 'pinned-time') affected.set('#checklist', 'Dose times');
       else affected.set('#settings', 'Daily settings');
     }
     for (const [id, name] of affected) {
@@ -50,7 +50,7 @@ export function ScheduleIssues({ day, conflicts, review }: {
       else if (issue.ruleId === 'pinned-time') {
         const dose = pinReviewDose(groupDoses);
         if (dose) group.actions.set(`Review dose ${dose.ordinal} time`, { doseId: dose.id });
-        else group.actions.set('Review dose checklist', 'checklist');
+        else group.actions.set('Review daily timeline', 'checklist');
       } else if (medications.has(id)) group.actions.set('Review ' + name, { medicationId: id });
       else group.actions.set('Review daily settings', 'window');
       groups.set(id, group);
@@ -63,7 +63,7 @@ export function ScheduleIssues({ day, conflicts, review }: {
       <ul>{[...messages].map((message) => <li key={message}>{message}</li>)}</ul>
       {review && <>
         {[...actions.values()].some((target) => target === 'checklist' || (typeof target === 'object' && 'doseId' in target))
-          && <p>Use Set dose time or Edit dose time in the dose checklist.</p>}
+          && <p>Use Set dose time or Edit dose time on the daily timeline.</p>}
         <div className="actions">
           {[...actions].map(([label, target], actionIndex) => <button type="button" key={label}
             className={index === 0 && actionIndex === 0 ? 'primary' : undefined} onClick={() => review(target)}>{label}</button>)}
