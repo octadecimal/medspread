@@ -244,13 +244,18 @@ history, corrections, dialog dismissal and focus after a trigger disappears.
 Staff can compare saved and proposed schedules on a shared axis and see which
 doses move, stay put or remain unresolved. The schedule bar distinguishes a
 draft from a ready day and directs staff to timing conflicts or recovery actions.
+Directory spreads align on clinic-day boundaries and describe each patient's
+actual planned placements.
 
 Rules:
 
 - Pass the same epoch-millisecond bounds to `DaySpread` for tracks that share a
   time axis. Include outlying dose times and event ends across all tracks.
+- Use consecutive local midnights for the directory, including days when clocks
+  change. Keep the axis separate from a patient's medication window.
 - Compare assignments by instant and show draft overrides separately. Keep
   unresolved slots off the proposed track and retain their previous times in text.
+- Exclude cancelled doses and label recorded outcomes separately from changes.
 - Offer Apply changes only for a current, complete optimal or feasible preview.
   Keep Generate schedule secondary on ready days.
 

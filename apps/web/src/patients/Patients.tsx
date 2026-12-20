@@ -2,7 +2,7 @@ import { useClinicSettings } from '../clinic-resource';
 import type { Immutable } from '@hookstate/core';
 import { Temporal } from '@js-temporal/polyfill';
 import { defaultPatientUsername, type ClinicSettings, type DaySummary, type NewPatientInput, type Patient, type PatientDaySummary } from '@medspread/contracts';
-import { memo, useEffect, useId, useMemo, useRef, useState, type ComponentProps, type FormEvent } from 'react';
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type FormEvent } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
 import { Breadcrumb } from '../Breadcrumb';
 import { LoadError, useResource } from '../catalog/resource';
@@ -37,15 +37,46 @@ function PatientInitials({ name }: { name: string }) {
   return <span className="patient-avatar" aria-hidden="true">{initials}</span>;
 }
 
-function DoseProgress({ day, now }: { day: Immutable<DaySummary>; now: number }) {
+type Bounds = { start: number; end: number };
+
+function useDirectoryScale(today: string, timezone: string) {
+  const [outliers, setOutliers] = useState<Bounds[]>([]);
+  const register = useCallback((bounds: Bounds) => {
+    setOutliers(current => [...current, bounds]);
+    return () => setOutliers(current => current.filter(value => value !== bounds));
+  }, []);
+  return useMemo(() => {
+    if (!today) return null;
+    const date = Temporal.PlainDate.from(today);
+    const start = date.toZonedDateTime(timezone).epochMilliseconds;
+    const end = date.add({ days: 1 }).toZonedDateTime(timezone).epochMilliseconds;
+    const axis = {
+      start: Math.min(start, ...outliers.map(bounds => bounds.start)),
+      end: Math.max(end, ...outliers.map(bounds => bounds.end)),
+    };
+    return { start, end, axis, register };
+  }, [today, timezone, outliers, register]);
+}
+
+function DoseProgress({ day, now, scale }: {
+  day: Immutable<DaySummary>; now: number; scale: NonNullable<ReturnType<typeof useDirectoryScale>>;
+}) {
   const { doses, given, attention } = summarizeDoses(day);
   const dots = doses.map(({ obligation, status }, index) => {
     const when = obligation?.currentPlannedAt ? Date.parse(obligation.currentPlannedAt) : Infinity;
     return { key: obligation?.id ?? 'unplaced-' + index, when, node: doseNode(status, when, now) };
   });
   const late = dots.filter(({ node }) => node === 'overdue').length;
+  const slots = dots.map(dot => dot.when).filter(Number.isFinite);
+  const first = Math.min(...slots);
+  const last = Math.max(...slots);
+  const { start, end, register } = scale;
+  // A row can acquire an out-of-day dose on an individual retry, after the batch loaded.
+  useLayoutEffect(() => {
+    if (first < start || last > end) return register({ start: first, end: last });
+  }, [first, last, start, end, register]);
   return <>
-    <DaySpread date={day.date} timezone={day.timezone} doses={dots} now={now} />
+    {slots.length > 0 && <DaySpread date={day.date} timezone={day.timezone} doses={dots} now={now} axis={scale.axis} />}
     <span className="patient-given">{doses.length ? `${given} of ${doses.length} given` : 'No doses'}</span>
     {(late > 0 || attention.length > 0) && <span className="patient-exceptions">
       {late > 0 && <span className="patient-attention">{late} past planned time</span>}
@@ -55,8 +86,9 @@ function DoseProgress({ day, now }: { day: Immutable<DaySummary>; now: number })
   </>;
 }
 
-const PatientRow = memo(function PatientRow({ patient, today, clinicStatus, revision, summary, batchLoading, now }: {
+const PatientRow = memo(function PatientRow({ patient, today, clinicStatus, revision, summary, batchLoading, now, scale }: {
   patient: Patient; today: string; clinicStatus: string; revision: number;
+  scale: ReturnType<typeof useDirectoryScale>;
   summary?: Immutable<PatientDaySummary>; batchLoading: boolean; now: number;
 }) {
   const archived = Boolean(patient.archivedAt);
@@ -92,7 +124,7 @@ const PatientRow = memo(function PatientRow({ patient, today, clinicStatus, revi
           : loading ? <span className="patient-row-state">Loading doses…</span>
           : missing ? <span className="patient-row-state">No schedule yet</span>
           : unavailable ? <span className="patient-row-state patient-attention">Dose summary unavailable</span>
-          : day && <DoseProgress day={day} now={now} />}
+          : day && scale && <DoseProgress day={day} now={now} scale={scale} />}
       </div>
       <span className="patient-row-arrow" aria-hidden="true">›</span>
     </Link>
@@ -105,8 +137,8 @@ const PatientRow = memo(function PatientRow({ patient, today, clinicStatus, revi
   </li>;
 });
 
-function PatientRows({ rows, today, clinicStatus, dayRevisions, now }: {
-  rows: readonly Patient[]; today: string; clinicStatus: string;
+function PatientRows({ rows, today, timezone, clinicStatus, dayRevisions, now }: {
+  rows: readonly Patient[]; today: string; timezone: string; clinicStatus: string;
   dayRevisions: Record<string, number>; now: number;
 }) {
   const path = '/patient-day-summaries?date=' + today;
@@ -115,8 +147,9 @@ function PatientRows({ rows, today, clinicStatus, dayRevisions, now }: {
   const results = resource.data.get({ noproxy: true });
   const failure = resource.failure.get();
   const summaries = useMemo(() => new Map(results.map((summary) => [summary.patientId, summary])), [results]);
+  const scale = useDirectoryScale(today, timezone);
   return <ul aria-label="Patients">
-    {rows.map((row) => <PatientRow key={row.id} patient={row} today={today}
+    {rows.map((row) => <PatientRow key={row.id} patient={row} today={today} scale={scale}
       clinicStatus={clinicStatus} now={now} revision={dayRevisions[row.id] ?? 0}
       batchLoading={!row.archivedAt && loading} summary={loading || failure ? undefined : summaries.get(row.id)} />)}
   </ul>;
@@ -403,7 +436,7 @@ export function Patients() {
           <div className="patient-list-labels" aria-hidden="true">
             <span>Patient</span><span>Today’s spread</span><span>Progress</span><span>Exceptions</span>
           </div>
-          <PatientRows rows={rows} today={today} clinicStatus={clinicStatus} dayRevisions={dayRevisions} now={now} />
+          <PatientRows rows={rows} today={today} timezone={timezone ?? 'UTC'} clinicStatus={clinicStatus} dayRevisions={dayRevisions} now={now} />
         </section>
       </>}
     </div>

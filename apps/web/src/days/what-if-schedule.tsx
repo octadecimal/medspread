@@ -1,11 +1,12 @@
 import type { Immutable } from '@hookstate/core';
-import type { DayPlan, SchedulePreviewInput, ScheduleProposal } from '@medspread/contracts';
+import type { DayPlan, DoseStatus, SchedulePreviewInput, ScheduleProposal } from '@medspread/contracts';
 import { useState, type FormEvent } from 'react';
 import { formatTime, TimeField } from '../time';
 import { clinicOccurrences, ClinicTimeField, clinicTimestamp, plannedTime } from './clinic-time';
 import { DayDialog } from './day-dialog';
 import { DaySpread } from './day-spread';
 import { useRecordWrite } from './day-store';
+import { statusLabels } from './dose-checklist';
 import { ScheduleProblems } from './schedule-problems';
 
 type Draft = Pick<SchedulePreviewInput, 'scheduleFrom' | 'overrides'>;
@@ -25,7 +26,7 @@ function Comparison({ day, preview, complete }: { day: Immutable<DayPlan>; previ
   const { date, timezone, medicationWindow } = day;
   const time = (instant: string | null) => instant ? plannedTime(instant, date, timezone) : '—';
   const epoch = (instant: string | null) => instant ? Date.parse(instant) : Infinity;
-  const rows: { key: string; label: string; current: string; proposed: string; change: string; when: number }[] = [];
+  const rows: { key: string; label: string; current: string; proposed: string; change: string; when: number; recorded?: DoseStatus }[] = [];
   function addSetting(key: string, label: string, from: string | null, to: string) {
     rows.push({ key, label, current: time(from), proposed: time(to), change: changeLabel(epoch(from), epoch(to)), when: -Infinity });
   }
@@ -54,18 +55,23 @@ function Comparison({ day, preview, complete }: { day: Immutable<DayPlan>; previ
 
   const assignments = new Map(result.assignments.map(slot => [slot.obligationId, slot]));
   const unresolved = new Set(result.unresolved);
-  const doses = day.obligations.map(dose => {
+  const doses = day.obligations.filter(dose => dose.status !== 'cancelled').map(dose => {
     const { id, status, currentPlannedAt } = dose;
-    const slot = assignments.get(id);
+    const recorded = status !== 'pending' && status !== 'delayed';
+    const slot = recorded ? undefined : assignments.get(id);
     const from = slot ? slot.previousAt : currentPlannedAt;
-    const to = unresolved.has(id) ? null : slot ? slot.scheduledAt : currentPlannedAt;
-    const change = unresolved.has(id) ? 'Unresolved' : to ? changeLabel(epoch(from), epoch(to)) : 'No slot';
-    rows.push({ key: id, label: doseName(dose), current: time(from), proposed: time(to), change, when: epoch(from ?? to) });
+    const to = !recorded && unresolved.has(id) ? null : slot ? slot.scheduledAt : currentPlannedAt;
+    const change = recorded ? statusLabels[status] : unresolved.has(id) ? 'Unresolved' : to ? changeLabel(epoch(from), epoch(to)) : 'No slot';
+    rows.push({
+      key: id, label: doseName(dose) + (status === 'delayed' ? ' · Delayed' : ''),
+      current: time(from), proposed: time(to), change, when: epoch(from ?? to), ...(recorded && { recorded: status }),
+    });
     return {
+      recorded,
       current: { key: id, when: epoch(from), node: status },
       proposed: { key: id, when: epoch(to), node: status, moved: !!to && epoch(from) !== epoch(to) },
     };
-  });
+  }).filter(dose => !dose.recorded || Number.isFinite(dose.current.when));
   const bands = events.flatMap(event => [...event.current, ...event.proposed]);
   const slots = doses.flatMap(dose => [dose.current.when, dose.proposed.when]).filter(Number.isFinite);
   const axis = {
@@ -73,7 +79,7 @@ function Comparison({ day, preview, complete }: { day: Immutable<DayPlan>; previ
     end: Math.max(...slots, ...bands.map(event => event.when + event.duration * 60000)),
   };
   rows.sort((a, b) => a.when - b.when);
-  const timed = doses.filter(({ proposed }) => Number.isFinite(proposed.when));
+  const timed = doses.filter(({ proposed, recorded }) => !recorded && Number.isFinite(proposed.when));
   const earlier = timed.filter(({ current, proposed }) => Number.isFinite(current.when) && proposed.when < current.when).length;
   const later = timed.filter(({ current, proposed }) => proposed.when > current.when).length;
   const added = timed.filter(({ current }) => !Number.isFinite(current.when)).length;
@@ -89,17 +95,18 @@ function Comparison({ day, preview, complete }: { day: Immutable<DayPlan>; previ
     {(['current', 'proposed'] as const).map(side => <div className="comparison-track" key={side} data-side={side}>
       <span>{side === 'current' ? 'Current' : 'Proposed'}</span>
       <DaySpread date={date} timezone={timezone} window={medicationWindow} axis={axis}
+        labelPrefix={side === 'current' ? 'Current' : 'Proposed'}
         doses={doses.map(dose => dose[side])} events={events.flatMap(event => event[side])} />
     </div>)}
     <table>
       <caption className="sr-only">Schedule comparison</caption>
       <thead><tr><th scope="col">Item</th><th scope="col">Current</th><th scope="col">Proposed</th><th scope="col">Change</th></tr></thead>
-      <tbody>{rows.map(({ key, label, current, proposed, change }) =>
-        <tr key={key} data-change={change === 'No change' ? 'same' : proposed === '—' ? 'missing' : 'moved'}>
+      <tbody>{rows.map(({ key, label, current, proposed, change, recorded }) =>
+        <tr key={key} data-change={recorded || change === 'No change' ? 'same' : proposed === '—' ? 'missing' : 'moved'}>
           <th scope="row">{label}</th>
           <td>{current}</td>
           <td><span aria-hidden="true">→ </span>{proposed}</td>
-          <td><span>{change}</span></td>
+          <td><span className={recorded ? 'status-tag' : undefined} data-status={recorded}>{change}</span></td>
         </tr>)}</tbody>
     </table>
     <div className="schedule-result" data-complete={complete} role="status">

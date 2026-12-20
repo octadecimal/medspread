@@ -16,7 +16,7 @@
   .schedule-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
   .schedule-state { flex: 1 1 260px; min-width: 0; padding-left: 32px; position: relative; }
   .schedule-state::before, .schedule-result h2::before {
-    content: "!";
+    content: "!" / "";
     display: inline-grid;
     place-content: center;
     width: 20px;
@@ -29,10 +29,10 @@
   }
   .schedule-state::before { position: absolute; top: 2px; left: 0; }
   .schedule-review[data-status="approved"] .schedule-state::before, .schedule-result[data-complete="true"] h2::before {
-    content: "✓";
+    content: "✓" / "";
     color: var(--pine-600);
   }
-  .schedule-review[data-status="draft"] .schedule-state::before { content: "i"; color: var(--sky-700); }
+  .schedule-review[data-status="draft"] .schedule-state::before { content: "i" / ""; color: var(--sky-700); }
   .schedule-review[data-status="approved"] .schedule-state > strong { color: var(--pine-800); }
   .schedule-review :is(h2, h3), .schedule-result :is(h2, h3) { font-size: 1rem; font-weight: 700; }
   .schedule-state p, .schedule-recap p { color: var(--ink-2); font-size: .875rem; }
@@ -85,6 +85,10 @@
   .comparison-track[data-side="current"] .day-spread { padding-bottom: 18px; }
   .comparison-track[data-side="proposed"] .spread-column [data-node="pending"] { border-color: var(--pine-600); }
   .comparison-track[data-side="proposed"] .spread-column [data-moved="true"][data-node="pending"] { background: var(--pine-600); }
+  .comparison-track[data-side="proposed"] .spread-column [data-moved="true"][data-node="delayed"] {
+    outline: 2px solid var(--pine-600);
+    outline-offset: 1px;
+  }
   .schedule-comparison table {
     width: 100%;
     margin-block: 12px;
@@ -104,7 +108,7 @@
   .schedule-comparison :is(thead, td, [data-change="same"]) { color: var(--ink-2); }
   .schedule-comparison :is(td, [data-change="same"] th) { font-weight: 500; }
   .schedule-comparison :is(th, td):last-child { text-align: right; }
-  .schedule-comparison td:last-child span {
+  .schedule-comparison td:last-child span:not(.status-tag) {
     display: inline-block;
     font-size: .8125rem;
     padding: 4px 8px;

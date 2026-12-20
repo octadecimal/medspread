@@ -171,7 +171,7 @@ export function useScheduleReview({ day: currentDay, archived, busy, onScheduleT
         ? <button type="button" className="primary" disabled={changing} onClick={() => void generate(attempt?.scheduleFrom)}>Retry schedule update</button>
         : attempt?.scheduleFrom
         ? <button type="button" disabled={changing} onClick={(event) => openAdjustment(event.currentTarget, attempt.scheduleFrom)}>Adjust remaining day</button>
-        : <button type="button" disabled={changing} onClick={() => void generate()}>Generate schedule</button>;
+        : <button type="button" className={stale ? 'primary' : undefined} disabled={changing} onClick={() => void generate()}>Generate schedule</button>;
     }
   } else if (retryAutomatic) {
     reviewAction = <button type="button" className="primary" disabled={changing} onClick={schedule.retry}>Retry schedule update</button>;

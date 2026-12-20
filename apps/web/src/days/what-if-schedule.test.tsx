@@ -42,7 +42,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function setup(proposed: ScheduleProposal['result'] = result) {
+function setup(proposed: ScheduleProposal['result'] = result, initial = day) {
   const updated = { ...day, version: day.version + 1 };
   const requests = vi.fn<typeof fetch>(async (path) => String(path).endsWith('schedule-preview')
     ? Response.json({ id: 'proposal', dayId: day.id, result: proposed })
@@ -54,7 +54,7 @@ function setup(proposed: ScheduleProposal['result'] = result) {
   };
   const user = userEvent.setup();
   vi.stubGlobal('fetch', requests);
-  function TestReview({ current = day }: { current?: DayPlan }) {
+  function TestReview({ current = initial }: { current?: DayPlan }) {
     return useScheduleReview({
       day: current, schedule, refresh: vi.fn(), review: vi.fn(), timingHref: '#timing-conflicts',
       archived: false, busy: false, onScheduleTab: true,
@@ -79,6 +79,8 @@ it('compares the proposed changes without applying and sends only a reviewed pro
   expect(comparison.textContent).toContain('10:30 AM');
   expect(comparison.textContent).toContain('9:00 AM');
   expect(comparison.textContent).toContain('10:00 AM');
+  expect(dialog.getByRole('img', { name: /^Current, 8:00 AM to 7:00 PM/ })).toBeTruthy();
+  expect(dialog.getByRole('img', { name: /^Proposed, 8:00 AM to 7:00 PM/ })).toBeTruthy();
   expect(within(comparison).getByRole('row', { name: /Demo group/ }).textContent).toContain('+1 h');
   expect(within(comparison).getByRole('row', { name: /Practice tablet/ }).textContent).toContain('+2 h');
   expect(requests).toHaveBeenCalledTimes(1);
@@ -97,6 +99,29 @@ it('compares the proposed changes without applying and sends only a reviewed pro
   await user.click(dialog.getByRole('button', { name: 'Apply changes' }));
   expect(JSON.parse(String(requests.mock.calls[2]?.[1]?.body))).toMatchObject({ expectedVersion: day.version, proposalId: 'proposal' });
   expect(update).toHaveBeenCalledWith(updated);
+});
+
+it('omits cancellations and separates recorded outcomes from doses that can still move', async () => {
+  const dose = day.obligations[0]!;
+  const { user } = setup(result, { ...day, obligations: [
+    { ...dose, status: 'delayed' },
+    { ...dose, id: 'cancelled', ordinal: 2, status: 'cancelled', currentPlannedAt: date + 'T06:00:00Z' },
+    { ...dose, id: 'given', ordinal: 3, status: 'given', currentPlannedAt: null },
+    { ...dose, id: 'missed', ordinal: 4, status: 'missed' },
+    { ...dose, id: 'refused', ordinal: 5, status: 'refused', currentPlannedAt: null },
+  ] });
+  await user.click(screen.getByRole('button', { name: 'Preview changes' }));
+  const dialog = within(screen.getByRole('dialog'));
+  await user.selectOptions(dialog.getByRole('combobox', { name: 'Move event' }), 'group');
+  await user.click(dialog.getByRole('button', { name: 'Preview schedule' }));
+  const table = within(await dialog.findByRole('table'));
+  expect(table.queryByRole('row', { name: /Dose 2/ })).toBeNull();
+  expect(table.getByRole('row', { name: /Dose 3.*Given/ })).toBeTruthy();
+  expect(table.getByRole('row', { name: /Dose 4.*Missed/ })).toBeTruthy();
+  expect(table.getByRole('row', { name: /Dose 5.*Refused/ })).toBeTruthy();
+  expect(table.queryByText('No slot')).toBeNull();
+  expect(dialog.getByText('Doses · 1 later')).toBeTruthy();
+  expect(dialog.getAllByRole('img', { name: /8:00 AM to 7:00 PM, 2 timed doses.*0 without a planned slot/ })).toHaveLength(2);
 });
 
 it('shows conflicts and closes the draft without an apply request', async () => {

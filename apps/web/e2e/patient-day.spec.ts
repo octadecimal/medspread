@@ -753,13 +753,19 @@ test('compares a delayed start on a narrow schedule before applying it', async (
   await expect(await page.request.put('/api' + path + '/regimen/' + date, {
     data: { ...key(), medicationId: medication.id, expectedVersion: 1 },
   })).toBeOK();
-  await create(page, path + '/days/' + date, key());
+  const day = await create(page, path + '/days/' + date, key());
   await page.goto(path + '/schedule?date=' + date);
   const generate = page.getByRole('button', { name: 'Generate schedule' });
   await expect(generate).toHaveClass(/primary/);
   await generate.click();
   await expect(page.getByText('Schedule ready')).toBeVisible();
   await expect(generate).not.toHaveClass(/primary/);
+  const saved: DayPlan = await (await page.request.get('/api/days/' + day.id)).json();
+  const first = saved.obligations.find(dose => dose.ordinal === 1)!;
+  await create(page, '/doses/' + first.id + '/events', { ...key(), status: 'delayed', expectedVersion: saved.version });
+  await page.reload();
+  await page.getByRole('button', { name: 'Recalculate all remaining doses' }).click();
+  await expect(page.getByText('Schedule ready')).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.evaluate(() => { document.documentElement.dataset.textSize = 'large'; });
   const trigger = page.getByRole('button', { name: 'Preview changes' });
@@ -773,6 +779,9 @@ test('compares a delayed start on a narrow schedule before applying it', async (
   await enterTime(dialog, 'Resume medications at', '9', '0', 'AM');
   await dialog.getByRole('button', { name: 'Preview schedule' }).click();
   await expect(dialog.getByRole('img')).toHaveCount(2);
+  await expect(dialog.getByRole('heading', { name: 'Proven optimal schedule', exact: true })).toBeVisible();
+  const proposed = dialog.getByRole('img', { name: /^Proposed, .*1 delayed/ });
+  await expect(proposed.locator('[data-node="delayed"]')).toHaveCSS('outline-style', 'solid');
   await expect(dialog.getByRole('row', { name: /Dose 1.*8:00 AM.*9:00 AM.*\+1 h/ })).toBeVisible();
   await expect(dialog.getByRole('row', { name: /Dose 2.*No change/ })).toBeVisible();
   expect(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
