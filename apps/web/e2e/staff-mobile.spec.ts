@@ -80,6 +80,16 @@ test('staff navigation groups workflow routes and keeps the More account reachab
   await expect(current).toHaveText('Patients');
   await expect(page.getByRole('heading', { name: patientName })).toBeFocused();
   await expectNoOverflow();
+  const date = page.getByLabel('Patient day', { exact: true });
+  await expect(date).toHaveValue(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/);
+  const tabs = page.getByRole('tablist', { name: 'Patient day sections' });
+  await tabs.getByRole('tab', { name: 'Schedule' }).press('End');
+  await expect(tabs.getByRole('tab', { name: 'Activity', selected: true })).toBeFocused();
+  await expect(date).toHaveCount(0);
+  await tabs.getByRole('tab', { name: 'Activity' }).press('Home');
+  await expect(tabs.getByRole('tab', { name: 'Schedule', selected: true })).toBeFocused();
+  await expect(date).toBeVisible();
+  await expectNoOverflow();
   await patients.click();
   await expect(patientRow).toBeFocused();
 

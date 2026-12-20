@@ -79,13 +79,17 @@ it('sets Today from the clinic timezone when clicked', async () => {
 it.each([
   ['/patients/first/schedule?date=0001-01-01', 'Previous day', '0001-01-01'],
   ['/patients/first/schedule?date=9999-12-31', 'Next day', '9999-12-31'],
+  ['/patients/first/week?date=0001-01-01', 'Previous week', '0001-01-01'],
+  ['/patients/first/week?date=9999-12-31', 'Next week', '9999-12-31'],
 ])('disables %s at the supported date edge without navigating beyond it', async (path, button, date) => {
   const user = userEvent.setup();
   renderPatientRoute(path);
   await screen.findByRole('heading', { name: 'First Example' });
   const edge = screen.getByLabelText<HTMLInputElement>('Patient day');
   expect(edge.value).toBe(date);
-  await user.click(screen.getByRole('button', { name: button }));
+  const step = screen.getByRole<HTMLButtonElement>('button', { name: button });
+  expect(step.disabled).toBe(true);
+  await user.click(step);
   expect(screen.getByLabelText('Current URL').textContent).toBe(path);
 });
 
@@ -210,7 +214,9 @@ it('summarizes the clinic date, effective outcomes and overlapping carryovers', 
       { ...examplePatient, id: 'archived', name: 'Archived example', archivedAt: '2026-11-20T00:00:00Z' }]);
     if (path === '/api/clinic-settings') return Response.json(clinic);
     if (path === '/api/patient-day-summaries?date=2026-11-24') return Response.json([{ patientId: 'patient', day: { ...todayPlan, scheduleStatus: 'needs-review',
-      obligations: [obligation('given', 'given'), obligation('delayed', 'delayed'), obligation('missed', 'missed'),
+      obligations: [{ ...obligation('given', 'given'), currentPlannedAt: '2026-11-24T16:00:00Z' },
+        { ...obligation('pending', 'pending'), currentPlannedAt: '2026-11-24T20:00:00Z' },
+        obligation('delayed', 'delayed'), obligation('missed', 'missed'),
         obligation('refused', 'refused'), obligation('cancelled', 'cancelled')],
       scheduledCarryovers: [{ ownerDayId: 'prior', obligation: obligation('carried', 'delayed') }],
       receivedAdministrations: [{ ownerDayId: 'prior', obligationId: 'carried', eventId: 'event', medication,
@@ -222,9 +228,11 @@ it('summarizes the clinic date, effective outcomes and overlapping carryovers', 
   render(<MemoryRouter initialEntries={['/patients']}><App /></MemoryRouter>);
   await screen.findByRole('heading', { name: 'Today, November 24, 2026' });
   const row = within(screen.getByRole('link', { name: 'Example patient' }));
-  expect(await row.findByText('2 of 5 given')).toBeTruthy();
-  expect(row.getByText('8:00 AM – 7:00 PM')).toBeTruthy();
-  expect(row.getByText('1 delayed · 1 missed · 1 refused · Schedule needs updating')).toBeTruthy();
+  expect(await row.findByText('2 of 6 given')).toBeTruthy();
+  expect(row.getByRole('img', { name: /2 timed doses.*1 given.*1 past planned time.*4 without a planned slot/ })).toBeTruthy();
+  for (const exception of ['1 past planned time', '1 delayed', '1 missed', '1 refused', 'Schedule needs updating']) {
+    expect(row.getByText(exception)).toBeTruthy();
+  }
   expect(within(screen.getByRole('link', { name: 'Archived example' })).getByText('Archived')).toBeTruthy();
   expect(requests.mock.calls.filter(([url]) => String(url).includes('/patient-day-summaries'))).toHaveLength(1);
   expect(requests.mock.calls.some(([url]) => String(url).includes('/days/'))).toBe(false);
@@ -360,8 +368,11 @@ it('preserves an ongoing meeting draft when the conflict reload fails', async ()
   await user.type(screen.getByLabelText('Name'), 'Draft therapy');
   await user.click(screen.getByRole('button', { name: 'Save event' }));
   await screen.findByText('Reload unavailable.');
-  await user.click(screen.getByRole('tab', { name: 'Schedule' }));
-  expect(screen.queryByRole('button', { name: 'Save event' })).toBeNull();
+  for (const name of ['Schedule', 'Medications', 'Settings', 'Week', 'Activity']) {
+    await user.click(screen.getByRole('tab', { name }));
+    expect(screen.getByRole('tab', { name, selected: true })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Save event' })).toBeNull();
+  }
   await user.click(screen.getByRole('tab', { name: 'Events' }));
   expect(screen.getByText('Reload unavailable.')).toBeTruthy();
   expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Draft therapy');
