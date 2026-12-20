@@ -1,12 +1,15 @@
 import { Temporal } from '@js-temporal/polyfill';
-import type { DaySummary, Patient, PatientDaySummary } from '@medspread/contracts';
-import { useContext, useEffect, useMemo, useState } from 'react';
+import type { ClinicSettings, DaySummary, Patient, PatientDaySummary } from '@medspread/contracts';
+import { type ReactNode, useContext, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { apiRequest } from './api';
 import { errorMessage } from './catalog/resource';
 import { ClinicSession } from './clinic-resource';
 import { plannedTime, sameTimeZone } from './days/clinic-time';
 import { dayReadDeadlineMs, useDayRefresh } from './days/day-refresh';
+import { doseNode, type DayNode } from './days/day-rail';
+import { DaySpread } from './days/day-spread';
+import { useDisplayClock } from './days/display-clock';
 import { clinicDate } from './days/day-store';
 import { doseHeadingId } from './days/dose-checklist';
 import { summarizeDoses } from './days/dose-summary';
@@ -16,7 +19,7 @@ type PatientDay = { patient: Patient } & ({ day: DaySummary } | { issue: 'No sch
 
 interface TodaySnapshot {
   request: Date;
-  timezone?: string;
+  clinic?: ClinicSettings;
   patientCount?: number;
   days?: PatientDay[];
   error?: string;
@@ -38,7 +41,7 @@ function useToday() {
   const { read } = useContext(ClinicSession);
   const [request, setRequest] = useState(() => new Date());
   const [snapshot, setSnapshot] = useState<TodaySnapshot>();
-  const timezone = snapshot?.timezone;
+  const timezone = snapshot?.clinic?.timezone;
   const pending = snapshot?.request !== request || (!snapshot.days && !snapshot.error);
 
   useEffect(() => {
@@ -53,13 +56,13 @@ function useToday() {
         if (signal.aborted) return;
         const active = patients.filter((patient) => !patient.archivedAt);
         const now = new Date();
-        const header = { request, timezone: clinic.timezone, patientCount: active.length, now };
+        const header = { request, clinic, patientCount: active.length, now };
         if (!active.length) {
           setSnapshot({ ...header, days: [] });
           return;
         }
         const date = clinicDate(clinic.timezone, now);
-        setSnapshot((current) => current?.error || (current?.days && current.timezone === clinic.timezone
+        setSnapshot((current) => current?.error || (current?.days && current.clinic?.timezone === clinic.timezone
           && clinicDate(clinic.timezone, current.now) === date) ? current : header);
         const days = await readPatientDays(active, date, signal);
         if (signal.aborted) return;
@@ -79,8 +82,8 @@ function useToday() {
 
   useDayRefresh(timezone, request, pending, setRequest);
 
-  const currentDate = snapshot?.request === request || !snapshot?.timezone
-    || clinicDate(snapshot.timezone, snapshot.now) === clinicDate(snapshot.timezone, request);
+  const currentDate = snapshot?.request === request || !snapshot?.clinic?.timezone
+    || clinicDate(snapshot.clinic.timezone, snapshot.now) === clinicDate(snapshot.clinic.timezone, request);
   return {
     snapshot: currentDate ? snapshot : undefined,
     pending,
@@ -98,134 +101,269 @@ interface ReviewDose {
   strengthForm: string;
   ordinal: number;
   checklistDose: boolean;
+  status: 'pending' | 'delayed';
 }
 
-function reviewDays(days: PatientDay[], date: string, timezone: string, now: Date) {
+interface AttentionRow {
+  patient: Patient;
+  issues: string[];
+  past: ReviewDose[];
+  outcomes: boolean;
+}
+
+function reviewDays(days: PatientDay[], date: string, timezone: string, now: number) {
   const clinicDay = Temporal.PlainDate.from(date);
   const start = clinicDay.toZonedDateTime(timezone).epochMilliseconds;
   const end = clinicDay.add({ days: 1 }).toZonedDateTime(timezone).epochMilliseconds;
-  const nowMs = now.getTime();
   const upcoming: (ReviewDose & { patient: Patient })[] = [];
-  let incomplete = false;
-  const attention = days.flatMap((row) => {
+  const excludedSlots: number[] = [];
+  const dots: { key: string; when: number; node: DayNode }[] = [];
+  const attention: AttentionRow[] = [];
+  const clear: Patient[] = [];
+  let unavailable = false;
+  let incompatible = false;
+  let available = 0;
+  let given = 0;
+  let total = 0;
+  let late = 0;
+
+  for (const row of days) {
     const { patient } = row;
     if ('issue' in row) {
-      if (row.issue === 'Schedule unavailable') incomplete = true;
-      return [{ patient, issues: [row.issue], past: [] }];
+      if (row.issue === 'Schedule unavailable') unavailable = true;
+      attention.push({ patient, issues: [row.issue], past: [], outcomes: false });
+      continue;
     }
     const { day } = row;
-    const { doses, attention: issues } = summarizeDoses(day);
+    const summary = summarizeDoses(day);
+    const { doses, attention: issues } = summary;
+    const outcomes = doses.some(({ status }) => status === 'delayed' || status === 'missed' || status === 'refused');
+    const past: ReviewDose[] = [];
     if (!sameTimeZone(day.timezone, timezone)) {
+      incompatible = true;
       issues.push('Schedule timezone differs from clinic settings — review schedule');
-      return [{ patient, issues, past: [] }];
+      attention.push({ patient, issues, past, outcomes });
+      continue;
     }
+
+    available++;
+    given += summary.given;
+    total += doses.length;
     const checklistIds = new Set(day.obligations.map(({ id }) => id));
-    const past: (ReviewDose & { time: string })[] = [];
-    for (const { status, obligation } of doses) {
+    const approved = day.scheduleStatus === 'approved' && !day.needsRefresh;
+    let unplanned = false;
+    for (const [index, { status, obligation }] of doses.entries()) {
       const at = obligation?.currentPlannedAt;
-      if (!at || (status !== 'pending' && status !== 'delayed')) continue;
-      const when = Date.parse(at);
-      if (!(when >= start && when < end)) continue;
-      const overdue = when < nowMs;
-      if (overdue ? status !== 'pending' : day.scheduleStatus !== 'approved' || day.needsRefresh) continue;
-      const { name, strengthForm } = obligation.medication.rules;
+      const when = at ? Date.parse(at) : NaN;
+      // DaySpread includes untimed doses in its accessible summary only.
+      if (!Number.isFinite(when) || (when >= start && when < end)) {
+        const key = patient.id + '/' + (obligation?.id ?? 'received/' + index);
+        dots.push({ key, when, node: doseNode(status, when, now) });
+      }
+      if (!obligation || (status !== 'pending' && status !== 'delayed')) continue;
       const { id, ordinal } = obligation;
-      const dose = { id, at, when, name, strengthForm, ordinal, checklistDose: checklistIds.has(id) };
-      if (overdue) past.push({ ...dose, time: plannedTime(at, date, timezone) });
-      else upcoming.push({ ...dose, patient });
+      if (!at || !Number.isFinite(when)) {
+        unplanned = true;
+        continue;
+      }
+      if (when < start || when >= end) continue;
+      const { name, strengthForm } = obligation.medication.rules;
+      const dose: ReviewDose = { id, at, when, name, strengthForm, ordinal, status, checklistDose: checklistIds.has(id) };
+      if (when < now) {
+        if (status === 'pending') past.push(dose);
+      } else if (approved) {
+        upcoming.push({ ...dose, patient });
+      } else {
+        excludedSlots.push(when);
+      }
     }
+    if (unplanned && approved) issues.push('No planned time');
     past.sort((a, b) => a.when - b.when);
-    return issues.length || past.length ? [{ patient, issues, past }] : [];
-  });
+    late += past.length;
+    if (issues.length || past.length) attention.push({ patient, issues, past, outcomes });
+    else clear.push(patient);
+  }
+  const priority = (row: AttentionRow) => row.past.length ? 0 : row.outcomes ? 1 : 2;
+  attention.sort((a, b) => priority(a) - priority(b));
   upcoming.sort((a, b) => a.when - b.when);
+  const next = upcoming[0];
+  const roundSize = upcoming.filter(dose => dose.when === next?.when).length;
+  const excludedAtNext = excludedSlots.filter(when => when === next?.when).length;
   return {
-    attention, incomplete, upcomingCount: upcoming.length,
-    upcoming: upcoming.slice(0, upcomingLimit).map((dose) => ({ ...dose, time: plannedTime(dose.at, date, timezone) })),
+    attention, clear, unavailable, incomplete: unavailable || incompatible, available, given, total, late, dots, next, roundSize,
+    excludedAtNext, excludedElsewhere: excludedSlots.length - excludedAtNext,
+    upcomingCount: upcoming.length, upcoming: upcoming.slice(0, upcomingLimit),
   };
 }
 
-export function Today() {
-  const { snapshot, pending, refresh } = useToday();
-  const { timezone, patientCount, days, now, error } = snapshot ?? {};
-  const date = timezone && now ? clinicDate(timezone, now) : '';
-  const review = useMemo(() => days && timezone && now && patientCount ? reviewDays(days, date, timezone, now) : null,
-    [days, date, timezone, now, patientCount]);
-  const complete = !pending && review && !review.incomplete;
-  const scheduleLink = (patient: Patient, doseId?: string, label?: string, text = patient.name) => (
-    <Link className="font-semibold text-blue-800 underline wrap-anywhere" aria-label={label}
-      to={patientUrl(patient.id, 'Schedule', date) + (doseId ? '#' + encodeURIComponent(doseHeadingId(doseId)) : '')}>{text}</Link>
-  );
+type Review = ReturnType<typeof reviewDays>;
 
-  return <>
-    <div className="page-heading staff-today-heading">
+function relativeTime(ms: number) {
+  const minutes = Math.ceil(ms / 60000);
+  const hours = Math.floor(minutes / 60);
+  return minutes === 0 ? 'Now' : 'in ' + [hours && hours + ' h', minutes % 60 && minutes % 60 + ' min'].filter(Boolean).join(' ');
+}
+
+function Avatar({ patient }: { patient: Patient }) {
+  const initials = patient.name.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase();
+  return <span className="today-avatar" aria-hidden="true">{initials}</span>;
+}
+
+function scheduleUrl(patient: Patient, date: string, dose?: ReviewDose) {
+  return patientUrl(patient.id, 'Schedule', date) + (dose?.checklistDose ? '#' + encodeURIComponent(doseHeadingId(dose.id)) : '');
+}
+
+function ClinicDay({ review, clinic, date, now }: {
+  review: Review; clinic: ClinicSettings; date: string; now: number;
+}) {
+  const { late, given, total, next, roundSize, dots, incomplete, excludedAtNext, excludedElsewhere } = review;
+  const roundLabel = incomplete ? 'next known round' : excludedAtNext || excludedElsewhere ? 'next approved round' : 'next round';
+  const emptyLabel = incomplete ? 'Next round unknown' : excludedElsewhere ? 'No approved round' : 'No next round';
+  const [time, ...suffix] = next ? plannedTime(next.at, date, clinic.timezone).split(' ') : [];
+  const timed = dots.filter(dot => Number.isFinite(dot.when)).length;
+  const omitted = total - timed;
+  return <section className="card today-clinic" aria-label="Clinic day">
+    {incomplete && <p className="today-note">Partial totals · available schedules only</p>}
+    <div className="today-stats">
+      <div><strong className={late ? 'today-late' : undefined}>{late}</strong> past planned time</div>
+      <div><strong>{given}<small> / {total}</small></strong> doses given</div>
+      <div>{time ? <><strong>{time}<small> {suffix.join(' ')}</small></strong> {roundLabel} · {roundSize} {roundSize === 1 ? 'dose' : 'doses'}</>
+        : <><strong>—</strong> {emptyLabel}</>}</div>
+    </div>
+    {timed > 0 && <div className="today-chart">
+      <DaySpread date={date} timezone={clinic.timezone} window={clinic.medicationWindow} doses={dots} now={now} stacked />
+      <div className="today-legend">
+        <span data-node="given">Given</span><span data-node="overdue">Past planned time</span>
+        <span data-node="missed">Missed</span><span data-node="refused">Refused</span>
+        <span data-node="delayed">Delayed</span><span data-node="pending">Unrecorded</span>
+      </div>
+    </div>}
+    {(excludedAtNext > 0 || excludedElsewhere > 0) && <p className="today-note">
+      {excludedAtNext > 0 && <>{excludedAtNext} more {excludedAtNext === 1 ? 'dose' : 'doses'} at {time} {suffix.join(' ')} {excludedAtNext === 1 ? 'needs' : 'need'} schedule review. </>}
+      {excludedElsewhere > 0 && <>{excludedElsewhere} {next && 'other '}upcoming {excludedElsewhere === 1 ? 'dose needs' : 'doses need'} schedule review.</>}
+    </p>}
+    {omitted > 0 && <p className="today-note">{omitted} {omitted === 1 ? 'dose has' : 'doses have'} no planned time on this clinic day.</p>}
+  </section>;
+}
+
+function Attention({ row, date, timezone, now }: { row: AttentionRow; date: string; timezone: string; now: number }) {
+  const { patient, issues, past } = row;
+  const outcomes = issues.filter(issue => /^\d+ (delayed|missed|refused)$/.test(issue));
+  const schedules = issues.filter(issue => !outcomes.includes(issue));
+  const action = schedules.includes('No schedule yet') ? 'Open schedule' : 'Review schedule';
+  return <li className={past.length ? 'today-overdue' : undefined}>
+    <div className="today-person">
+      <Avatar patient={patient} />
+      <div className="today-who">
+        <Link to={scheduleUrl(patient, date)}>{patient.name}</Link>
+        {outcomes.some(issue => /missed|refused/.test(issue)) && <p>Outcomes to review today</p>}
+        {schedules.map(issue => <p key={issue}>{issue}</p>)}
+      </div>
+      {outcomes.map(issue => <span key={issue} className="status-tag" data-status={issue.split(' ')[1]}>{issue}</span>)}
+      {!!schedules.length && <Link className="today-link" to={scheduleUrl(patient, date)} aria-label={action + ' for ' + patient.name}>
+        {action}
+      </Link>}
+    </div>
+    {!!past.length && <details open>
+      <summary>Past planned time — no outcome recorded ({past.length})</summary>
+      <ul>{past.map(dose => {
+        const time = plannedTime(dose.at, date, timezone);
+        const title = dose.name + ' · Dose ' + dose.ordinal;
+        return <li key={dose.id}>
+          <span>{title} · planned <time dateTime={dose.at}>{time}</time></span>
+          <span className="status-tag" data-status="delayed">{Math.floor((now - dose.when) / 60000) || '<1'} min</span>
+          <Link className="nav-link today-record" to={scheduleUrl(patient, date, dose)}
+            aria-label={'Record · ' + patient.name + ' · ' + title + ' · ' + time}>Record</Link>
+        </li>;
+      })}</ul>
+    </details>}
+  </li>;
+}
+
+export function Today({ children }: { children: ReactNode }) {
+  const { snapshot, pending, refresh } = useToday();
+  const { clinic, patientCount, days, now: readAt, error } = snapshot ?? {};
+  const timezone = clinic?.timezone;
+  const date = timezone && readAt ? clinicDate(timezone, readAt) : '';
+  const slots = useMemo(() => days?.flatMap(row => 'day' in row
+    ? [...row.day.obligations, ...row.day.scheduledCarryovers.map(item => item.obligation)]
+      .map(dose => Date.parse(dose.currentPlannedAt ?? '')).filter(Number.isFinite) : []), [days]);
+  const now = useDisplayClock(timezone ?? 'UTC', date, slots);
+  const review = useMemo(() => days?.length && timezone && clinicDate(timezone, new Date(now)) === date
+    ? reviewDays(days, date, timezone, now) : null, [days, date, timezone, now]);
+  const complete = review && !review.incomplete;
+  const rounds = '/staff/rounds?date=' + date;
+
+  return <div className="staff-today">
+    <div className="page-heading today-heading">
       <div>
         <h1>Today</h1>
         {date && <p className="muted">
-          <time dateTime={date}>{new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: timezone }).format(now)}</time>
+          <time dateTime={date}>{new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: timezone }).format(readAt)}</time>
+          {!!patientCount && <> · <span>{patientCount} active {patientCount === 1 ? 'patient' : 'patients'}</span></>}
         </p>}
       </div>
-      <div className="actions staff-today-actions">
-        <button className="staff-today-refresh" type="button" disabled={pending} onClick={refresh}>
-          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0 0 6M20 4v6h-6" /></svg>Refresh
+      <div className="actions today-actions">
+        <button className="ghost" type="button" aria-label="Refresh" title="Refresh" disabled={pending} onClick={refresh}>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" /></svg>
         </button>
-        {date && <Link className="nav-link staff-today-rounds" to={'/staff/rounds?date=' + date}>
-          <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2" /><path d="M9 4V2h6v2M9 10l2 2 4-4M9 16h6" /></svg>
+        {date && <Link className="nav-link primary" to={rounds}>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 5-4 4a6 6 0 0 0 8 8l4-4a6 6 0 0 0-8-8ZM7 7l10 10" /></svg>
           Medication rounds
-          <svg className="staff-today-chevron" aria-hidden="true" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" /></svg>
         </Link>}
-        <Link className="nav-link" to={'/staff/groups' + (date ? '?date=' + date : '')}>
-          <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="9" cy="7" r="3" /><path d="M3 21v-3a6 6 0 0 1 12 0v3M16 4a3 3 0 0 1 0 6M18 14a5 5 0 0 1 3 4v3" /></svg>Groups
-        </Link>
-        <Link className="nav-link" to="/staff/handoff">
-          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h15m-4-4 4 4-4 4M20 17H5m4-4-4 4 4 4" /></svg>Shift handoff
-        </Link>
+        <Link className="nav-link" to={'/staff/groups' + (date ? '?date=' + date : '')}>Groups</Link>
+        <Link className="nav-link" to="/staff/handoff">Shift handoff</Link>
       </div>
     </div>
-    {patientCount ? <p className="muted mb-3">{patientCount} active {patientCount === 1 ? 'patient' : 'patients'}</p> : null}
-    {pending && <p className="card muted" role="status">
-      {days || error ? 'Refreshing today’s schedules…' : 'Loading today’s schedules…'}
-    </p>}
+    <div className="today-progress">
+      {pending && (days || error) && <p role="status">Refreshing today’s schedules…</p>}
+    </div>
+    {pending && !days && !error && <p className="card muted" role="status">Loading today’s schedules…</p>}
     {error && <p className="error" role="alert">Today’s schedules could not be loaded. {error} Use Refresh to retry.</p>}
-    {review?.incomplete && <p className="error" role="alert">Today’s schedules are incomplete. Use Refresh to retry.</p>}
-    {patientCount === 0 && <p className="card muted">No active patients. <Link className="text-blue-800 underline" to="/patients">Patients</Link></p>}
-    <section className="card" aria-labelledby="today-attention">
-      <h2 id="today-attention">Needs attention</h2>
-      <ul className="daily-list">
-        {review?.attention.map(({ patient, issues, past }) => <li key={patient.id}>
-          {scheduleLink(patient)}
-          {issues.length > 0 && <p className="patient-attention">{issues.join(' · ')}</p>}
-          {past.length > 0 && <details>
-            <summary className="patient-attention cursor-pointer">Past planned time — no outcome recorded ({past.length})</summary>
-            <ul className="ml-4 mt-1">
-              {past.map(({ id, at, name, ordinal, time, checklistDose }) => {
-                const title = name + ' · Dose ' + ordinal;
-                return <li key={id} className="timeline-dose-row">
-                  {scheduleLink(patient, checklistDose ? id : undefined, patient.name + ' · ' + title + ' · ' + time, title)}
-                  <time dateTime={at}>{time}</time>
-                </li>;
-              })}
-            </ul>
-          </details>}
-        </li>)}
-      </ul>
-      {complete && !review.attention.length && <p className="muted">Nothing needs attention.</p>}
-    </section>
-    <section className="card" aria-labelledby="today-upcoming">
-      <h2 id="today-upcoming">Coming up</h2>
-      <ol className="daily-list">
-        {review?.upcoming.map(({ id, patient, name, strengthForm, at, time, ordinal, checklistDose }) =>
-          <li key={patient.id + '/' + id}>
-            <div className="timeline-dose-row">
-              <time className="font-semibold" dateTime={at}>{time}</time>
-              {checklistDose ? scheduleLink(patient, id, [patient.name, name, 'Dose ' + ordinal, time].join(' · ')) : scheduleLink(patient)}
-              <span className="timeline-medication">{name}{strengthForm && ' · ' + strengthForm}</span>
-            </div>
-          </li>)}
-      </ol>
-      {complete && !review.upcoming.length && <p className="muted">No upcoming doses.</p>}
-      {review && review.upcomingCount > upcomingLimit && <p className="muted mt-2">
-        Showing {upcomingLimit} of {review.upcomingCount} upcoming doses.
-      </p>}
-    </section>
-  </>;
+    {review?.unavailable && <p className="error" role="alert">Today’s schedules are incomplete. Use Refresh to retry.</p>}
+    {patientCount === 0 && <p className="card muted">No active patients. <Link className="today-link" to="/patients">Patients</Link></p>}
+    {review && review.available > 0 && clinic && <ClinicDay review={review} clinic={clinic} date={date} now={now} />}
+    <div className="today-columns">
+      <div>
+        <section className="card today-list" aria-labelledby="today-attention">
+          <header><h2 id="today-attention">Needs attention</h2>{review && <span>· {review.attention.length}</span>}</header>
+          <ul>{review?.attention.map(row => <Attention key={row.patient.id} row={row} date={date} timezone={timezone!} now={now} />)}</ul>
+          {complete && !review.attention.length && <p className="today-note">Nothing needs attention.</p>}
+          {complete && review.clear.length > 0 && <footer>
+            <div>{review.clear.slice(0, 5).map(patient => <Avatar patient={patient} key={patient.id} />)}</div>
+            <span><b>{review.clear.length} {review.clear.length === 1 ? 'patient' : 'patients'} on track</b> · nothing needed right now</span>
+          </footer>}
+        </section>
+        <section className="card today-list" aria-labelledby="today-upcoming">
+          <header><h2 id="today-upcoming">Coming up</h2>{date && <Link className="today-link" to={rounds}>Open rounds</Link>}</header>
+          <ol>{review?.upcoming.map((dose, index) => {
+            const { patient, name, strengthForm, at, ordinal, checklistDose, when } = dose;
+            const time = plannedTime(at, date, timezone!);
+            return <li key={patient.id + '/' + dose.id}>
+              {review.upcoming[index - 1]?.when !== when && <h3>
+                <time dateTime={at}>{time}</time> <span>{relativeTime(when - now)}</span>
+              </h3>}
+              <div className="today-person">
+                <Avatar patient={patient} />
+                <div className="today-who">
+                  <Link to={scheduleUrl(patient, date, dose)}
+                    aria-label={checklistDose ? [patient.name, name, 'Dose ' + ordinal, time].join(' · ') : undefined}>{patient.name}</Link>
+                  <p>{name}{strengthForm && ' · ' + strengthForm}</p>
+                  <span className="sr-only">Planned {time} · {dose.status === 'delayed' ? 'Delayed' : 'Not recorded yet'}</span>
+                </div>
+                {dose.status === 'delayed' && <span className="status-tag" data-status="delayed">Delayed</span>}
+              </div>
+            </li>;
+          })}</ol>
+          {complete && !review.upcoming.length && <p className="today-note">
+            {review.excludedElsewhere ? 'No approved upcoming doses.' : 'No upcoming doses.'}
+          </p>}
+          {review && review.upcomingCount > upcomingLimit && <p className="today-note">
+            Showing {upcomingLimit} of {review.upcomingCount} upcoming doses.
+          </p>}
+        </section>
+      </div>
+      {children}
+    </div>
+  </div>;
 }

@@ -424,6 +424,14 @@ it('sends manually entered medication rules and keeps the form open for field er
   expect(screen.queryByRole('region', { name: 'Medications' })).toBeNull();
   expect(screen.getByRole('tab', { name: 'Basics', selected: true })).toBeTruthy();
   expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Example A');
+  const count = screen.getByRole('spinbutton', { name: 'Required daily count' });
+  expect(count.getAttribute('aria-invalid')).toBe('true');
+  const countDescription = count.getAttribute('aria-describedby')?.split(' ').map((id) => document.getElementById(id)?.textContent);
+  expect(countDescription).toEqual([
+    '0 means no doses are scheduled unless overridden for a patient or day.',
+    'Required count cannot exceed the daily maximum.',
+  ]);
+
   expect(JSON.parse(requests.mock.calls[1]![1]!.body as string)).toEqual({
     name: 'Example A',
     strengthForm: 'Test form',
@@ -515,4 +523,35 @@ it('selects event weekdays and displays validation beside the day controls', asy
   await user.click(screen.getByRole('button', { name: 'Save event' }));
   await screen.findByText(/· Weekdays/);
   expect(JSON.parse(requests.mock.calls[2]![1]!.body as string).weekdays).toEqual([1, 2, 3, 4, 5]);
+});
+
+it('keeps fixed-time validation on its draft row when a preceding row is removed', async () => {
+  const user = userEvent.setup();
+  const requests = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json([]))
+    .mockResolvedValueOnce(Response.json({
+      errors: [{ field: 'fixedTimes.1', message: 'Fixed times must be unique.' }],
+    }, { status: 400 }));
+  stubCatalogFetch(requests);
+  render(<MemoryRouter initialEntries={['/medications']}><App /></MemoryRouter>);
+
+  await user.click(await screen.findByRole('button', { name: 'Add medication' }));
+  await user.type(screen.getByLabelText('Name'), 'Fictional medication');
+  await user.type(screen.getByLabelText('Required daily count'), '2');
+  await user.type(screen.getByLabelText('Daily maximum'), '2');
+  await user.click(screen.getByRole('tab', { name: 'Timing' }));
+  await user.click(screen.getByRole('button', { name: 'Add fixed time' }));
+  enterTime('Fixed time', '9', '30', 'AM');
+  await user.click(screen.getByRole('button', { name: 'Add fixed time' }));
+  fireEvent.change(screen.getAllByLabelText('Fixed time hour')[1]!, { target: { value: '9' } });
+  fireEvent.change(screen.getAllByLabelText('Fixed time minute')[1]!, { target: { value: '30' } });
+  fireEvent.change(screen.getAllByLabelText('Fixed time AM/PM')[1]!, { target: { value: 'AM' } });
+  await user.click(screen.getByRole('button', { name: 'Save medication' }));
+  await screen.findByRole('alert');
+  await user.click(screen.getByRole('button', { name: 'Remove fixed time 1' }));
+
+  expect((screen.getByLabelText('Fixed time minute') as HTMLInputElement).value).toBe('30');
+  const describedGroup = screen.getAllByRole('group').find((group) =>
+    document.getElementById(group.getAttribute('aria-describedby') ?? '')?.textContent === 'Fixed times must be unique.');
+  expect(describedGroup).toBeDefined();
 });

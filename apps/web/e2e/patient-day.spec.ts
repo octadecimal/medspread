@@ -302,6 +302,12 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
   await expect(button('Edit patient defaults')).toBeVisible();
   await button('Edit daily window').click();
   await enterTime(page, 'Medication window start', '8', '30', 'AM');
+  await enterTime(page, 'Medication window end', '7', '00', 'AM');
+  await button('Save window').click();
+  const rejectedEnd = page.getByRole('group', { name: 'Medication window end validation', exact: true });
+  await expect(rejectedEnd).toHaveAccessibleDescription('End must be at or after start.');
+  await expect(page.getByLabel('Medication window end hour')).toHaveValue('7');
+  await enterTime(page, 'Medication window end', '6', '00', 'PM');
   await button('Save window').click();
   await expect(page.getByText('8:30 AM – 6:00 PM · UTC')).toBeVisible();
   await tab('Schedule').click();
@@ -501,12 +507,16 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
 });
 
 test('reveals the first invalid medication field and saves row drafts across tabs', async ({ page }) => {
-  const target = await page.request.post('/api/medications', { data: {
-    name: 'Tab validation target', strengthForm: '', doseInstructions: '', requiredCount: 0, dailyMaximum: 1,
+  const addTarget = (name: string) => page.request.post('/api/medications', { data: {
+    name, strengthForm: '', doseInstructions: '', requiredCount: 0, dailyMaximum: 1,
     allowedWindows: [], fixedTimes: [], minIntervalMinutes: null, maxIntervalMinutes: null, separations: [],
   } });
+  const target = await addTarget('Tab validation target');
+  const other = await addTarget('Tab validation other target');
   expect(target.status()).toBe(201);
+  expect(other.status()).toBe(201);
   const { id: targetId } = await target.json();
+  const { id: otherId } = await other.json();
   const focusErrors: string[] = [];
   const writes: object[] = [];
   page.on('console', (message) => {
@@ -553,11 +563,74 @@ test('reveals the first invalid medication field and saves row drafts across tab
   expect(writes).toEqual([]);
   await targetSelect.selectOption(targetId);
   await page.getByLabel('Minimum separation (minutes)').fill('30');
+  await tab('Timing').click();
+  await enterTime(page, 'Window end', '7', '00', 'AM');
+  await tab('Basics').click();
+  await save.click();
+  await expect(tab('Timing')).toHaveAttribute('aria-selected', 'true');
+  const invalidTime = (label: string) => page.getByRole('group', { name: label + ' validation', exact: true });
+  await expect(invalidTime('Window end')).toHaveAccessibleDescription('End must be at or after start.');
+  await expect(page.getByLabel('Window end hour')).toHaveValue('7');
+  await enterTime(page, 'Window end', '10', '00', 'AM');
+
+  const timeRow = (label: string, index: number) =>
+    page.getByRole('group', { name: label, exact: true }).nth(index);
+
+  await button('Add window').click();
+  await enterTime(timeRow('Window start', 1), 'Window start', '8', '00', 'AM');
+  await enterTime(timeRow('Window end', 1), 'Window end', '7', '00', 'AM');
+  await button('Add window').click();
+  await enterTime(timeRow('Window start', 2), 'Window start', '1', '00', 'PM');
+  await enterTime(timeRow('Window end', 2), 'Window end', '2', '00', 'PM');
+  await save.click();
+  await expect(invalidTime('Window end')).toHaveAccessibleDescription('End must be at or after start.');
+  await button('Remove window 2').click();
+  await expect(invalidTime('Window end')).toHaveCount(0);
+  await expect(page.getByLabel('Window end hour').last()).toHaveValue('2');
+  await button('Remove window 2').click();
+
+  for (const [hour, minute] of [['9', '30'], ['10', '00'], ['11', '00']] as const) {
+    await button('Add fixed time').click();
+    await enterTime(timeRow('Fixed time', await page.getByLabel('Fixed time hour').count() - 1), 'Fixed time', hour, minute, 'AM');
+  }
+  await save.click();
+  await expect(page.getByRole('group', { name: 'Fixed times', exact: true })).toHaveAccessibleDescription('Fixed times cannot exceed the required count.');
+  await expect(invalidTime('Fixed time').first()).toHaveAccessibleDescription('Fixed times must be unique.');
+  await expect(invalidTime('Fixed time').last()).toHaveAccessibleDescription('Fixed time must be inside an allowed window.');
+  await button('Remove fixed time 2').click();
+  await expect(invalidTime('Fixed time')).toHaveCount(1);
+  await expect(invalidTime('Fixed time').getByLabel('Fixed time hour')).toHaveValue('11');
+  await expect(page.getByText('Fixed times must be unique.', { exact: true })).toHaveCount(0);
+  await expect(page.getByLabel('Fixed time hour').nth(1)).toHaveValue('10');
+  await button('Remove fixed time 2').click();
+  await expect(invalidTime('Fixed time')).toHaveAccessibleDescription('Fixed time must be inside an allowed window.');
+  await expect(invalidTime('Fixed time').getByLabel('Fixed time hour')).toHaveValue('11');
+  await enterTime(invalidTime('Fixed time'), 'Fixed time', '9', '30', 'AM');
+  await save.click();
+  await expect(invalidTime('Fixed time')).toHaveAccessibleDescription('Fixed times must be unique.');
+  await button('Remove fixed time 2').click();
+
+  await tab('Separation').click();
+  await button('Add separation').click();
+  await targetSelect.last().selectOption(targetId);
+  await page.getByLabel('Minimum separation (minutes)').last().fill('45');
+  await button('Add separation').click();
+  await targetSelect.last().selectOption(otherId);
+  await page.getByLabel('Minimum separation (minutes)').last().fill('60');
+  await save.click();
+  await expect(targetSelect.nth(1)).toHaveAccessibleDescription('Use one separation rule per target medication.');
+  await button('Remove separation 2').click();
+  await expect(targetSelect.last()).toHaveValue(otherId);
+  await expect(targetSelect.last()).toHaveAccessibleDescription('');
+  await expect(page.getByText('Use one separation rule per target medication.', { exact: true })).toHaveCount(0);
+  await expect(page.getByLabel('Minimum separation (minutes)').last()).toHaveValue('60');
+  await button('Remove separation 2').click();
+
   await tab('Basics').click();
   await save.click();
   await expect(page.getByText('Tab validation medication', { exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Medications', level: 1 })).toBeFocused();
-  expect(writes).toEqual([{
+  expect(writes.slice(-1)).toEqual([{
     name: 'Tab validation medication', strengthForm: 'Example form', doseInstructions: 'Example instructions',
     requiredCount: 1, dailyMaximum: 1, minIntervalMinutes: null, maxIntervalMinutes: null,
     allowedWindows: [{ start: '08:00', end: '10:00' }], fixedTimes: ['09:30'],
