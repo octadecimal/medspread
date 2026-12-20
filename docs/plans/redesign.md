@@ -260,34 +260,22 @@ Rules:
 
 ### Slice 8: Patient My Day
 
-- **Status:** in progress
+- **Status:** merged in #20
 - **Merge:** on green
 - **Depends on:** Slice 1
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/medspread/pull/3 (9dbba9c6bcb5bbd851978680b728680d138b8aca) on Dec 19, 2026.
+My Day shows the next eligible medication time first, then the next event
+and a read-only timeline. Past outstanding doses stay visible with a prompt
+to check in with staff.
 
-Mockup: [Patient · My Day](mockups/redesign/8.html)
+Rules:
 
-**Outcome** My Day uses the shared read-only timeline and patient scale (Decision 3).
-
-**Changes for members** The next eligible medication time comes first, followed
-by a compact Next Event. Past unrecorded doses stay visible in the schedule.
-
-Own `MyDay.tsx`. For an approved day, skip past, unscheduled, closed-window and
-resolved medications in the hero. Keep a dose due now eligible until its time
-passes. Re-evaluate with Slice 1's clock, including window-end boundaries,
-without waiting for a data change. Keep
-none-left, closed and unavailable states distinct. Drop the Scheduled chip.
-Show actual Given times and “Not recorded yet — check in with staff” for past
-outstanding doses. Retain delayed status, closed-window detail, reminder
-focus, moved-time context and live announcements. Expose no staff actions.
-
-**Verify** Run `my-day-live`, `sign-in` and `text-size`. Replace visible Scheduled
-expectations in `MyDay.test.tsx`, `App.test.tsx` and `apps/web/e2e/my-day-live.spec.ts`
-with accessible dose, time and unrecorded-state checks. Prove a refresh or
-disconnect retains that row until the new outcome arrives. Advance a fixed clock
-through due time, window close and midnight. Check no future doses, delayed
-and given items, reassigned reminders, reconnect and live staff updates.
+- Use the clinic display clock and real instants. A planned dose remains
+  eligible through its due instant and window end. Never infer an outcome.
+- Keep unrecorded status and planned time accessible, show actual Given
+  times and preserve reminder focus, moved-time context and live updates.
+- Use only the patient's day response. Keep closed windows, no upcoming
+  medication and an unavailable schedule distinct.
 
 ### Slice 9: Patient and staff requests
 

@@ -136,16 +136,26 @@ for (const [device, viewport] of [
         await login(page, patient.username);
         await page.goto('/');
         const schedule = page.getByRole('region', { name: 'Today’s schedule' });
-        await expect(schedule.getByRole('listitem')).toHaveCount(2);
+        await expect(schedule.getByRole('listitem')).toHaveCount(3);
+        await expect(schedule.getByRole('listitem').first()).toHaveText('Now · 9:00 AM');
+        await expect(schedule.getByRole('listitem', { name: medication.name, exact: true })).toContainText('10:00 AM');
+        await expect(schedule.getByRole('listitem', { name: 'Care team meeting', exact: true })).toContainText('11:00 AM');
         const dose = page.getByRole('region', { name: 'Next Medication' });
         const event = page.getByRole('region', { name: 'Next Event' });
         await expect(dose).toContainText(medication.name);
         await expect(event).toContainText('Care team meeting');
         await checkAccessibility(page);
-        const first = (await dose.boundingBox())!;
-        const second = (await event.boundingBox())!;
-        if (phone) expect(second.y).toBeGreaterThan(first.y + first.height);
-        else expect(second.x).toBeGreaterThan(first.x + first.width);
+        const doseBox = (await dose.boundingBox())!;
+        const eventBox = (await event.boundingBox())!;
+        const gap = eventBox.y - (doseBox.y + doseBox.height);
+        expect(gap).toBeGreaterThan(0);
+        expect(gap).toBeLessThanOrEqual(24);
+        expect((await schedule.boundingBox())!.y).toBeGreaterThan(eventBox.y + eventBox.height);
+        // Allow small gutter changes but keep both cards in one centered column.
+        expect(Math.abs(doseBox.width - (phone ? 354 : 720))).toBeLessThanOrEqual(12);
+        expect(Math.abs(doseBox.x + doseBox.width / 2 - viewport.width / 2)).toBeLessThanOrEqual(2);
+        expect(Math.abs(eventBox.x - doseBox.x)).toBeLessThanOrEqual(2);
+        expect(Math.abs(eventBox.width - doseBox.width)).toBeLessThanOrEqual(2);
       } finally {
         await login(page, 'test.doctor'); // The fixture archives the patient as staff.
       }
