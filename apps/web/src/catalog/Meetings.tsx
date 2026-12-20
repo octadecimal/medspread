@@ -18,9 +18,9 @@ function compareMeetings(left: Pick<Meeting, 'startTime' | 'name'>, right: Pick<
 
 export function Meetings() {
   const [templateRevision, setTemplateRevision] = useState(0);
-  return <>
+  return <div className="events-page">
     <ScheduledEvents onTemplateSaved={() => setTemplateRevision((revision) => revision + 1)} />
-    <Catalog<Meeting, MeetingInput>
+    <div className="event-templates"><Catalog<Meeting, MeetingInput>
       path="/meetings"
       title="Event templates"
       headingLevel={2}
@@ -36,6 +36,6 @@ export function Meetings() {
           <MeetingWeekdayFields weekdays={row?.weekdays} errors={errors} />
         </>
       )}
-    />
-  </>;
+    /></div>
+  </div>;
 }

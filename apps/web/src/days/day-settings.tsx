@@ -8,20 +8,25 @@ import type {
 } from '@medspread/contracts';
 import { MedicationRuleFields, patientWindowTimingLabel, readMedication } from '../catalog/Medications';
 import { EventDetailFields, MeetingWeekdayFields, meetingWeekdayLabel, readMeeting, readMeetingDetails } from '../catalog/meeting-fields';
+import { EditorTimeField, fieldMessages } from '../catalog/EditorInput';
 import { LoadError, useResource } from '../catalog/resource';
 import { PatientPanel, patientTabLabel, patientUrl, type PatientTab } from '../patients/patient-tabs';
-import { formatTime, formatWindow, TimeField } from '../time';
+import { formatTime, formatWindow } from '../time';
 import { useDay, useRecordWrite } from './day-store';
 import { doseHeadingId } from './dose-checklist';
 import { PatientDay } from './patient-day';
 import { timingConflictsHeadingId, useScheduleReview, type ReviewTarget } from './schedule-review';
 import { useScheduleUpdates } from './schedule-updates';
 
-export function WindowFields({ window, required }: { window: Readonly<LocalWindow> | null; required: boolean }) {
+export function WindowFields({ window, required, errors, path = 'value' }: {
+  window: Readonly<LocalWindow> | null; required: boolean; errors?: readonly FieldError[]; path?: string;
+}) {
   return (
     <>
-      <TimeField label="Medication window start" name="windowStart" defaultValue={window?.start} required={required} />
-      <TimeField label="Medication window end" name="windowEnd" defaultValue={window?.end} required={required} />
+      <EditorTimeField label="Medication window start" name="windowStart" defaultValue={window?.start} required={required}
+        messages={fieldMessages(errors, path + '.start')} />
+      <EditorTimeField label="Medication window end" name="windowEnd" defaultValue={window?.end} required={required}
+        messages={fieldMessages(errors, path + '.end')} />
     </>
   );
 }
@@ -221,7 +226,7 @@ function EditForm({ editor, day, revision, medications, meetings, reload, save, 
     return <div className={embedded ? undefined : 'card'}>
       {catalog.failure.get() ? <LoadError message={catalog.failure.get()} retry={catalog.retry} />
         : <p role="status">Loading catalog…</p>}
-      <button type="button" onClick={close}>Cancel</button>
+      <button className="ghost" type="button" onClick={close}>Cancel</button>
     </div>;
   }
   if (assigning && choices.length === 0) {
@@ -233,7 +238,7 @@ function EditForm({ editor, day, revision, medications, meetings, reload, save, 
         <Link className="editor-link" to={catalogPath}>Open {noun} catalog</Link>
       </>}
       <div className="actions">
-        <button type="button" onClick={close}>Cancel</button>
+        <button className="ghost" type="button" onClick={close}>Cancel</button>
       </div>
     </div>;
   }
@@ -246,7 +251,7 @@ function EditForm({ editor, day, revision, medications, meetings, reload, save, 
       {editor.kind === 'meeting' && <MeetingFields editor={editor}
         choices={choices.filter((row): row is Immutable<Meeting> => 'startTime' in row)}
         errors={write.error?.status === 400 ? write.error.fields : undefined} />}
-      {editor.kind === 'window' && <div className="fields"><WindowFields window={original.day?.medicationWindow ?? null} required /></div>}
+      {editor.kind === 'window' && <div className="fields"><WindowFields window={original.day?.medicationWindow ?? null} required errors={write.error?.fields} /></div>}
       {editor.kind === 'refresh' && (
         <>
           <ul className="refresh-changes">{original.day?.refreshReview?.changes.map((change, index) => (
@@ -264,7 +269,7 @@ function EditForm({ editor, day, revision, medications, meetings, reload, save, 
       {write.pinned && <label className="inline-check"><input type="checkbox" name="confirmPinnedCancellation" required /> Confirm cancellation of pinned doses</label>}
       <div className="actions editor-footer">
         <button className={'remove' in editor && editor.remove ? 'ghost editor-danger' : 'primary'} disabled={write.busy || stale}>{action}</button>
-        <button type="button" disabled={write.busy} onClick={close}>Cancel</button>
+        <button className="ghost" type="button" disabled={write.busy} onClick={close}>Cancel</button>
       </div>
     </form>
   );

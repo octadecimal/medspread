@@ -1,7 +1,6 @@
 import type { EventDetails, FieldError, MeetingInput, Weekday } from '@medspread/contracts';
 import { useId, useState } from 'react';
-import { TimeField } from '../time';
-import { EditorInput } from './EditorInput';
+import { EditorInput, EditorTimeField, fieldMessages } from './EditorInput';
 
 const weekdayNames = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const everyDay: readonly Weekday[] = [1, 2, 3, 4, 5, 6, 7];
@@ -35,13 +34,10 @@ export function EventDetailFields({ details, errors }: {
   details?: Readonly<EventDetails>;
   errors?: readonly FieldError[];
 }) {
-  const timeError = errors?.find(({ field }) => field.split('.').at(-1) === 'startTime');
   return <div className="fields event-detail-fields">
     <EditorInput className="wide" label="Name" name="name" defaultValue={details?.name} required errors={errors} />
-    <div>
-      <TimeField label="Start time" name="startTime" defaultValue={details?.startTime} required />
-      {timeError && <p className="field-error">{timeError.message}</p>}
-    </div>
+    <EditorTimeField label="Start time" name="startTime" defaultValue={details?.startTime} required
+      messages={fieldMessages(errors, 'startTime')} />
     <EditorInput label="Duration (minutes)" name="durationMinutes" type="number" min="1"
       defaultValue={details?.durationMinutes} required errors={errors} />
   </div>;

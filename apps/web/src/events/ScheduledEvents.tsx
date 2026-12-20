@@ -2,11 +2,12 @@ import { useClinicSettings } from '../clinic-resource';
 import { Temporal } from '@js-temporal/polyfill';
 import {
   eventOccurrenceOn, eventRevisionOn, type EventAudience, type EventDefinition,
-  type EventOccurrence, type Meeting, type Patient, type ScheduledEvent,
+  type EventOccurrence, type FieldError, type Meeting, type Patient, type ScheduledEvent,
 } from '@medspread/contracts';
 import { useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { EventDetailFields, MeetingWeekdayFields, meetingWeekdayLabel, readMeeting, readMeetingDetails, readWeekdays } from '../catalog/meeting-fields';
+import { fieldMessages, useFieldFeedback } from '../catalog/EditorInput';
 import { LoadError, useResource } from '../catalog/resource';
 import { useRecordWrite, clinicDate } from '../days/day-store';
 import { patientUrl } from '../patients/patient-tabs';
@@ -43,7 +44,10 @@ function audienceLabel(audience: EventAudience, patients: readonly Patient[]) {
   return audience.patientIds.map((id) => names.get(id) ?? 'Patient').join(', ');
 }
 
-function AudienceFields({ audience, patients }: { audience?: EventAudience; patients: readonly Patient[] }) {
+function AudienceFields({ audience, patients, errors }: {
+  audience?: EventAudience; patients: readonly Patient[]; errors?: readonly FieldError[];
+}) {
+  const { description, content } = useFieldFeedback(fieldMessages(errors, 'audience.patientIds', true));
   const patientIds = audience?.kind === 'patients' ? audience.patientIds : [];
   const [choice, setChoice] = useState<AudienceChoice>(() => audience?.kind === 'clinic' ? 'clinic'
     : patientIds.length > 1 ? 'selected' : 'one');
@@ -54,17 +58,19 @@ function AudienceFields({ audience, patients }: { audience?: EventAudience; pati
       <label key={value}><input type="radio" name="audience" value={value} checked={choice === value}
         onChange={() => setChoice(value)} /> {label}</label>)}
     {choice === 'one' && <div className="fields"><label>Patient
-      <select name="patientIds" defaultValue={patientIds.length === 1 ? patientIds[0] : ''} required>
+      <select name="patientIds" defaultValue={patientIds.length === 1 ? patientIds[0] : ''} required
+        aria-invalid={description ? true : undefined} aria-describedby={description}>
         <option value="">Choose a patient</option>
         {options.map(({ id, name, archivedAt }) => <option key={id} value={id}>{name}{archivedAt ? ' (archived)' : ''}</option>)}
       </select>
-    </label></div>}
-    {choice === 'selected' && <fieldset className="rule-group scope">
+    </label>{content}</div>}
+    {choice === 'selected' && <fieldset className="rule-group scope" aria-describedby={description}>
       <legend>Patients</legend>
       {options.length === 0 && <p className="muted">No active patients to select.</p>}
       {options.map(({ id, name, archivedAt }) =>
         <label key={id}><input name="patientIds" type="checkbox" value={id} defaultChecked={patientIds.includes(id)} />
           {name}{archivedAt ? ' (archived)' : ''}</label>)}
+      {content}
     </fieldset>}
     {choice === 'clinic' && <p className="muted">Includes patients added later.</p>}
   </fieldset>;
@@ -147,7 +153,7 @@ function EventEditor({ draft, patients, scheduleReady, reload, close, onSaved, o
             {scope === 'future' && <div className="fields"><label>{recurring && event ? 'Applies from' : 'Event date'}
               <input type="date" name="eventDate" {...dateLimits} defaultValue={oneOffDate ?? date} readOnly={recurring && !!event} required />
             </label></div>}
-            <AudienceFields audience={audience} patients={patients} />
+            <AudienceFields audience={audience} patients={patients} errors={write.error?.fields} />
             {scope === 'future' && <fieldset className="rule-group scope">
               <legend>Repeat</legend>
               {([['once', 'Once'], ['weekly', 'Weekly'], ['monthly', 'Monthly']] as const).map(([kind, label]) =>
@@ -211,7 +217,7 @@ function EventManager({ initialDate, patientId, eventId, openNew, onTemplateSave
   return <div className="scheduled-events editor-surface">
     <div className="page-heading">
       <h1>Events</h1>
-      <button type="button" className={draft ? undefined : 'primary'} disabled={!!draft}
+      <button type="button" className={draft ? undefined : 'primary add-scheduled-event'} disabled={!!draft}
         onClick={() => { setNotice(''); setDraft({ date }); }}>Add event</button>
     </div>
     {patientId && initialDate && <p><Link className="editor-link"
@@ -253,9 +259,9 @@ function EventManager({ initialDate, patientId, eventId, openNew, onTemplateSave
               canEditOccurrence: recurringOnDate && (!!occurrence || !!exception),
             };
             return <li key={event.id}>
-              <h3 className="event-time"><time dateTime={current.startTime}>{formatTime(current.startTime)}</time></h3>
+              <time className="event-time" dateTime={current.startTime}>{formatTime(current.startTime)}</time>
               <div>
-                <strong>{current.name}</strong>
+                <h3 className="scheduled-event-name">{current.name}</h3>
                 <p>{current.durationMinutes} min · {recurrence}</p>
                 <p className="muted">{audienceLabel(current.audience, patients)}
                   {revision?.definition === null ? ' · Cancelled'

@@ -40,14 +40,18 @@
     min-height: 40px;
   }
   .editor-surface textarea { min-height: 72px; }
-  .editor-surface :is(input, textarea, select):is([aria-invalid="true"], :user-invalid) { border-color: var(--rose-700); }
+  .editor-surface :is(input, textarea, select):is([aria-invalid="true"], :user-invalid),
+  .editor-surface .invalid-time-field .time-segments {
+    border-color: var(--rose-700);
+    box-shadow: 0 0 0 3px var(--rose-100);
+  }
   .editor-surface .field-error { color: var(--rose-700); font-size: .8125rem; font-weight: 600; margin-top: .25rem; }
 
   .editor-surface .rule-group {
     padding: .75rem;
-    border: 1px dashed var(--line-strong);
+    border: 1px solid var(--line);
     border-radius: var(--r-md);
-    background: var(--paper);
+    background: var(--form-group-surface, #fbfaf6);
   }
   .editor-surface .rule-group legend { font-size: .875rem; }
   .editor-surface .scope .fields label { display: grid; }
@@ -61,6 +65,18 @@
   }
   .editor-surface .page-heading > h2 { margin: 0; }
 
+  .editor-surface .separation-target { flex: 1 1 12rem; min-width: 0; }
+  .events-page:has(.event-templates .editor) .add-scheduled-event,
+  .events-page:has(.scheduled-events .editor) .event-templates .primary {
+    background: var(--surface);
+    border-color: var(--line-strong);
+    color: var(--ink);
+  }
+  .events-page:has(.event-templates .editor) .add-scheduled-event:hover:enabled,
+  .events-page:has(.scheduled-events .editor) .event-templates .primary:hover:enabled {
+    background: var(--paper);
+  }
+  .scheduled-event-name { font-weight: 600; }
   .scheduled-events-heading { align-items: end; }
   .scheduled-events .event-editor { margin-block: .75rem; }
   .scheduled-events .event-detail-fields { margin-block: 1rem; }

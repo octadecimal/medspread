@@ -424,6 +424,14 @@ it('sends manually entered medication rules and keeps the form open for field er
   expect(screen.queryByRole('region', { name: 'Medications' })).toBeNull();
   expect(screen.getByRole('tab', { name: 'Basics', selected: true })).toBeTruthy();
   expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Example A');
+  const count = screen.getByRole('spinbutton', { name: 'Required daily count' });
+  expect(count.getAttribute('aria-invalid')).toBe('true');
+  const countDescription = count.getAttribute('aria-describedby')?.split(' ').map((id) => document.getElementById(id)?.textContent);
+  expect(countDescription).toEqual([
+    '0 means no doses are scheduled unless overridden for a patient or day.',
+    'Required count cannot exceed the daily maximum.',
+  ]);
+
   expect(JSON.parse(requests.mock.calls[1]![1]!.body as string)).toEqual({
     name: 'Example A',
     strengthForm: 'Test form',
