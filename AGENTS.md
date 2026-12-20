@@ -18,4 +18,4 @@ Coordinate slice order if changes touch the same shared files, particularly `pac
 
 ## Pull requests
 
-Use Conventional Commits. Verify the aggregate `ci` check and any other host-required checks on the current pull request head. Merge only with the required testing and explicit approval for that revision. Use the merge method allowed by GitHub and a head guard such as `gh pr merge --match-head-commit <approved-sha>`. Honor the host's branch rules. Deployment requires separate authorization.
+Use Conventional Commits. Complete the applicable review and verify the aggregate `ci` check and any other host-required checks on the current pull request head. Ordinarily, merge after the required hands-on testing and explicit approval for that revision. If the user explicitly authorizes merge on green, merge the covered work once reviews and checks pass without a second manual testing or approval pause. Follow GitHub's branch rules and use a head guard such as `gh pr merge --match-head-commit <verified-head-sha>`. Deployment requires separate authorization.

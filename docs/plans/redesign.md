@@ -34,21 +34,48 @@ on real screens before merge. Once it merges, Slices 2–11 can start
 together. Each uses those production components and can be tested against the
 existing routes without any other page redesign.
 
-Paths below start at `apps/web/src/` unless stated otherwise. Slice 1 owns the
-global stylesheet and shared primitives. Keep page rules scoped to their
-components. Serialize edits to shared files, including tests and styles, and
-rerun both affected journeys after integration. The second slice to land on a
-shared flow checks both ends, especially Today → dose, preview → conflict,
-rounds → dialog, and dashboard → requests.
+### Ownership and integration
+
+Paths below start at `apps/web/src/` unless stated otherwise.
+
+- Slice 1 keeps tokens and shared rules in `styles.css`. Move legacy page-only
+  blocks, including responsive overrides, into sibling stylesheets named for
+  the owning component (e.g. `Today.css`, `requests/StaffRequests.css`).
+  Import them once from `styles.css`, preserving cascade layers, order and
+  Tailwind processing. Check unmigrated pages before merge. Each page slice
+  replaces its own legacy selectors in place, scopes new rules under its
+  page root and removes superseded rules. For a page with no prior rules,
+  import its scoped sibling stylesheet from its component. Avoid global overrides.
+- Slice 1 owns the shared `days/day-dialog.tsx` shell and field presentation
+  in `time.tsx` and `days/clinic-time.tsx`. Keep their props, parsing, focus
+  return and busy behavior stable. Slice 5 owns administration content for
+  both the day and rounds. Slice 6 owns the full schedule notice and pin UI.
+  Slice 3 owns dashboard placement and Slice 9 owns card contents.
+- Serialize remaining shared edits one at a time, starting from the latest
+  merged version. The shared owner lands first when both changes are ready.
+  A page needing a shared adjustment coordinates it with that owner. Keep
+  test edits with the behavior they cover. In `Today.test.tsx`, Slice 3 owns
+  dashboard assertions and Slice 5 owns destination and focus assertions.
+  When both are ready, integrate Slice 3's edits to that test first. Rerun
+  both flows after integration, including settings → clock, Today → dose,
+  preview → conflict, rounds → dialog, and dashboard → requests. Shared
+  files alone do not block starting a page slice.
 
 ### Rules for every slice
 
 - Use the study's CSS values and nearest pattern (Decision 1). Replace local
   hex and slate/blue utilities as each surface migrates. Preserve all routes,
-  query strings, API usage semantics, permissions, control behavior, validation,
-  live updates and error recovery. No changes to `apps/api` or `packages/contracts`.
+  query strings, API endpoints, payloads, write semantics, permissions, control
+  behavior, validation, live updates and error recovery. Slice 1 may extend
+  existing authenticated staff reads and subscriptions across staff routes
+  for the header clock and count only. No changes to `apps/api` or
+  `packages/contracts`.
 - Keep tested accessible names, roles, headings, live regions, notification
   targets and keyboard focus paths except the deliberate checklist merge.
+  Each page removes redundant default dose chips in its own markup. Keep
+  an accessible description of the unrecorded state and the planned time.
+  Never hide statuses globally. Retain dialog summaries, non-default dose
+  labels, visitor decisions and reminder setting labels.
   Use a 2px pine focus ring, at least 4.5:1 text contrast and text, shapes or
   icons alongside color. Use `--ink-2` for secondary text on paper where
   `--ink-3` (#6b7774) falls below that threshold.
@@ -107,19 +134,37 @@ Staff see a time rail and spread on the existing patient day.
   hairlines and card shadows. Cover forms, dialogs, notices, errors and toasts.
   Use pine for primary, given and complete, ember for attention, rose for
   missed, plum for refused and sky for events and neutral notices.
-- Keep Small/Medium/Large and `data-text-size`. Apply the role default only
-  without a valid saved choice, including on account changes. Preserve explicit
-  settings across roles and reloads when storage works. Keep changes effective
+- Keep Small/Medium/Large and `data-text-size`. Before React mounts, use a
+  valid saved choice or Small (100%) for boot, session checks, sign-in and
+  Android server selection. Without a choice, apply staff Small or patient
+  Medium (112.5%) before the authenticated shell paints. Recompute on session
+  changes and logout without persisting defaults. Bind the radio selection
+  to the effective value instead of sampling it once via `defaultChecked`.
+  Preserve explicit choices across roles and reloads when storage works and
   in memory when it fails. Use underline navigation, secondary and ghost controls,
-  dot-and-label exception chips and no pending chip. Keep destructive actions
+  and dot-and-label exception chips. Keep destructive actions
   rose and quiet with existing confirmation steps.
 - Give staff a 1200px canvas, 60px desktop header, brand, Today first, clinic
-  clock, account control, existing mobile destinations and More. Show a positive
-  waiting count from the assigned `/staff/requests` feed (`sent`), distinct from
-  the all-staff inbox. Share the dashboard subscription via
-  `requests/request-resource.ts` and `requests/StaffRequests.tsx`. Use the
-  existing clinic settings source, hide unknown values and clear data at logout.
-  Keep the patient masthead minimal with three equal labelled phone tabs.
+  clock, account control, existing mobile destinations and More. Keep the
+  patient masthead minimal with three equal labelled phone tabs.
+- For the new header indicators, reuse existing staff endpoints only. Lift
+  the assigned `/staff/requests` resource and event stream from the dashboard
+  to the signed-in staff shell via `requests/request-resource.ts` and
+  `requests/StaffRequests.tsx`. Share one subscription and refresh path
+  across staff routes, preserving the distinct `/staff/requests/all` inbox.
+  Count only assigned `sent` rows before the dashboard limit. Keep the exact
+  link name “Requests” and describe a positive count via `aria-describedby`.
+- Staff pages read `/clinic-settings` independently. Slice 1 owns wiring
+  their successful reads and the `ClinicSettings.tsx` save response to the
+  shell clock. Reuse the active page's timezone on Today, Patients, Groups,
+  Rounds, Handoff, Scheduled Events and Settings. Where no page read runs,
+  allow a staff-only header read. Coalesce concurrent reads, respect page
+  refresh, timeout and retry behavior and invalidate older results on save. Never
+  substitute the browser timezone. Keep page loads independent of header errors.
+- Hide unknown, failed or stale indicators and revalidate on return to the
+  foreground or reconnection. Respect session checks and request cancellation.
+  Clear account-scoped state, streams and retries on logout or identity change.
+  No staff reads or streams in patient or signed-out sessions.
 - Introduce reusable day rail and spread components in `days/`. Bind them in
   `days/timeline.tsx` and `days/patient-day.tsx`, retaining the checklist until
   Slice 5 takes over. Use a tinted past rail, check, exception and hollow nodes,
@@ -127,11 +172,27 @@ Staff see a time rail and spread on the existing patient day.
   timed dots, event bands when available and a dashed current-time line,
   supporting a single row or stacked clinic slots. Include a meaningful
   `role="img"` summary. Keep unscheduled items in text.
+- Provide a shared display clock in `days/`. Staff day currently has no
+  timer. Recompute from the actual instant on mount, each minute, just after
+  relevant planned instants, at clinic midnight and on focus or visibility
+  return. At equality a dose is due. Only earlier doses are past. Refresh
+  Now and elapsed labels in place without network polling or changing the
+  selected date. Reschedule on day, timezone or slot changes and clean up
+  timers and listeners on unmount. Preserve existing data refresh hooks.
 
 **Verify** Run `text-size`, `staff-mobile`, `sign-in`, `requests` and `patient-day`.
+Check shared time fields, dialog focus and cancellation on both a patient day
+and a round. Exercise the routes using clinic settings in `events` and
+`debug-scenarios`.
 Replace the touch-only default expectation with both roles on both pointer
-types. Check saved choices, offline bundled fonts, narrow and large-text
-navigation, badge refresh/isolation and a real schedule with simultaneous
+types. Check boot, direct settings loads, blocked storage, saved choices,
+account switches and logout. In `apps/web/e2e/requests.spec.ts` require visible
+Settings text in portrait, landscape and narrow desktop, keeping the existing
+48px tab targets and fixed-bar checks. In `App.test.tsx` and
+`Notifications.test.tsx` check exact link names, count updates, single reads
+and subscriptions, timezone saves, reconnect, failed reads and isolation.
+Check bundled fonts offline. Use fake time to cross a slot and midnight on
+an idle schedule, resume a hidden tab and verify cleanup. Cover simultaneous
 doses, events, missing times, DST transitions and a date other than today.
 
 ### Slice 2: Sign-in and account settings
@@ -157,6 +218,7 @@ device settings, admin/debug visibility and confirmation flows.
 **Verify** Run `sign-in`, `text-size` and `debug-scenarios`. Check both sides of
 1000px, account loading and failure, demo visibility, role changes, password
 errors and notification states with test doubles.
+Save a timezone and verify the header updates immediately across navigation.
 
 ### Slice 3: Staff Today
 
@@ -171,8 +233,9 @@ Mockup: [Staff · Today](mockups/redesign/3.html)
 **Changes for members** Staff see late doses first, the next round and assigned
 requests beside the worklist.
 
-Own `Today.tsx` and dashboard layout around the existing `StaffRequests` sibling
-in `App.tsx`. Show date and patient count, primary Medication rounds, secondary
+Own `Today.tsx` and the dashboard wrapper around the existing `StaffRequests`
+sibling in `App.tsx`. Keep layout rules in `Today.css`. Show date and
+patient count, primary Medication rounds, secondary
 Groups and Shift handoff, and an icon named Refresh. Use existing
 `PatientDaySummary[]`, `days/dose-summary.ts` and clinic settings. Compute past
 pending, given/total and next eligible round time and size before truncating
@@ -227,29 +290,33 @@ patient day (Decision 2).
 **Changes for members** Staff read events, record outcomes and correct a dose
 in one place. The next dose, progress and day facts sit alongside it.
 
-- Within `days/`, own `patient-day.tsx`, `timeline.tsx`, `dose-checklist.tsx`,
-  `administration-dialog.tsx` and `day-dialog.tsx`. Keep the
+- Within `days/`, own `patient-day.tsx`, `timeline.tsx`, `dose-checklist.tsx`
+  and `administration-dialog.tsx`. Use Slice 1's dialog shell and keep the
   checklist module's shared exports. Preserve every dose, number, strength,
   instructions, time, pin, cancellation reason, status, history and action
   eligibility. Show actual Given times only when supplied. Use ember for
   overdue outstanding rows, solid Given there and quiet segmented future
-  controls. Retain Delayed through View record, corrections and pin/unpin.
+  controls. Use Slice 1's clock for action emphasis, elapsed time, progress
+  and next dose. Retain Delayed through View record, corrections and pin/unpin.
 - Preserve the Daily timeline region, `doseHeadingId`, conflict markers,
   highlighting and review actions. Retire the redundant checklist heading
   and retarget the jump to the merged rows. Keep a focusable
   `dose-checklist-heading` fallback on the merged
   surface for links, review and dialog return. Preserve rounds' own fallback.
-  Update obsolete checklist references in `days/schedule-problems.tsx`.
-- Own the normal status bar and `PinDialog` in `days/schedule-review.tsx`.
-  Make Generate schedule secondary when ready and primary only before
-  generation. Use recap, fields and one primary footer action in dialogs.
+  Own `days/schedule-problems.tsx` and update obsolete checklist references
+  and their tests, retaining the review targets. Check issue messages in
+  preview, adjustment and rounds as well as on the schedule.
+- Use recap, fields and one primary footer action in administration dialogs.
   Put the next dose, ring/counts, spread and supported facts in a 340px rail.
   Stack it below the timeline and wrap actions below 1000px. Omit generation
   time because `DayPlan` has none.
 
 **Verify** Update checklist assertions in `days/patient-day.test.tsx`,
 `Today.test.tsx` and `apps/web/e2e/patient-day.spec.ts` to prove uniqueness and
-focus. Run `patient-day`, `my-day-live` and `debug-scenarios`. Exercise unslotted,
+focus. Replace the visible Pending chip and equal-height row assertions with
+checks for accessible state, actions and wrapping at 320px and desktop. Verify
+idle overdue transitions without focus loss. Run `patient-day`, `my-day-live`
+and `debug-scenarios`. Exercise unslotted,
 busy and archived days, deep links, conflict focus, pinning, all outcomes,
 history, corrections, dialog dismissal and focus after a trigger disappears.
 
@@ -259,21 +326,25 @@ history, corrections, dialog dismissal and focus after a trigger disappears.
 - **Merge:** on green
 - **Depends on:** Slice 1
 
-Mockup: [Staff · Preview changes](mockups/redesign/6.html)
+Mockup: [Staff · Preview changes, Staff · Patient day and Patterns · Dialog](mockups/redesign/6.html)
 
 **Outcome** Shared spreads compare the saved day and its proposal on one axis.
 
-**Changes for members** Staff see what would move before applying a preview
-and can find the affected doses when a schedule needs review.
+**Changes for members** Staff see when the schedule is ready, what would move
+before applying a preview and which doses need review.
 
-Own `days/what-if-schedule.tsx`, review, adjustment and recovery sections of
-`days/schedule-review.tsx`, and issue rendering in `days/schedule-problems.tsx`.
+Own `days/what-if-schedule.tsx` and all of `days/schedule-review.tsx`, including
+both branches of the status bar, adjustment, recovery and `PinDialog`.
+Make Generate schedule secondary when ready and primary only before
+generation. Use Slice 1's dialog shell, recap and time fields. Style issue
+lists through the review wrapper without editing Slice 5's checklist copy.
 Use the saved day, draft overrides and result assignments. Pair stacked
 spreads with explicit change rows. Keep unresolved items, warnings, previous
 times, stale results and retries distinct. Use the ember review bar and
 existing conflict links. Slice 5 owns the destination row treatment.
 
-**Verify** Run `patient-day` and `events`. Cover resume, event and pin changes,
+**Verify** Run `patient-day` and `events`. Check ready and ungenerated states,
+pin and unpin, dialog focus and time validation. Cover resume, event and pin changes,
 unchanged doses, infeasible and partial proposals, stale versions, apply,
 cancel and retry. Verify only eligible proposals can apply and conflict links
 reach the correct heading, dose or editor.
@@ -297,7 +368,8 @@ planned changes against the prior baseline, missing plans, individual failures
 and retries. Preserve effective and original times, received outcomes,
 carryovers, activity ordering, pagination and links.
 
-**Verify** Run `routing` and `debug-scenarios`. Check seven dates on one axis,
+**Verify** Run `routing` and `debug-scenarios`. In `patients/PatientWeek.test.tsx`
+verify pending rows remain accessible without a chip. Check seven dates on one axis,
 keyboard expansion, partial failures, DST, cross-date outcomes, date grouping,
 loading more history and following a dose link.
 
@@ -316,13 +388,17 @@ by a compact Next Event. Past unrecorded doses stay visible in the schedule.
 
 Own `MyDay.tsx`. For an approved day, skip past, unscheduled, closed-window and
 resolved medications in the hero. Keep a dose due now eligible until its time
-passes. Re-evaluate as time advances without waiting for a data change. Keep
+passes. Re-evaluate with Slice 1's clock, including window-end boundaries,
+without waiting for a data change. Keep
 none-left, closed and unavailable states distinct. Drop the Scheduled chip.
 Show actual Given times and “Not recorded yet — check in with staff” for past
 outstanding doses. Retain delayed status, closed-window detail, reminder
 focus, moved-time context and live announcements. Expose no staff actions.
 
-**Verify** Run `my-day-live`, `sign-in` and `text-size`. Advance a fixed clock
+**Verify** Run `my-day-live`, `sign-in` and `text-size`. Replace visible Scheduled
+expectations in `MyDay.test.tsx`, `App.test.tsx` and `apps/web/e2e/my-day-live.spec.ts`
+with accessible dose, time and unrecorded-state checks. Prove a refresh or
+disconnect retains that row until the new outcome arrives. Advance a fixed clock
 through due time, window close and midnight. Check no future doses, delayed
 and given items, reassigned reminders, reconnect and live staff updates.
 
@@ -369,7 +445,9 @@ Preserve unscheduled doses, missing schedules, timezone labels, record and
 retry flows, group expansion and attendance saves. Keep shift start validation,
 latest corrections first, schedule issues and open requests distinct.
 
-**Verify** Run `staff-mobile` and `debug-scenarios`. Test a round through dialog
+**Verify** Run `staff-mobile` and `debug-scenarios`. In `rounds/MedicationRounds.test.tsx`
+verify pending doses remain actionable without a chip and delayed states
+remain visible. Test a round through dialog
 return, attendance save and failure, overnight shift, invalid start, partial
 data, refresh and schedule links on touch and keyboard.
 
@@ -387,8 +465,8 @@ Mockup: [Patterns · List of things and Form](mockups/redesign/11.html)
 validation beside the affected fields.
 
 Own `catalog/Catalog.tsx`, `catalog/Medications.tsx`, `catalog/Meetings.tsx`,
-`catalog/meeting-fields.tsx`, `events/ScheduledEvents.tsx`, `time.tsx`,
-`days/clinic-time.tsx` field presentation and `days/day-settings.tsx`.
+`catalog/meeting-fields.tsx`, `events/ScheduledEvents.tsx` and `days/day-settings.tsx`.
+Use Slice 1's shared time fields.
 Cover patient Medications, Events and Settings, day creation, inherited change
 review and schedule feedback. Keep field names, recurrence and exception
 rules, scopes, drafts, invalid-field focus, archive and cancellation safeguards.
