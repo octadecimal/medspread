@@ -1,3 +1,4 @@
+import { useClinicSettings } from '../clinic-resource';
 import type { Immutable } from '@hookstate/core';
 import { Temporal } from '@js-temporal/polyfill';
 import { defaultPatientUsername, type ClinicSettings, type DaySummary, type NewPatientInput, type Patient, type PatientDaySummary } from '@medspread/contracts';
@@ -283,7 +284,7 @@ export function Patients() {
     }
   }
 
-  const clinic = useResource<ClinicSettings | null>('/clinic-settings', null, rows.length > 0 && !routeError);
+  const clinic = useClinicSettings();
   const [adding, setAdding] = useState(false);
   const returnFocusId = useRef('');
   const [dayRevisions, setDayRevisions] = useState<Record<string, number>>({});

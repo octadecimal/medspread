@@ -1,0 +1,7 @@
+@layer components {
+  .request-composer { overflow-wrap: anywhere; }
+  .request-composer textarea { font-size: max(16px, 1rem); }
+  @media (max-width: 40rem), (pointer: coarse) {
+    .patient-requests button { min-height: 44px; }
+  }
+}

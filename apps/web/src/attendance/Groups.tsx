@@ -1,6 +1,7 @@
+import { useClinicSettings } from '../clinic-resource';
 import type { Immutable } from '@hookstate/core';
 import { Temporal } from '@js-temporal/polyfill';
-import { groupAttendanceStatuses, type ClinicSettings, type GroupAttendance, type GroupAttendanceStatus,
+import { groupAttendanceStatuses, type GroupAttendance, type GroupAttendanceStatus,
   type GroupAttendanceWrite, type GroupParticipant, type GroupSession } from '@medspread/contracts';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
@@ -91,7 +92,7 @@ function Roster({ date }: { date: string }) {
 export function Groups() {
   const [params, setParams] = useSearchParams();
   const routeDate = params.get('date');
-  const settings = useResource<ClinicSettings | null>('/clinic-settings', null, routeDate === null);
+  const settings = useClinicSettings(routeDate === null);
   const timezone = settings.data.get({ noproxy: true })?.timezone;
   const date = routeDate ?? (timezone ? clinicDate(timezone, new Date()) : '');
   const valid = isClinicDate(date) && params.getAll('date').length <= 1;

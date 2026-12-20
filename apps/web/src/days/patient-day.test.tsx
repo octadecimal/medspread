@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import type { AdministrationEvent, AdministrationHistory, AssignedMeeting, DayPlan, DoseObligation, RegimenMedication } from '@medspread/contracts';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { Timeline } from './timeline';
 import { App } from '../App';
 import { stubSignedInFetch } from '../staff-test-fetch';
 import { DaySettings, DayWorkspace } from './day-settings';
@@ -1029,4 +1030,52 @@ it('aborts the history request when a dialog is closed', async () => {
   await screen.findByText('Loading dose record…');
   await user.click(screen.getByRole('button', { name: 'Close' }));
   expect(signal?.aborted).toBe(true);
+});
+
+it('moves Now past simultaneous due doses, catches up on resume and clears at clinic midnight', () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-11-24T16:00:20Z'));
+  const due = { ...dose, currentPlannedAt: '2026-11-24T16:00:20Z' };
+  const day = { ...initialDay, obligations: [due, { ...due, id: 'second' }, { ...dose, id: 'unscheduled' }] };
+  const view = render(<Timeline day={day} />);
+  expect(screen.getByText('Now · 8:00 AM')).toBeTruthy();
+  expect(screen.getByText('Without a planned slot')).toBeTruthy();
+  expect(screen.getByRole('img', { name: /2 timed doses.*1 without a planned slot/ })).toBeTruthy();
+  const spread = view.container.querySelector('.day-spread');
+  expect(spread?.querySelectorAll('.spread-column')).toHaveLength(1);
+  expect(spread?.querySelectorAll('[data-node="pending"]')).toHaveLength(2);
+  expect(screen.queryByText(/past planned time/)).toBeNull();
+  act(() => { vi.advanceTimersByTime(1); });
+  expect(screen.getAllByText(/past planned time/)).toHaveLength(2);
+  act(() => { vi.advanceTimersByTime(120000); });
+  expect(screen.getAllByText('2 min past planned time')).toHaveLength(2);
+  vi.setSystemTime(new Date('2026-11-25T07:59:59Z'));
+  fireEvent(document, new Event('visibilitychange'));
+  expect(screen.getByText('Now · 11:59 PM')).toBeTruthy();
+  act(() => { vi.advanceTimersByTime(1000); });
+  expect(screen.queryByText(/^Now ·/)).toBeNull();
+  expect(screen.queryByText(/past planned time/)).toBeNull();
+  expect(screen.getAllByText('Not recorded yet', { selector: '.rail-late' })).toHaveLength(2);
+  expect(screen.queryByText(/missed/i)).toBeNull();
+  view.unmount();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it.each([
+  ['2026-03-08', '02:30', 0],
+  ['2026-11-01', '01:30', 2],
+] as const)('plots only real event instants on %s and never adds Now to another day', (date, startTime, count) => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-11-24T16:00:00Z'));
+  const day: DayPlan = { ...initialDay, date, meetings: [{
+    id: 'visit', meetingId: 'event', source: 'day', rules: { name: 'Visit', startTime, durationMinutes: 20 },
+  }] };
+  const { container } = render(<Timeline day={day} />);
+  expect(screen.queryByText(/^Now ·/)).toBeNull();
+  expect(container.querySelectorAll('.spread-band')).toHaveLength(count);
+  if (count) {
+    expect(screen.getByRole('img', { name: /2 events/ })).toBeTruthy();
+    expect(screen.getByText(/UTC offset -07:00/)).toBeTruthy();
+    expect(screen.getByText(/UTC offset -08:00/)).toBeTruthy();
+  } else expect(screen.getByText(/Nonexistent local start/)).toBeTruthy();
 });

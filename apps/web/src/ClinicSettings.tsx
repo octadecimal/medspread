@@ -1,9 +1,10 @@
+import { useClinicSettings } from './clinic-resource';
 import { useHookstate } from '@hookstate/core';
 import type { ClinicSettings as Settings } from '@medspread/contracts';
 import { memo, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { ApiError, apiRequest, jsonRequest } from './api';
-import { errorMessage, LoadError, useResource } from './catalog/resource';
+import { errorMessage, LoadError } from './catalog/resource';
 import { DebugNotifications } from './DebugNotifications';
 import { TextSizePreferences } from './TextSizePreferences';
 import { TimeField } from './time';
@@ -20,7 +21,7 @@ const TimezoneOptions = memo(function TimezoneOptions({ timezone }: { timezone: 
 export function ClinicSettings({ showDebug, showDebugNotifications, onDatabaseReset, children }: {
   showDebug: boolean; showDebugNotifications: boolean; onDatabaseReset: () => void; children?: ReactNode;
 }) {
-  const resource = useResource<Settings | null>('/clinic-settings', null);
+  const resource = useClinicSettings();
   const status = useHookstate({ saving: false, saved: false, stale: false, failure: '' });
   const debug = useHookstate({ busy: false, message: '', failure: '' });
   const loadError = resource.failure.get();
@@ -38,7 +39,9 @@ export function ClinicSettings({ showDebug, showDebugNotifications, onDatabaseRe
     };
     status.set({ saving: true, saved: false, stale: false, failure: '' });
     try {
-      resource.data.set(await apiRequest<Settings>('/clinic-settings', jsonRequest('PUT', { ...input, expected: settings })));
+      const saved = await apiRequest<Settings>('/clinic-settings', jsonRequest('PUT', { ...input, expected: settings }));
+      resource.saved(saved);
+      resource.replace(saved);
       status.saved.set(true);
     } catch (error) {
       status.merge({ failure: errorMessage(error), stale: error instanceof ApiError && error.code === 'record-changed' });

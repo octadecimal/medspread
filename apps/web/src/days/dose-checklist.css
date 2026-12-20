@@ -1,0 +1,18 @@
+@layer components {
+  .dose-heading { @apply flex flex-wrap items-center justify-between gap-1; }
+  .dose-checklist { min-width: 0; }
+  .dose-checklist > .daily-list:not(:empty) { display: grid; grid-auto-rows: 1fr; }
+  .dose-checklist > .daily-list > li { @apply flex flex-col; }
+  .dose-checklist > .daily-list > li:last-child { @apply border-b border-transparent pb-2; }
+  :where(.dose-heading h3, #dose-checklist-heading):focus { outline: 2px solid var(--pine-500); outline-offset: 2px; }
+  .dose-actions {
+    @apply gap-1;
+    margin-top: auto;
+    margin-inline: -5px;
+    padding: 9px 5px 5px;
+  }
+  .dose-actions button { font-size: 1rem; flex: 0 0 auto; white-space: nowrap; padding-inline: 7px; }
+  .dose-utility { border-color: transparent; background: transparent; color: var(--ink-2); font-weight: 500; }
+  .dose-actions .dose-record { margin-inline-start: auto; }
+  .dose-actions .dose-icon { display: inline-flex; align-items: center; justify-content: center; width: 32px; padding: 0; }
+}

@@ -1,0 +1,11 @@
+@layer components {
+  .medication-tabs { @apply mb-3 mt-2 flex flex-wrap gap-1 border-b border-slate-200; }
+  .medication-tabs button { @apply rounded-none border-0 border-b-2 border-transparent bg-transparent px-2 py-2 font-medium text-slate-600 sm:px-3; }
+  .medication-tabs button[aria-selected="true"] { @apply border-blue-700 font-semibold text-slate-900; }
+  .medication-details { overflow-wrap: anywhere; }
+  .medication-details h2:not(:first-child) { margin-top: 12px; }
+  .medication-instructions { white-space: pre-wrap; }
+  .medication-details dl > div { display: grid; grid-template-columns: minmax(0, 180px) minmax(0, 1fr); gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+  .medication-details dt { color: var(--ink-2); }
+  .medication-details dd { font-weight: 600; }
+}

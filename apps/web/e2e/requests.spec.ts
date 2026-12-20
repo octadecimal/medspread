@@ -167,7 +167,7 @@ mobileTest('patient sends a request on mobile and the named staff member complet
   const settings = nav.getByRole('link', { name: 'Settings', exact: true });
   await expect(myDay).toHaveAttribute('aria-current', 'page');
   await expect(nav.getByRole('link').last()).toHaveAccessibleName('Settings');
-  await expect(settings.locator('span')).toBeHidden();
+  await expect(settings.locator('span')).toBeVisible();
   await expect(settings.locator('svg')).toBeVisible();
   for (const tab of [myDay, requests, settings]) {
     const target = (await tab.boundingBox())!;
@@ -199,7 +199,7 @@ mobileTest('patient sends a request on mobile and the named staff member complet
   const landscape = devices['Pixel 7 landscape'].viewport;
   await page.setViewportSize(landscape);
   await expect(nav).toHaveCSS('position', 'fixed');
-  await expect(settings.locator('span')).toBeHidden();
+  await expect(settings.locator('span')).toBeVisible();
   expect(await nav.evaluate((bar) => bar.getBoundingClientRect().bottom)).toBe(landscape.height);
   await page.setViewportSize({ width: 390, height: 670 });
 
@@ -213,16 +213,16 @@ mobileTest('patient sends a request on mobile and the named staff member complet
     await expect(settingsLabel).toBeVisible();
     await desktop.setViewportSize({ width: 390, height: 670 });
     await expect(desktopNav).toHaveCSS('position', 'fixed');
-    await expect(settingsLabel).toBeHidden();
+    await expect(settingsLabel).toBeVisible();
   } finally {
     await desktop.close();
   }
-  for (const tab of [myDay, requests]) {
+  for (const tab of [myDay, requests, settings]) {
     await expect(tab.locator('svg')).toHaveAttribute('aria-hidden', 'true');
     expect(await tab.evaluate((element) => {
       const icon = element.querySelector('svg')!.getBoundingClientRect();
       const label = element.querySelector('span')!.getBoundingClientRect();
-      return icon.right < label.left && Math.abs((icon.top + icon.bottom) - (label.top + label.bottom)) < 2;
+      return icon.bottom < label.top && Math.abs((icon.left + icon.right) - (label.left + label.right)) < 2;
     })).toBe(true);
   }
   await requests.focus();
@@ -309,7 +309,7 @@ mobileTest('patient sends a request on mobile and the named staff member complet
   await show.selectOption('completed');
   await expect(assigned.getByText('Completed', { exact: true })).toHaveCount(3);
   for (const row of await assigned.getByRole('listitem').all()) {
-    await expect(row).toHaveCSS('padding-bottom', '18px');
+    await expect(row).toHaveCSS('padding-bottom', '16px');
     await expect(row).toHaveCSS('border-bottom-width', '1px');
   }
   await show.selectOption('open');

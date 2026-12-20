@@ -1,6 +1,7 @@
+import { useClinicSettings } from '../clinic-resource';
 import type { Immutable } from '@hookstate/core';
 import { Temporal } from '@js-temporal/polyfill';
-import type { ClinicSettings, DaySummaryObligation, Patient, PatientDaySummary } from '@medspread/contracts';
+import type { DaySummaryObligation, Patient, PatientDaySummary } from '@medspread/contracts';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { LoadError, useResource } from '../catalog/resource';
@@ -192,7 +193,7 @@ function RoundsForDate({ date, timezone, locked, setLocked }: {
 
 export function MedicationRounds() {
   const [params, setParams] = useSearchParams();
-  const settings = useResource<ClinicSettings | null>('/clinic-settings', null);
+  const settings = useClinicSettings();
   const timezone = settings.data.get({ noproxy: true })?.timezone;
   const date = params.get('date') ?? (timezone ? clinicDate(timezone, new Date()) : '');
   const [locked, setLocked] = useState(false);

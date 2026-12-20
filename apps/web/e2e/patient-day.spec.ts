@@ -249,6 +249,8 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
   const meetingName = meeting.getByText('Care team check-in', { exact: true });
   await expect(meetingName).toBeVisible();
   await expect(meeting.getByText('Event · 50 min', { exact: true })).toBeVisible();
+  await expect(timeline.getByRole('img')).toHaveAccessibleName(/timed dose/);
+  await expect(timeline.getByText(/^Now ·/)).toBeVisible();
   const medicationBackground = await medicationSlots.first().evaluate((slot) => getComputedStyle(slot).backgroundColor);
   await expect(meeting).not.toHaveCSS('background-color', medicationBackground);
   await expect(meeting).toHaveCSS('border-left-width', '0px');
@@ -586,7 +588,7 @@ test('adjusts the remaining day after a late wake and a late administration', as
   await expect(timeline.getByText(/^(?:Loading )?Actual\b/i)).toHaveCount(0);
   await expect(page.getByText('Schedule ready')).toBeVisible();
   await expect(page.getByText('Schedule from 9:17 AM')).toBeVisible();
-  await expect(timeline.getByText('6:00 PM')).toBeVisible();
+  await expect(timeline.getByRole('listitem').getByText('6:00 PM', { exact: true })).toBeVisible();
   const replanned = await read();
   expect(replanned.obligations.find(({ id }) => id === first.id))
     .toMatchObject({ status: 'given', currentPlannedAt: first.currentPlannedAt, originalScheduledAt: first.originalScheduledAt });

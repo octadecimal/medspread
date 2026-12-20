@@ -1,0 +1,7 @@
+@layer components {
+  .requests-list { overflow-wrap: anywhere; }
+  .requests-list li { display: grid; gap: .45rem; }
+  .visitors-list { @apply grid gap-2; }
+  .visitor-row { @apply grid justify-items-start gap-1 rounded-md border border-slate-200 p-2; }
+  .visitor-row > div:first-child { width: 100%; }
+}

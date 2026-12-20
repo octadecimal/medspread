@@ -1,0 +1,4 @@
+@layer components {
+  .record-note { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .history-list { overflow-wrap: anywhere; }
+}

@@ -1,0 +1,6 @@
+@layer components {
+  .catalog-list li { @apply flex flex-wrap items-center justify-between gap-2 py-2; }
+  .catalog-list li + li { @apply border-t border-slate-200; }
+  .catalog-name { min-height: 0; padding: 0; border: 0; border-radius: 0; background: transparent; font-weight: inherit; text-align: left; }
+  .catalog-name:enabled:is(:hover, :focus-visible) { background: transparent; text-decoration: underline; }
+}

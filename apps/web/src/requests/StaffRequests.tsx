@@ -46,8 +46,19 @@ function MealPrep({ requests }: { requests: readonly CareRequest[] }) {
   </section>;
 }
 
-export function StaffRequests({ dashboard = false }: { dashboard?: boolean }) {
-  const inbox = useRequests(dashboard ? '/staff/requests' : '/staff/requests/all');
+type Inbox = ReturnType<typeof useRequests>;
+
+export function StaffRequests({ dashboard = false, assigned, enabled = true }: { dashboard?: boolean; assigned?: Inbox; enabled?: boolean }) {
+  return dashboard && assigned ? <RequestPanel dashboard inbox={assigned} />
+    : <StandaloneRequests dashboard={dashboard} enabled={enabled} />;
+}
+
+function StandaloneRequests({ dashboard, enabled }: { dashboard: boolean; enabled: boolean }) {
+  const inbox = useRequests(dashboard ? '/staff/requests' : '/staff/requests/all', enabled);
+  return <RequestPanel dashboard={dashboard} inbox={inbox} />;
+}
+
+function RequestPanel({ dashboard, inbox }: { dashboard: boolean; inbox: Inbox }) {
   const { hash, key } = useLocation();
   const navigate = useNavigate();
   const [search] = useSearchParams();

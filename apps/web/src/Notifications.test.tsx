@@ -529,6 +529,7 @@ it('opens staff Requests only for a staff request notification tap on Android', 
     callbacks.get('registration')?.({ value: 'staff-device' } as Token as never);
   });
   const fetch = vi.fn<typeof globalThis.fetch>(async (path) => {
+    if (path === '/api/staff/requests') return Response.json([{ status: 'sent' }]);
     if (path === '/api/staff/requests/all') return Response.json([]);
     if (path === '/api/me/notifications/device') return new Response(null, { status: 204 });
     return Response.json(null);
@@ -547,4 +548,8 @@ it('opens staff Requests only for a staff request notification tap on Android', 
   expect(screen.getByRole('heading', { name: 'Clinic settings' })).toBeTruthy();
   await tap('staff-requests');
   expect(await screen.findByRole('heading', { name: 'Requests', level: 1 })).toBeTruthy();
+  expect(fetch.mock.calls.filter(([path]) => path === '/api/staff/requests')).toHaveLength(1);
+  expect(fetch.mock.calls.filter(([path]) => path === '/api/staff/requests/all')).toHaveLength(1);
+  const link = screen.getByRole('navigation', { name: 'Main navigation' }).querySelector('[aria-current]');
+  expect(link?.getAttribute('aria-describedby')).toBeTruthy();
 });
