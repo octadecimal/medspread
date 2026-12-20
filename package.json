@@ -16,7 +16,7 @@
     "dev:web": "npm run dev --workspace @medspread/web"
   },
   "devDependencies": {
-    "@capacitor/cli": "8.6.3",
+    "@capacitor/cli": "8.7.1",
     "@playwright/test": "1.65.1",
     "@types/node": "24.19.2",
     "eslint": "10.15.0",
