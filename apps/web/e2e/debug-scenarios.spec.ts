@@ -35,6 +35,15 @@ test('walks through a realistic seeded clinic shift and overnight handoff', asyn
     const attention = page.getByRole('region', { name: 'Needs attention' });
     const conflict = attention.getByRole('listitem').filter({ hasText: 'Hannah Brooks' });
     await expect(conflict).toContainText('Schedule needs updating');
+    const clinic = page.getByRole('region', { name: 'Clinic day' });
+    await expect(clinic.getByRole('img', { name: /timed doses/ })).toBeVisible();
+    const assigned = page.getByRole('region', { name: 'Assigned requests' });
+    const worklist = (await attention.boundingBox())!;
+    expect((await assigned.boundingBox())!.x).toBeGreaterThan(worklist.x + worklist.width);
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect((await assigned.boundingBox())!.y).toBeGreaterThan((await page.getByRole('region', { name: 'Coming up' }).boundingBox())!.y);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+    await page.setViewportSize({ width: 1280, height: 720 });
     await page.getByRole('link', { name: 'Shift handoff' }).click();
     const corrections = page.getByRole('region', { name: 'Corrected outcomes' });
     const overnight = corrections.getByRole('listitem').filter({ hasText: 'Marcus Chen' });

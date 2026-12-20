@@ -108,10 +108,19 @@ it('shows effective outcomes and the earliest ten clinic-day slots across active
   await screen.findByText('November 24, 2026');
   expect(screen.queryByText('America/Los_Angeles')).toBeNull();
   expect(screen.getByText('2 active patients')).toBeTruthy();
-  await attention().findByText(/1 delayed.*1 missed.*1 refused/);
+  await attention().findByText('1 delayed');
+  expect(attention().getByText('1 missed')).toBeTruthy();
+  expect(attention().getByText('1 refused')).toBeTruthy();
+  const summary = screen.getByRole('region', { name: 'Clinic day' });
+  expect(summary.textContent).toContain('1 / 18 doses given');
+  const chart = within(summary).getByRole('img').getAttribute('aria-label');
+  expect(chart).toContain('14 timed doses');
+  expect(chart).toContain('1 given');
+  expect(chart).toContain('1 past planned time');
+  expect(chart).toContain('2 without a planned slot');
   expect(attention().getByText('Past planned time — no outcome recorded (1)')).toBeTruthy();
   const rows = upcoming().getAllByRole('listitem');
-  expect(rows.map((row) => within(row).getByText(/6:\d\d PM/).textContent)).toEqual(
+  expect(rows.map((row) => within(row).getByRole('heading').querySelector('time')?.textContent)).toEqual(
     ['6:00 PM', '6:04 PM', '6:05 PM', '6:11 PM', '6:12 PM', '6:13 PM', '6:14 PM', '6:15 PM', '6:16 PM', '6:17 PM'],
   );
   expect(within(rows[0]!).getByRole('link', { name: /Beta.*Example medication.*6:00 PM/ }).getAttribute('href'))
@@ -121,6 +130,47 @@ it('shows effective outcomes and the earliest ten clinic-day slots across active
   expect(upcoming().getByText('Showing 10 of 12 upcoming doses.')).toBeTruthy();
   expect(requests.mock.calls.filter(([url]) => url === summaryPath + today)).toHaveLength(1);
   expect(requests.mock.calls.some(([url]) => String(url).includes('/days/'))).toBe(false);
+});
+
+it('counts received-only outcomes once without plotting their actual times or cancelled slots', async () => {
+  const event = { ownerDayId: 'prior', obligationId: 'received', eventId: 'event', medication, occurredAt: '2026-11-25T01:30:00Z' };
+  setup([patient('Alpha')], () => Response.json(day('alpha', {
+    obligations: [dose('cancelled', 'cancelled', '2026-11-25T01:00:00Z')],
+    receivedAdministrations: [event, event, { ...event, obligationId: 'cancelled' }],
+  })));
+  const summary = await screen.findByRole('region', { name: 'Clinic day' });
+  expect(summary.textContent).toContain('1 / 1 doses given');
+  expect(within(summary).queryByRole('img')).toBeNull();
+  expect(summary.textContent).toContain('1 dose has no planned time on this clinic day');
+});
+
+it('groups equal instants and counts the entire eligible round before limiting the list', async () => {
+  const patients = Array.from({ length: 12 }, (_, i) => patient('Patient' + i));
+  setup(patients, (id) => Response.json(day(id, {
+    needsRefresh: id === 'patient11',
+    obligations: [dose(id, 'pending', id === 'patient0' ? '2026-11-24T19:48:00-08:00' : '2026-11-25T03:48:00Z')],
+  })));
+  const summary = await screen.findByRole('region', { name: 'Clinic day' });
+  expect(summary.textContent).toContain('7:48 PM next round · 11 doses');
+  expect(upcoming().getByText('7:48 PM')).toBeTruthy();
+  expect(upcoming().getByText('in 1 h 48 min')).toBeTruthy();
+  expect(upcoming().getAllByRole('listitem')).toHaveLength(10);
+  expect(attention().getByText('11 patients on track')).toBeTruthy();
+});
+
+it('ranks late patients before outcomes and schedule issues, retaining patient order for ties', async () => {
+  setup(['Draft', 'Missed', 'Alpha', 'Beta', 'Delayed', 'Unplanned'].map(patient), (id) => {
+    if (id === 'draft') return new Response(null, { status: 404 });
+    return Response.json(day(id, { obligations: [
+      id === 'missed' || id === 'delayed' ? dose(id, id)
+        : dose(id, 'pending', id === 'unplanned' ? null : '2026-11-25T01:18:00Z'),
+    ] }));
+  });
+  await screen.findByText('Outcomes to review today');
+  expect(attention().getAllByRole('link', { name: /^(Alpha|Beta|Missed|Delayed|Draft|Unplanned)$/ })
+    .map(link => link.textContent)).toEqual(['Alpha', 'Beta', 'Missed', 'Delayed', 'Draft', 'Unplanned']);
+  expect(attention().getByText('No planned time')).toBeTruthy();
+  expect(attention().queryByText(/on track/)).toBeNull();
 });
 
 it('focuses the selected upcoming dose on the requested patient day once it loads', async () => {
@@ -167,8 +217,11 @@ it('expands past pending doses and focuses the selected checklist entry', async 
 
   const section = within(await screen.findByRole('region', { name: 'Needs attention' }));
   const toggle = await section.findByText('Past planned time — no outcome recorded (2)');
-  await user.click(toggle);
   const details = toggle.closest('details');
+  expect(details?.open).toBe(true);
+  await user.click(toggle);
+  expect(details?.open).toBe(false);
+  await user.click(toggle);
   expect(details?.open).toBe(true);
   const links = within(details!).getAllByRole('link');
   expect(links.map((link) => link.getAttribute('href'))).toEqual([
@@ -176,7 +229,10 @@ it('expands past pending doses and focuses the selected checklist entry', async 
     '/patients/alpha/schedule?date=' + today + '#dose-overdue',
   ]);
   expect(within(details!).getByText('5:30 PM')).toBeTruthy();
-  expect(links[1]!.textContent).toContain('Example medication · Dose 2');
+  expect(links[1]!.textContent).toBe('Record');
+  expect(links[1]!.getAttribute('aria-label')).toContain('Example medication · Dose 2');
+  expect(within(details!).getByText('30 min')).toBeTruthy();
+  expect(within(details!).getByText('60 min')).toBeTruthy();
   await user.click(links[1]!);
 
   const checklist = within(await screen.findByRole('region', { name: 'Dose checklist' }));
@@ -205,6 +261,8 @@ it('names unavailable patients, flags unready schedules and clears partial data 
   const unavailableRow = attention().getByRole('link', { name: 'Unavailable' }).closest('li')!;
   expect(within(unavailableRow).getByText('Schedule unavailable')).toBeTruthy();
   expect(screen.getByRole('alert').textContent).toMatch(/incomplete/i);
+  expect(attention().queryByText(/on track/)).toBeNull();
+  expect(screen.getByRole('region', { name: 'Clinic day' }).textContent).toContain('Partial totals');
   expect(upcoming().queryAllByRole('listitem')).toHaveLength(0);
   expect(upcoming().queryByText('No upcoming doses.')).toBeNull();
   unavailable = false;
@@ -238,7 +296,8 @@ it.each([
     dose('last', 'pending', finalSlot),
     dose('next-day', 'pending', end),
   ] })));
-  await screen.findByText('11:59 PM');
+  await screen.findByRole('region', { name: 'Clinic day' });
+  expect(upcoming().getByText('11:59 PM')).toBeTruthy();
   expect(upcoming().getAllByRole('listitem').map((row) => row.querySelector('time')?.dateTime)).toEqual([start, finalSlot]);
   expect(attention().queryByText(/Past planned time/)).toBeNull();
 });
@@ -250,6 +309,7 @@ it('flags a saved day in a different timezone instead of implying all-clear', as
   })));
   await screen.findByRole('heading', { name: 'Today', level: 1 });
   await attention().findByText('Schedule timezone differs from clinic settings — review schedule');
+  expect(screen.queryByText(/doses given/)).toBeNull();
   expect(attention().queryByText('Nothing needs attention.')).toBeNull();
   expect(upcoming().queryAllByRole('listitem')).toHaveLength(0);
 });
@@ -315,7 +375,7 @@ it('clears previous dates at clinic midnight and ignores older in-flight refresh
   });
   await screen.findByRole('heading', { name: 'Today', level: 1 });
   await upcoming().findByText('11:30 PM');
-  const focused = upcoming().getByRole('link');
+  const focused = upcoming().getByRole('link', { name: /Alpha.*11:30 PM/ });
   focused.focus();
   fireEvent(window, new Event('focus'));
   await vi.waitFor(() => expect(dayReads).toBe(2));

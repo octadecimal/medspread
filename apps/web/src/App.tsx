@@ -340,7 +340,7 @@ function StaffApp({ active, admin, username, accountControls, error, onNotificat
       <main className="shell content staff-content" ref={main} tabIndex={-1}>
         {error}
         <Routes>
-          <Route path="/" element={<><Today /><StaffRequests dashboard assigned={assigned} /></>} />
+          <Route path="/" element={<Today><StaffRequests dashboard assigned={assigned} /></Today>} />
           <Route path="/staff/requests" element={<><h1>Requests</h1><StaffRequests enabled={active} /></>} />
           <Route path="/staff/handoff" element={<ShiftHandoff />} />
           <Route path="/staff/rounds" element={<MedicationRounds />} />
