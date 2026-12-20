@@ -291,7 +291,7 @@ it('shows medication details and returns there after editing', async () => {
   expect(screen.getByText('1 hour')).toBeTruthy();
   expect(screen.getByText('8:00 AM – 12:30 PM')).toBeTruthy();
   expect(screen.getByText('Prefer start of window')).toBeTruthy();
-  expect(screen.getByText('9:00 AM')).toBeTruthy();
+  expect(within(screen.getByRole('main')).getByText('9:00 AM')).toBeTruthy();
   expect(screen.getByText(/Old medicine.*30 minutes/)).toBeTruthy();
   await user.click(screen.getByRole('button', { name: 'Edit' }));
   expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Edit medication', level: 1 }));
