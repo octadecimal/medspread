@@ -41,7 +41,7 @@ test('restores the patient, date, and tab across direct loads and browser histor
   await expect(today).toHaveAttribute('href', '/');
   await expect(today).toHaveAttribute('aria-current', 'page');
   const attention = page.getByRole('region', { name: 'Needs attention' });
-  await attention.getByRole('link', { name: 'Routing First Example' }).click();
+  await attention.getByRole('link', { name: 'Routing First Example', exact: true }).click();
   await expectPatient(first, 'Routing First Example', '2026-11-24', 'Schedule');
   const home = page.getByRole('link', { name: 'medspread' });
   await home.focus();

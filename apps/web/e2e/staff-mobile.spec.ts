@@ -46,7 +46,9 @@ test('staff navigation groups workflow routes and keeps the More account reachab
   const handoff = page.getByRole('link', { name: 'Shift handoff' });
   await expect(rounds).toHaveAttribute('href', /^\/staff\/rounds\?date=\d{4}-\d{2}-\d{2}$/);
   await expect(groups).toHaveAttribute('href', /^\/staff\/groups\?date=\d{4}-\d{2}-\d{2}$/);
-  await expect(page.getByRole('region', { name: 'Needs attention' }).getByRole('link', { name: patientName })).toBeVisible();
+  const attention = page.getByRole('region', { name: 'Needs attention' });
+  await expect(attention.getByRole('link', { name: patientName, exact: true })).toBeVisible();
+  await expect(attention.getByRole('link', { name: 'Open schedule for ' + patientName })).toBeVisible();
   const headingBox = (await heading.boundingBox())!;
   const refreshBox = (await refresh.boundingBox())!;
   const roundsBox = (await rounds.boundingBox())!;
@@ -58,6 +60,11 @@ test('staff navigation groups workflow routes and keeps the More account reachab
   expect(Math.abs(handoffBox.y - groupsBox.y)).toBeLessThanOrEqual(1);
   expect(Math.abs(roundsBox.width - (handoffBox.x + handoffBox.width - groupsBox.x))).toBeLessThanOrEqual(1);
   await expectNoOverflow();
+  await refresh.focus();
+  for (const link of [rounds, groups, handoff]) {
+    await page.keyboard.press('Tab');
+    await expect(link).toBeFocused();
+  }
   const patientSchedule = page.getByRole('main').getByRole('link', { name: patientName, exact: true });
   const groupsLoaded = page.locator('.groups-session summary').or(page.getByText('No scheduled groups on this date.')).first();
   const worklists = [
