@@ -1,7 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import type { Patient } from '@medspread/contracts';
-import { expect } from '@playwright/test';
+import { expect, type Locator } from '@playwright/test';
 import { test } from './patient-fixtures';
+
+function scrollAndCountAnimations(heading: Locator, target: 'top' | 'bottom') {
+  return heading.evaluate((element, target) => new Promise<number>((resolve) => {
+    window.addEventListener('scroll', () => {
+      resolve(element.closest('header')?.getAnimations({ subtree: true }).length ?? 0);
+    }, { once: true });
+    window.scrollTo(0, target === 'top' ? 0 : document.documentElement.scrollHeight);
+  }), target);
+}
 
 for (const viewport of [{ width: 1280, height: 480 }, { width: 390, height: 520 }, { width: 320, height: 520 }]) {
   test.describe('Patient context at ' + viewport.width + 'px', () => {
@@ -28,9 +37,10 @@ for (const viewport of [{ width: 1280, height: 480 }, { width: 390, height: 520 
       await expect(windowLabel).toBeVisible();
       await expect(active).toHaveAttribute('aria-selected', 'true');
       await expect(page.getByRole('tabpanel')).toContainText('Dec 7');
+      expect(await heading.evaluate(element => element.closest('header')!.getAnimations({ subtree: true }).length)).toBe(0);
       const expandedTitle = await heading.evaluate(element => getComputedStyle(element).fontSize);
       const documentHeight = await page.evaluate(() => document.documentElement.scrollHeight);
-      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      expect(await scrollAndCountAnimations(heading, 'bottom')).toBeGreaterThan(0);
       await expect.poll(async () => (await heading.boundingBox())!.y).toBeGreaterThanOrEqual((await masthead.boundingBox())!.height - 1);
       expect(await heading.evaluate(element => parseFloat(getComputedStyle(element).fontSize))).toBeLessThan(parseFloat(expandedTitle));
       await expect(windowLabel).toHaveCSS('clip', 'rect(0px, 0px, 0px, 0px)');
@@ -49,11 +59,17 @@ for (const viewport of [{ width: 1280, height: 480 }, { width: 390, height: 520 
       expect(Math.abs(dateCenter - todayCenter)).toBeLessThan(2);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewport.width);
       expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(documentHeight);
-      await page.screenshot({ path: testInfo.outputPath('compact.png') });
+      await page.screenshot({ path: testInfo.outputPath('compact.png'), animations: 'disabled' });
 
-      await page.evaluate(() => window.scrollTo(0, 0));
+      expect(await scrollAndCountAnimations(heading, 'top')).toBeGreaterThan(0);
       await expect(windowLabel).toBeVisible();
       await expect(heading).toHaveCSS('font-size', expandedTitle);
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      expect(await scrollAndCountAnimations(heading, 'bottom')).toBe(0);
+      await expect(windowLabel).toHaveCSS('clip', 'rect(0px, 0px, 0px, 0px)');
+      expect(await scrollAndCountAnimations(heading, 'top')).toBe(0);
+      await expect(heading).toHaveCSS('font-size', expandedTitle);
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
       const entry = page.getByRole('button', { name: /Saturday, December 5/ });
       await entry.evaluate(element => element.scrollIntoView({ block: 'start' }));
       await expect(windowLabel).toHaveCSS('clip', 'rect(0px, 0px, 0px, 0px)');
@@ -63,6 +79,7 @@ for (const viewport of [{ width: 1280, height: 480 }, { width: 390, height: 520 
       await next.click();
       await expect(date).toHaveValue('2026-12-08');
       await expect(page.getByRole('tabpanel')).toContainText('Dec 14');
+      expect(await heading.evaluate(element => element.closest('header')!.getAnimations({ subtree: true }).length)).toBe(0);
       await expect.poll(async () => {
         const currentTabs = (await tabs.boundingBox())!;
         const panel = (await page.getByRole('tabpanel').boundingBox())!;
