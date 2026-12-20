@@ -1,0 +1,1135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Medspread redesign · study r3</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&display=swap" rel="stylesheet">
+<style>
+/* ───────── Tokens ───────── */
+:root {
+  --paper: #f6f3ec; --surface: #fff; --sunken: #efebe2; --line: #e7e2d7; --line-strong: #d2ccbe;
+  --ink: #18211f; --ink-2: #4a5754; --ink-3: #6b7774;
+  --pine-800: #0a3d36; --pine-700: #0c4a41; --pine-600: #0f5f53; --pine-500: #17806f; --pine-200: #b9ddd3; --pine-100: #dcefe9; --pine-50: #eef7f3;
+  --ember-700: #9a3b0b; --ember-500: #d9621b; --ember-200: #f6c9a6; --ember-100: #fce8d8; --ember-50: #fef5ec;
+  --rose-700: #9b1c3f; --rose-100: #fbe0e6;
+  --plum-700: #5b3a78; --plum-100: #ede3f5;
+  --sky-700: #35507d; --sky-100: #e4ebf6; --sky-50: #f1f5fb;
+  --r-sm: 8px; --r-md: 12px; --r-lg: 18px; --r-full: 999px;
+  --shadow-1: 0 1px 2px rgb(24 33 31 / .05), 0 1px 1px rgb(24 33 31 / .03);
+  --shadow-2: 0 1px 2px rgb(24 33 31 / .05), 0 8px 24px -12px rgb(24 33 31 / .16);
+  --sans: "Figtree", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --serif: "Fraunces", Georgia, "Times New Roman", serif;
+}
+* { box-sizing: border-box; margin: 0; }
+html { font: 16px/1.5 var(--sans); color: var(--ink); background: #22302d; -webkit-font-smoothing: antialiased; }
+body { min-height: 100vh; }
+button, input { font: inherit; color: inherit; }
+ul, ol { list-style: none; padding: 0; }
+a { color: inherit; text-decoration: none; }
+svg { flex: none; }
+.num { font-variant-numeric: tabular-nums; }
+:where(button, a, input):focus-visible { outline: 2px solid var(--pine-500); outline-offset: 2px; }
+
+/* ───────── Prototype chrome (not part of the product) ───────── */
+.proto { position: sticky; top: 0; z-index: 50; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 8px 16px; background: #131b19; color: #cfd8d5; font-size: 13px; }
+.proto strong { color: #fff; font-weight: 600; }
+.proto nav { display: flex; flex-wrap: wrap; gap: 4px; }
+.proto button { padding: 5px 11px; border: 1px solid transparent; border-radius: var(--r-full); background: transparent; color: #cfd8d5; cursor: pointer; }
+.proto button:hover { background: #24322f; }
+.proto button[aria-pressed="true"] { background: #f6f3ec; color: #131b19; font-weight: 600; }
+.proto .hint { margin-left: auto; color: #8fa09b; }
+.stage { padding: 20px; }
+.frame { margin: 0 auto; max-width: 1320px; border-radius: 14px; overflow: hidden; background: var(--paper); box-shadow: 0 30px 80px -30px #000; }
+.screen[hidden] { display: none; }
+.caption { max-width: 1320px; margin: 0 auto 14px; color: #b7c4c0; font-size: 14px; }
+.caption b { color: #fff; font-weight: 600; }
+
+/* ───────── Primitives ───────── */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 36px; padding: 0 14px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface); font-weight: 600; font-size: 14px; cursor: pointer; white-space: nowrap; box-shadow: var(--shadow-1); }
+.btn:hover { background: #faf8f3; border-color: #bdb6a6; }
+.btn-primary { border-color: var(--pine-600); background: var(--pine-600); color: #fff; }
+.btn-primary:hover { background: var(--pine-700); border-color: var(--pine-700); }
+.btn-ghost { border-color: transparent; background: transparent; box-shadow: none; color: var(--ink-2); }
+.btn-ghost:hover { background: var(--sunken); border-color: transparent; color: var(--ink); }
+.btn-sm { min-height: 30px; padding: 0 10px; font-size: 13px; border-radius: 8px; }
+.btn-lg { min-height: 46px; padding: 0 18px; font-size: 15px; border-radius: 12px; }
+.icon-btn { display: inline-grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 8px; background: transparent; color: var(--ink-3); cursor: pointer; }
+.icon-btn:hover { background: var(--sunken); color: var(--ink); }
+.ico { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: var(--r-full); background: var(--sunken); color: var(--ink-2); font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.chip::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.chip.plain::before { display: none; }
+.chip.given { background: var(--pine-50); color: var(--pine-700); }
+.chip.overdue { background: var(--ember-100); color: var(--ember-700); }
+.chip.missed { background: var(--rose-100); color: var(--rose-700); }
+.chip.refused { background: var(--plum-100); color: var(--plum-700); }
+.chip.info { background: var(--sky-100); color: var(--sky-700); }
+.card { border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); box-shadow: var(--shadow-1); }
+.card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px 0; }
+.card-head h2 { font-size: 15px; font-weight: 700; letter-spacing: -.005em; }
+.card-head .count { color: var(--ink-3); font-weight: 500; }
+.eyebrow { color: var(--ink-3); font-size: 12px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; }
+.muted { color: var(--ink-2); }
+.faint { color: var(--ink-3); }
+.avatar { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--sunken); color: var(--ink-2); font-size: 12.5px; font-weight: 700; letter-spacing: .02em; flex: none; }
+.avatar.lg { width: 52px; height: 52px; font-size: 17px; background: var(--pine-100); color: var(--pine-700); }
+.link { color: var(--pine-600); font-weight: 600; font-size: 14px; }
+.link:hover { text-decoration: underline; }
+
+/* ───────── Staff shell ───────── */
+.topbar { position: relative; display: flex; align-items: center; gap: 28px; height: 60px; padding: 0 32px; border-bottom: 1px solid var(--line); background: rgb(255 255 255 / .8); }
+.brand { display: inline-flex; align-items: center; gap: 9px; font-weight: 700; font-size: 17px; letter-spacing: -.02em; }
+.brand svg { width: 26px; height: 26px; }
+.mainnav { display: flex; align-self: stretch; gap: 2px; }
+.mainnav a { position: relative; display: inline-flex; align-items: center; gap: 7px; padding: 0 12px; color: var(--ink-2); font-weight: 600; font-size: 14.5px; }
+.mainnav a:hover { color: var(--ink); }
+.mainnav a[aria-current="page"] { color: var(--ink); }
+.mainnav a[aria-current="page"]::after { content: ""; position: absolute; inset: auto 12px -1px; height: 2px; border-radius: 2px; background: var(--pine-600); }
+.badge { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--r-full); background: var(--ember-500); color: #fff; font-size: 11px; font-weight: 700; }
+.topbar .right { display: flex; align-items: center; gap: 12px; margin-left: auto; }
+.clock { display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px; border-radius: var(--r-full); background: var(--sunken); color: var(--ink-2); font-size: 13px; font-weight: 600; }
+.clock i { width: 7px; height: 7px; border-radius: 50%; background: var(--pine-500); }
+.account { display: inline-flex; align-items: center; gap: 8px; padding: 3px 10px 3px 3px; border: 1px solid var(--line); border-radius: var(--r-full); background: var(--surface); font-size: 14px; font-weight: 600; cursor: pointer; }
+.account .avatar { width: 28px; height: 28px; font-size: 11px; background: var(--pine-100); color: var(--pine-700); }
+.page { max-width: 1200px; margin: 0 auto; padding: 32px 32px 56px; }
+.page-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
+h1.display { font: 500 40px/1.1 var(--serif); letter-spacing: -.02em; }
+.page-head .sub { margin-top: 6px; color: var(--ink-2); font-size: 15px; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+/* ───────── Day spread (signature) ───────── */
+.spread-card { display: grid; grid-template-columns: auto 1fr; gap: 0; margin-bottom: 24px; overflow: hidden; }
+.stats { display: grid; grid-template-columns: repeat(3, auto); align-content: center; gap: 0; padding: 22px 8px 22px 24px; }
+.stat { padding: 0 24px 0 0; margin-right: 24px; border-right: 1px solid var(--line); }
+.stat:last-child { border: 0; margin: 0; }
+.stat .k { font: 500 34px/1 var(--serif); letter-spacing: -.02em; }
+.stat .k small { font: 500 15px var(--sans); color: var(--ink-3); letter-spacing: 0; }
+.stat .l { margin-top: 7px; color: var(--ink-2); font-size: 13px; font-weight: 500; }
+.stat.warn .k { color: var(--ember-700); }
+.spread-wrap { padding: 16px 28px 14px 12px; }
+.spread { position: relative; height: 112px; }
+.spread .axis { position: absolute; inset: auto 0 34px; height: 2px; border-radius: 2px; background: var(--line-strong); }
+.spread .past { position: absolute; left: 0; bottom: 34px; height: 2px; border-radius: 2px; background: var(--pine-500); }
+.spread .tick { position: absolute; bottom: 0; transform: translateX(-50%); color: var(--ink-3); font-size: 11px; font-weight: 500; white-space: nowrap; }
+.spread .tick::before { content: ""; position: absolute; left: 50%; bottom: 24px; width: 1px; height: 8px; background: var(--line-strong); }
+.spread .band { position: absolute; bottom: 12px; height: 5px; border-radius: 3px; background: #c9d6ea; }
+.spread .col { position: absolute; bottom: 43px; display: flex; flex-direction: column-reverse; gap: 2.5px; transform: translateX(-50%); }
+.spread.single .col { bottom: 28.5px; }
+.dot { width: 9px; height: 9px; border-radius: 50%; border: 1.75px solid var(--ink-3); background: var(--surface); }
+.spread.single .dot { width: 13px; height: 13px; border-width: 2px; }
+.dot.given { border-color: var(--pine-500); background: var(--pine-500); }
+.dot.overdue { border-color: var(--ember-500); background: var(--ember-500); box-shadow: 0 0 0 3px var(--ember-100); }
+.dot.missed { border-color: var(--rose-700); background: var(--rose-700); }
+.dot.refused { border-color: var(--plum-700); background: var(--plum-700); }
+.spread .now { position: absolute; top: 0; bottom: 8px; width: 0; border-left: 1.5px dashed var(--ink); }
+.spread .now span { position: absolute; top: 0; left: 6px; padding: 1px 7px; border-radius: var(--r-full); background: var(--ink); color: #fff; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 6px; color: var(--ink-3); font-size: 12px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend .dot { width: 8px; height: 8px; box-shadow: none; }
+.legend .band-key { width: 14px; height: 5px; border-radius: 3px; background: #c9d6ea; }
+
+/* ───────── Today ───────── */
+.cols { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+.stack { display: grid; gap: 24px; }
+.rows > li { display: flex; align-items: center; gap: 12px; padding: 12px 20px; border-top: 1px solid var(--line); }
+.rows > li:first-child { border-top: 0; }
+.rows { padding: 8px 0 6px; }
+.rows .who { min-width: 0; flex: 1; }
+.rows .who b { display: block; font-weight: 600; font-size: 15px; }
+.rows .who span { color: var(--ink-2); font-size: 13.5px; }
+.rows li.open { flex-wrap: wrap; background: var(--ember-50); }
+.sub-rows { flex-basis: 100%; margin: 2px 0 2px 46px; border-left: 2px solid var(--ember-200); }
+.sub-rows li { display: flex; align-items: center; gap: 10px; padding: 5px 0 5px 14px; font-size: 14px; }
+.sub-rows li span { flex: 1; min-width: 0; }
+.group-label { display: flex; align-items: baseline; gap: 10px; padding: 14px 20px 4px; }
+.group-label b { font: 500 22px/1 var(--serif); letter-spacing: -.01em; }
+.group-label span { color: var(--ink-3); font-size: 13px; font-weight: 500; }
+.ontrack { display: flex; align-items: center; gap: 14px; padding: 14px 20px 18px; }
+.ontrack .faces { display: flex; }
+.ontrack .avatar { margin-left: -8px; border: 2px solid var(--surface); }
+.ontrack .avatar:first-child { margin-left: 0; }
+.req { display: grid; gap: 8px; padding: 14px 20px; border-top: 1px solid var(--line); }
+.req:first-of-type { border-top: 0; }
+.req header { display: flex; align-items: center; gap: 10px; }
+.req header b { flex: 1; font-size: 14.5px; font-weight: 600; }
+.req p { color: var(--ink); font-size: 14.5px; line-height: 1.45; }
+.req footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--ink-3); font-size: 12.5px; }
+.card-foot { padding: 12px 20px 16px; border-top: 1px solid var(--line); }
+
+/* ───────── Patient day ───────── */
+.crumbs { display: flex; align-items: center; gap: 8px; margin-bottom: 18px; color: var(--ink-3); font-size: 13.5px; font-weight: 500; }
+.crumbs a:hover { color: var(--ink); text-decoration: underline; }
+.patient-head { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin-bottom: 20px; }
+.patient-head h1 { font: 500 34px/1.1 var(--serif); letter-spacing: -.02em; }
+.patient-head .meta { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 5px; color: var(--ink-2); font-size: 14px; }
+.stepper { display: inline-flex; align-items: center; margin-left: auto; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-1); }
+.stepper button { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; border: 0; background: transparent; font-weight: 600; font-size: 14.5px; cursor: pointer; }
+.stepper button + button { border-left: 1px solid var(--line); }
+.stepper button:hover { background: var(--sunken); }
+.stepper button:first-child { border-radius: 11px 0 0 11px; }
+.stepper button:last-child { border-radius: 0 11px 11px 0; }
+.tabs { display: flex; gap: 4px; margin-bottom: 24px; border-bottom: 1px solid var(--line); }
+.tabs a { position: relative; padding: 10px 14px; color: var(--ink-2); font-weight: 600; font-size: 14.5px; }
+.tabs a:hover { color: var(--ink); }
+.tabs a[aria-current="page"] { color: var(--ink); }
+.tabs a[aria-current="page"]::after { content: ""; position: absolute; inset: auto 14px -1px; height: 2px; background: var(--pine-600); border-radius: 2px; }
+.daybar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 14px 12px 18px; margin-bottom: 24px; border: 1px solid var(--pine-200); border-radius: var(--r-md); background: var(--pine-50); }
+.daybar .state { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 260px; }
+.daybar .state svg { color: var(--pine-600); }
+.daybar b { font-weight: 700; color: var(--pine-800); }
+.daybar span { color: var(--ink-2); font-size: 14px; }
+.daycols { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 24px; align-items: start; }
+
+/* ───────── Timeline (shared by staff + patient) ───────── */
+.tl { padding: 8px 0; }
+.tl-row { display: grid; grid-template-columns: 82px 28px minmax(0, 1fr) auto; align-items: start; column-gap: 10px; padding: 0 20px 0 16px; }
+.tl-time { padding-top: 15px; text-align: right; font-weight: 600; font-size: 14px; color: var(--ink); white-space: nowrap; }
+.tl-rail { position: relative; align-self: stretch; }
+.tl-rail::before { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: 2px; margin-left: -1px; background: var(--line); }
+.tl-row.past .tl-rail::before { background: var(--pine-200); }
+.tl-row:first-child .tl-rail::before { top: 22px; }
+.tl-row:last-child .tl-rail::before { bottom: calc(100% - 22px); }
+.node { position: absolute; top: 14px; left: 50%; display: grid; place-items: center; width: 18px; height: 18px; margin-left: -9px; border: 2px solid var(--ink-3); border-radius: 50%; background: var(--surface); color: #fff; }
+.node svg { width: 11px; height: 11px; stroke-width: 3; }
+.node.given { border-color: var(--pine-500); background: var(--pine-500); }
+.node.overdue { border-color: var(--ember-500); background: var(--ember-500); box-shadow: 0 0 0 4px var(--ember-100); }
+.node.missed { border-color: var(--rose-700); background: var(--rose-700); }
+.node.refused { border-color: var(--plum-700); background: var(--plum-700); }
+.node.event { top: 17px; width: 10px; height: 10px; margin-left: -5px; border: 0; border-radius: 3px; background: #b9c6dc; }
+.tl-body { padding: 12px 0 13px; min-width: 0; }
+.tl-body h3 { font-size: 15.5px; font-weight: 600; line-height: 1.35; }
+.tl-body h3 small { white-space: nowrap; margin-left: 6px; color: var(--ink-3); font-size: 13px; font-weight: 500; }
+.tl-body p { margin-top: 1px; color: var(--ink-2); font-size: 13.5px; line-height: 1.45; }
+.tl-body p.alert { display: flex; align-items: center; gap: 6px; margin-top: 5px; color: var(--ember-700); font-weight: 600; }
+.tl-body p.alert svg { width: 15px; height: 15px; }
+.tl-side { display: flex; align-items: center; gap: 4px; padding-top: 9px; }
+.tl-row.event .tl-time { color: var(--ink-3); font-weight: 500; padding-top: 12px; }
+.tl-row.event .tl-body { padding: 9px 0; }
+.tl-row.event .tl-body h3 { color: var(--ink-2); font-size: 14px; font-weight: 500; }
+.tl-row.event .tl-body h3 small { margin-left: 8px; }
+.tl-row.event .node.event { top: 16px; }
+.tl-row.done .tl-body h3 { color: var(--ink-2); }
+.tl-row.overdue { margin: 4px 8px; padding: 2px 12px 2px 8px; border-radius: var(--r-md); background: var(--ember-50); box-shadow: inset 0 0 0 1px var(--ember-200); }
+.tl-row.overdue .tl-rail::before { display: none; }
+.seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: 9px; background: var(--surface); overflow: hidden; }
+.seg button { height: 32px; padding: 0 11px; border: 0; background: transparent; font-size: 13.5px; font-weight: 600; color: var(--ink-2); cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button:hover { background: var(--sunken); color: var(--ink); }
+.seg.live { border-color: var(--pine-600); }
+.seg.live button:first-child { background: var(--pine-600); color: #fff; padding: 0 14px; }
+.seg.live button:first-child:hover { background: var(--pine-700); }
+.seg.live button { color: var(--ink); }
+.tl-now { display: flex; align-items: center; gap: 10px; padding: 8px 20px 8px 16px; }
+.tl-now b { padding: 2px 9px; border-radius: var(--r-full); background: var(--ink); color: #fff; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.tl-now hr { flex: 1; border: 0; border-top: 1.5px dashed var(--ink); opacity: .55; }
+
+/* ───────── Day summary rail ───────── */
+.summary { padding: 20px; }
+.ring-row { display: flex; align-items: center; gap: 16px; }
+.ring { position: relative; width: 76px; height: 76px; flex: none; }
+.ring svg { width: 76px; height: 76px; transform: rotate(-90deg); }
+.ring b { position: absolute; inset: 0; display: grid; place-items: center; font: 500 22px var(--serif); }
+.ring-row h2 { font-size: 15px; font-weight: 700; }
+.ring-row p { color: var(--ink-2); font-size: 13.5px; }
+.kv { display: grid; gap: 0; margin-top: 16px; border-top: 1px solid var(--line); }
+.kv div { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.kv dt { color: var(--ink-2); }
+.kv dd { font-weight: 600; text-align: right; }
+.next-dose { padding: 18px 20px; border-radius: var(--r-lg); background: var(--pine-700); color: #fff; box-shadow: var(--shadow-2); }
+.next-dose .eyebrow { color: #a9d3c8; }
+.next-dose .when { margin: 6px 0 2px; font: 500 32px/1.1 var(--serif); letter-spacing: -.02em; }
+.next-dose h3 { font-size: 16px; font-weight: 600; }
+.next-dose p { margin-top: 4px; color: #cfe6df; font-size: 13.5px; line-height: 1.45; }
+
+/* ───────── Patient phone ───────── */
+.phone-stage { display: grid; grid-template-columns: 410px minmax(0, 420px); justify-content: center; gap: 56px; align-items: start; padding: 36px 24px 48px; }
+.phone { width: 410px; height: 860px; padding: 10px; border-radius: 52px; background: #131b19; box-shadow: 0 30px 70px -30px rgb(0 0 0 / .6); }
+.phone-in { display: flex; flex-direction: column; height: 100%; border-radius: 42px; overflow: hidden; background: var(--paper); font-size: 16px; }
+.phone-scroll { flex: 1; overflow-y: auto; padding: 18px 18px 20px; scrollbar-width: none; }
+.p-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
+.p-top .brand { font-size: 16px; }
+.p-top .brand svg { width: 24px; height: 24px; }
+.p-hello .eyebrow { font-size: 12px; }
+.p-hello h1 { margin: 4px 0 16px; font: 500 34px/1.1 var(--serif); letter-spacing: -.02em; }
+.p-hero { position: relative; padding: 20px; border-radius: 22px; background: var(--pine-700); color: #fff; overflow: hidden; box-shadow: var(--shadow-2); }
+.p-hero::after { content: ""; position: absolute; right: -50px; top: -60px; width: 190px; height: 190px; border-radius: 50%; background: radial-gradient(closest-side, rgb(255 255 255 / .14), transparent); }
+.p-hero .eyebrow { color: #a9d3c8; }
+.p-hero .when { margin: 8px 0 2px; font: 500 46px/1 var(--serif); letter-spacing: -.03em; }
+.p-hero .when small { font: 600 16px var(--sans); letter-spacing: 0; color: #cfe6df; margin-left: 4px; }
+.p-hero h2 { margin-top: 10px; font-size: 19px; font-weight: 600; }
+.p-hero p { margin-top: 3px; color: #cfe6df; font-size: 14.5px; line-height: 1.45; }
+.p-hero .in { display: inline-flex; margin-top: 14px; padding: 4px 11px; border-radius: var(--r-full); background: rgb(255 255 255 / .14); font-size: 13px; font-weight: 600; }
+.p-event { display: flex; align-items: center; gap: 12px; margin-top: 12px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); }
+.p-event .icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: var(--sky-100); color: var(--sky-700); flex: none; }
+.p-event b { display: block; font-size: 15.5px; font-weight: 600; line-height: 1.3; }
+.p-event span { color: var(--ink-2); font-size: 14px; }
+.p-section { display: flex; align-items: baseline; justify-content: space-between; margin: 26px 2px 10px; }
+.p-section h2 { font-size: 17px; font-weight: 700; }
+.p-section span { color: var(--ink-2); font-size: 14px; font-weight: 500; }
+.phone .spread-wrap { padding: 12px 18px 8px; margin-bottom: 12px; }
+.phone .spread { height: 70px; }
+.phone .tl-row { grid-template-columns: 68px 24px minmax(0, 1fr); padding: 0 14px 0 8px; column-gap: 8px; }
+.phone .tl-now { padding: 8px 14px 8px 10px; }
+.phone .tl-body h3 { font-size: 16px; }
+.phone .tl-body p { font-size: 14px; }
+.phone .tl-row.overdue { margin: 4px 6px; padding: 2px 8px 2px 2px; }
+.phone .tl-body .chip { margin-top: 6px; }
+.tabbar { display: grid; grid-template-columns: repeat(3, 1fr); padding: 8px 14px 22px; border-top: 1px solid var(--line); background: rgb(255 255 255 / .92); }
+.tabbar a { display: grid; justify-items: center; gap: 3px; padding: 6px 0; border-radius: 14px; color: var(--ink-3); font-size: 12px; font-weight: 600; }
+.tabbar a svg { width: 23px; height: 23px; }
+.tabbar a[aria-current="page"] { color: var(--pine-700); }
+.tabbar a[aria-current="page"] .pill { background: var(--pine-100); }
+.tabbar .pill { display: grid; place-items: center; width: 58px; height: 30px; border-radius: var(--r-full); }
+.notes { color: #d5dedb; font-size: 14.5px; line-height: 1.55; padding-top: 24px; }
+.notes h2 { margin-bottom: 14px; color: #fff; font: 500 28px/1.15 var(--serif); letter-spacing: -.01em; }
+.notes li { position: relative; margin-bottom: 14px; padding-left: 22px; }
+.notes li::before { content: ""; position: absolute; left: 0; top: 9px; width: 10px; height: 2px; background: var(--pine-200); }
+.notes b { color: #fff; font-weight: 600; }
+
+/* ───────── Sign in ───────── */
+.signin { display: grid; grid-template-columns: 1.05fr 1fr; min-height: 760px; }
+.signin-art { position: relative; display: flex; flex-direction: column; justify-content: space-between; padding: 40px 48px; background: var(--pine-700); color: #fff; overflow: hidden; }
+.signin-art::before { content: ""; position: absolute; left: -120px; bottom: -160px; width: 520px; height: 520px; border-radius: 50%; background: radial-gradient(closest-side, rgb(255 255 255 / .1), transparent); }
+.signin-art .brand { font-size: 19px; }
+.signin-art h2 { max-width: 13ch; font: 400 56px/1.04 var(--serif); letter-spacing: -.03em; }
+.signin-art h2 em { font-style: italic; color: #b9ddd3; }
+.signin-art p { max-width: 38ch; margin-top: 18px; color: #cfe6df; font-size: 17px; line-height: 1.5; }
+.signin-art .spread { height: 110px; }
+.signin-art .spread .axis { background: rgb(255 255 255 / .25); }
+.signin-art .spread .tick { color: #a9d3c8; }
+.signin-art .spread .tick::before { background: rgb(255 255 255 / .3); }
+.signin-art .spread .band { background: rgb(255 255 255 / .16); }
+.signin-art .dot { border-color: #b9ddd3; background: var(--pine-700); }
+.signin-art .dot.given { border-color: #fff; background: #fff; }
+.signin-art .spread .past { background: #fff; }
+.signin-form { display: grid; place-items: center; padding: 40px; }
+.signin-form form { width: min(100%, 380px); }
+.signin-form h1 { font: 500 36px/1.1 var(--serif); letter-spacing: -.02em; }
+.signin-form .lede { margin: 8px 0 28px; color: var(--ink-2); }
+.field { display: grid; gap: 6px; margin-bottom: 16px; font-weight: 600; font-size: 14px; }
+.field input { height: 46px; padding: 0 14px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); font-weight: 400; font-size: 16px; box-shadow: var(--shadow-1) inset; }
+.field input:focus { outline: 2px solid var(--pine-500); outline-offset: 1px; border-color: var(--pine-500); }
+.signin-form .btn-lg { width: 100%; margin-top: 6px; }
+.or { display: flex; align-items: center; gap: 12px; margin: 26px 0 14px; color: var(--ink-3); font-size: 12px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; }
+.or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--line-strong); }
+.demo { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.demo button { display: grid; gap: 2px; justify-items: start; padding: 14px; border: 1px solid var(--line-strong); border-radius: 14px; background: var(--surface); text-align: left; cursor: pointer; box-shadow: var(--shadow-1); }
+.demo button:hover { border-color: var(--pine-500); background: var(--pine-50); }
+.demo .icon { display: grid; place-items: center; width: 34px; height: 34px; margin-bottom: 8px; border-radius: 10px; background: var(--pine-100); color: var(--pine-700); }
+.demo b { font-size: 14.5px; font-weight: 600; }
+.demo span { color: var(--ink-2); font-size: 13px; }
+
+/* ───────── Foundations ───────── */
+.found { padding: 40px 48px 56px; }
+.found h1 { font: 500 44px/1.05 var(--serif); letter-spacing: -.025em; }
+.found .lede { max-width: 68ch; margin: 12px 0 36px; color: var(--ink-2); font-size: 17px; }
+.found h2 { margin: 36px 0 14px; font-size: 13px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--ink-3); }
+.fixes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.fix { padding: 20px; }
+.fix .n { font: 500 26px var(--serif); color: var(--pine-600); }
+.fix h3 { margin: 6px 0 6px; font-size: 16px; font-weight: 700; }
+.fix p { color: var(--ink-2); font-size: 14.5px; }
+.fix p + p { margin-top: 8px; color: var(--ink); }
+.swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; }
+.sw { border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; background: var(--surface); font-size: 13px; }
+.sw i { display: block; height: 56px; }
+.sw div { padding: 8px 10px; }
+.sw b { display: block; font-weight: 600; }
+.sw span { color: var(--ink-3); font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+.type-row { display: grid; grid-template-columns: 170px 1fr; align-items: baseline; gap: 16px; padding: 12px 0; border-top: 1px solid var(--line); }
+.type-row code { color: var(--ink-3); font-size: 12.5px; }
+.kit { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 20px; }
+
+/* ───────── Week ───────── */
+.wk-axis, .wk-row { display: grid; grid-template-columns: 132px minmax(0, 1fr) 84px 190px; align-items: center; column-gap: 24px; padding: 0 20px; }
+.wk-axis { padding-top: 10px; }
+.wk-axis .spread { height: 22px; }
+.wk-axis .spread > :not(.tick) { display: none; }
+.wk-axis .spread .tick::before { display: none; }
+.wk-row { min-height: 62px; border-top: 1px solid var(--line); }
+.wk-row .date b { display: block; font-weight: 600; }
+.wk-row .date span { color: var(--ink-3); font-size: 13px; }
+.wk-row .end { display: flex; justify-content: flex-end; gap: 6px; }
+.wk-row.today { background: var(--pine-50); box-shadow: inset 3px 0 0 var(--pine-600); }
+.wk-row.future .date b { color: var(--ink-2); }
+.wk-detail { display: grid; grid-template-columns: 1fr 1.4fr; gap: 28px; padding: 4px 20px 18px 176px; background: var(--pine-50); box-shadow: inset 3px 0 0 var(--pine-600); }
+.wk-detail h3 { margin-bottom: 6px; color: var(--ink-3); font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
+.wk-detail li { display: flex; align-items: baseline; gap: 10px; padding: 4px 0; font-size: 14px; }
+.wk-detail li time { width: 68px; color: var(--ink-2); font-weight: 600; font-size: 13px; flex: none; }
+.wk-detail li span { flex: 1; min-width: 0; }
+.wk-detail li .chip { font-size: 11.5px; padding: 1px 8px; }
+
+/* ───────── Schedule preview ───────── */
+.sheet { max-width: 880px; margin: 0 auto; }
+.opts { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px 22px; padding: 14px 16px; border-radius: var(--r-md); background: var(--sunken); }
+.check { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; font-weight: 600; font-size: 14.5px; }
+.check i { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; background: var(--pine-600); color: #fff; }
+.check i svg { width: 13px; height: 13px; stroke-width: 3; }
+.cmp-spreads { display: grid; gap: 2px; padding: 4px 6px 0; }
+.cmp-spreads > div { display: grid; grid-template-columns: 78px 1fr; align-items: center; gap: 10px; }
+.cmp-spreads span { color: var(--ink-2); font-size: 13px; font-weight: 600; }
+.cmp-spreads .spread { height: 30px; }
+.cmp-spreads .spread.axis-only { height: 22px; }
+.cmp-spreads .spread.axis-only > :not(.tick) { display: none; }
+.cmp-spreads .spread.axis-only .tick::before { display: none; }
+.cmp-spreads .ghost .dot { border-color: var(--line-strong); }
+.cmp-spreads .prop .dot { border-color: var(--pine-600); }
+.cmp-spreads .prop .dot.moved { background: var(--pine-600); }
+.cmp { border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; }
+.cmp-head, .cmp-row { display: grid; grid-template-columns: minmax(0, 1.5fr) 96px 28px 96px 110px; align-items: center; gap: 10px; padding: 0 16px; }
+.cmp-head { height: 36px; background: #fbfaf6; color: var(--ink-3); font-size: 12px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; }
+.cmp-row { min-height: 46px; border-top: 1px solid var(--line); font-size: 14.5px; }
+.cmp-row b { font-weight: 600; }
+.cmp-row b small { margin-left: 6px; color: var(--ink-3); font-size: 13px; font-weight: 500; }
+.cmp-row .was { color: var(--ink-3); text-decoration: line-through; }
+.cmp-row .to { font-weight: 700; color: var(--pine-700); }
+.cmp-row svg { color: var(--ink-3); width: 16px; height: 16px; }
+.cmp-row.same { color: var(--ink-3); }
+.cmp-row.same b { font-weight: 500; }
+.cmp-row .chip { justify-self: end; }
+.conflict { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; padding: 12px 16px; border-radius: var(--r-md); background: var(--ember-50); box-shadow: inset 0 0 0 1px var(--ember-200); font-size: 14.5px; }
+.conflict b { display: block; font-weight: 600; }
+.conflict span { color: var(--ember-700); font-size: 13.5px; font-weight: 600; }
+
+/* ───────── Patient requests ───────── */
+.kinds { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px; }
+.kinds button { display: grid; justify-items: center; gap: 6px; padding: 12px 4px; border: 1.5px solid var(--line); border-radius: 16px; background: var(--surface); font-size: 13.5px; font-weight: 600; line-height: 1.2; text-align: center; cursor: pointer; }
+.kinds button svg { width: 22px; height: 22px; color: var(--ink-3); }
+.kinds button[aria-pressed="true"] { border-color: var(--pine-600); background: var(--pine-50); color: var(--pine-800); }
+.kinds button[aria-pressed="true"] svg { color: var(--pine-600); }
+.composer { display: grid; gap: 14px; padding: 16px; }
+.composer .btn { min-height: 48px; font-size: 16px; }
+.composer .f-label :is(select, textarea) { font-size: 16px; min-height: 46px; }
+.composer .f-label textarea { min-height: 96px; }
+.hist { display: grid; gap: 6px; padding: 14px 16px; border-top: 1px solid var(--line); }
+.hist:first-child { border-top: 0; }
+.hist header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.hist header b { font-size: 14px; font-weight: 600; color: var(--ink-2); }
+.hist p { font-size: 15.5px; line-height: 1.4; }
+.hist footer { color: var(--ink-3); font-size: 13px; }
+.hist .reply { padding: 8px 10px; border-radius: 10px; background: var(--sunken); font-size: 14.5px; }
+@media (max-width: 1000px) { .wk-axis { display: none; } .wk-row { grid-template-columns: 1fr auto; padding: 10px 16px; row-gap: 6px; } .wk-row .spread { grid-column: 1 / -1; order: 3; } .wk-detail { grid-template-columns: 1fr; padding-left: 16px; } .cmp-head { display: none; } .cmp-row { grid-template-columns: 1fr auto auto auto; padding: 8px 12px; } .cmp-row .chip { display: none; } }
+
+/* ───────── Patterns ───────── */
+.pat { padding: 40px 48px 56px; }
+.pat h1 { font: 500 44px/1.05 var(--serif); letter-spacing: -.025em; }
+.pat .lede { max-width: 70ch; margin: 12px 0 8px; color: var(--ink-2); font-size: 17px; }
+.pat h2.label { margin: 36px 0 6px; font-size: 13px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--ink-3); }
+.pat .why { max-width: 76ch; margin-bottom: 14px; color: var(--ink-2); font-size: 14.5px; }
+.pat-2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+.table-head, .p-row { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.3fr) 150px 170px; align-items: center; gap: 20px; padding: 0 20px; }
+.table-head { padding-top: 14px; padding-bottom: 8px; color: var(--ink-3); font-size: 12px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; }
+.p-row { min-height: 60px; border-top: 1px solid var(--line); cursor: pointer; }
+.p-row:hover { background: #faf8f3; }
+.p-row .name { display: flex; align-items: center; gap: 12px; font-weight: 600; min-width: 0; }
+.p-row .prog { font-size: 14px; font-weight: 600; }
+.p-row .prog span { color: var(--ink-3); font-weight: 500; }
+.p-row .end { justify-self: end; }
+.p-row.archived { color: var(--ink-3); }
+.p-row.archived .name { font-weight: 500; }
+.spread.mini { height: 26px; }
+.spread.mini .axis, .spread.mini .past { bottom: 12px; }
+.spread.mini .col { bottom: 7.5px; }
+.spread.mini .dot { width: 11px; height: 11px; border-width: 2px; }
+.spread.mini .dot.overdue { box-shadow: 0 0 0 3px var(--ember-100); }
+.spread.mini .now { bottom: 2px; top: 2px; opacity: .5; }
+.cat-row { display: flex; align-items: center; gap: 12px; padding: 12px 20px; border-top: 1px solid var(--line); }
+.cat-row:first-of-type { border-top: 0; }
+.cat-row div { flex: 1; min-width: 0; }
+.cat-row b { display: block; font-weight: 600; }
+.cat-row span { color: var(--ink-2); font-size: 13.5px; }
+.dialog { border: 1px solid var(--line); border-radius: 20px; background: var(--surface); box-shadow: 0 24px 60px -20px rgb(24 33 31 / .35), 0 0 0 9999px rgb(24 33 31 / 0); overflow: hidden; }
+.scrim { padding: 28px; border-radius: var(--r-lg); background: rgb(24 33 31 / .42); }
+.dialog header { display: flex; align-items: center; justify-content: space-between; padding: 18px 20px 0; }
+.dialog header h3 { font: 500 24px/1.2 var(--serif); letter-spacing: -.01em; }
+.dialog .body { display: grid; gap: 16px; padding: 14px 20px 20px; }
+.dialog footer { display: flex; justify-content: flex-end; gap: 8px; padding: 14px 20px; border-top: 1px solid var(--line); background: #fbfaf6; }
+.recap { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; padding: 12px 14px; border-radius: var(--r-md); background: var(--sunken); }
+.recap b { display: block; font-weight: 600; }
+.recap span { color: var(--ink-2); font-size: 13.5px; }
+.recap .t { font: 500 20px var(--serif); text-align: right; }
+.recap .t small { display: block; font: 500 12px var(--sans); color: var(--ink-3); }
+.choice { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.choice button { display: grid; justify-items: center; gap: 4px; padding: 12px 8px; border: 1.5px solid var(--line-strong); border-radius: var(--r-md); background: var(--surface); font-weight: 600; font-size: 14.5px; cursor: pointer; }
+.choice button[aria-pressed="true"] { border-color: var(--pine-600); background: var(--pine-50); color: var(--pine-800); }
+.f-label { display: grid; gap: 6px; font-weight: 600; font-size: 14px; min-width: 0; }
+.f-label small { color: var(--ink-2); font-weight: 400; font-size: 13px; }
+.f-label :is(input, textarea, select), .timebox { width: 100%; min-height: 40px; padding: 8px 12px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface); font: 400 15px var(--sans); color: var(--ink); }
+.f-label textarea { min-height: 72px; resize: vertical; }
+.f-label.bad :is(input) { border-color: var(--rose-700); box-shadow: 0 0 0 3px var(--rose-100); }
+.f-label.bad small { color: var(--rose-700); font-weight: 600; }
+.timebox { display: inline-flex; align-items: center; gap: 4px; width: fit-content; font-variant-numeric: tabular-nums; }
+.timebox b { padding: 1px 5px; border-radius: 5px; font-weight: 500; }
+.timebox b.on { background: var(--pine-100); }
+.form-grid { display: grid; grid-template-columns: 1fr 1fr; align-items: start; gap: 16px; padding: 18px 20px 20px; }
+.form-grid .wide { grid-column: 1 / -1; }
+.group { grid-column: 1 / -1; padding: 14px; border: 1px solid var(--line); border-radius: var(--r-md); background: #fbfaf6; }
+.group h4 { font-size: 14px; font-weight: 700; }
+.group p { margin: 2px 0 12px; color: var(--ink-2); font-size: 13.5px; }
+.group .line { display: flex; align-items: flex-end; gap: 12px; }
+.form-foot { display: flex; align-items: center; gap: 8px; padding: 14px 20px; border-top: 1px solid var(--line); }
+.notice { display: flex; align-items: flex-start; gap: 12px; padding: 12px 16px; border: 1px solid var(--pine-200); border-radius: var(--r-md); background: var(--pine-50); font-size: 14.5px; }
+.notice b { display: block; font-weight: 700; }
+.notice svg { margin-top: 1px; color: var(--pine-600); width: 20px; height: 20px; }
+.notice .btn { margin-left: auto; align-self: center; }
+.notice.warn { border-color: var(--ember-200); background: var(--ember-50); }
+.notice.warn svg { color: var(--ember-500); }
+.notice.err { border-color: #f1b9c6; background: #fdf0f3; }
+.notice.err svg { color: var(--rose-700); }
+.empty { display: grid; justify-items: center; gap: 6px; padding: 36px 24px; text-align: center; }
+.empty .icon { display: grid; place-items: center; width: 52px; height: 52px; margin-bottom: 6px; border-radius: 16px; background: var(--sunken); color: var(--ink-3); }
+.empty b { font-size: 16px; font-weight: 700; }
+.empty p { max-width: 36ch; margin-bottom: 10px; color: var(--ink-2); font-size: 14.5px; }
+.skel { display: grid; gap: 14px; padding: 20px; }
+.skel i { display: block; height: 12px; border-radius: 6px; background: linear-gradient(90deg, var(--sunken), #f7f4ee, var(--sunken)); }
+.toast { display: inline-flex; align-items: center; gap: 10px; padding: 11px 16px; border-radius: 12px; background: var(--ink); color: #fff; font-size: 14.5px; font-weight: 600; box-shadow: var(--shadow-2); }
+.toast svg { color: #8fd6c4; }
+.s-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; }
+.s-top .chip { background: var(--surface); border: 1px solid var(--line); }
+.round-time { display: flex; align-items: baseline; gap: 8px; margin: 22px 2px 8px; }
+.round-time b { font: 500 24px/1 var(--serif); }
+.round-time span { color: var(--ink-2); font-size: 14px; font-weight: 500; }
+.round-time .chip { margin-left: auto; }
+.round { display: grid; gap: 10px; padding: 14px; border-top: 1px solid var(--line); }
+.round:first-child { border-top: 0; }
+.round .who { display: flex; align-items: center; gap: 10px; }
+.round .who b { font-size: 16px; font-weight: 600; }
+.round p { color: var(--ink-2); font-size: 14.5px; }
+.round .btn { min-height: 46px; font-size: 15px; }
+.round.done { grid-template-columns: 1fr auto; align-items: center; }
+.tabbar.four { grid-template-columns: repeat(4, 1fr); }
+@media (max-width: 1000px) { .pat-2 { grid-template-columns: minmax(0, 1fr); } .pat { padding: 24px 16px; } .table-head { display: none; } .p-row { grid-template-columns: 1fr auto; padding: 10px 16px; } .p-row .spread { display: none; } }
+
+@media (max-width: 1000px) {
+  .cols, .daycols, .signin, .phone-stage, .fixes, .spread-card { grid-template-columns: minmax(0, 1fr); }
+  .stats { padding-bottom: 0; }
+  .mainnav, .clock { display: none; }
+  .page { padding: 20px 16px 40px; }
+  .phone-stage { justify-items: center; }
+  .tl-row { grid-template-columns: 70px 24px minmax(0, 1fr); }
+  .tl-side { grid-column: 3; padding: 0 0 12px; }
+  .stepper { margin-left: 0; }
+}
+</style>
+</head>
+<body>
+
+<div class="proto">
+  <strong>Medspread redesign</strong><span>study r3 · mockup, sample data</span>
+  <nav id="tabs"></nav>
+  <span class="hint">Controls are illustrative · clinic time frozen at 1:12 PM</span>
+</div>
+
+<div class="stage">
+  <p class="caption" id="caption"></p>
+
+  <!-- ═════════ 1 · Direction ═════════ -->
+  <section class="screen frame" data-screen="direction" data-title="Direction" data-caption="<b>Direction: “Calm clinical.”</b> Warm paper, pine green, one serif for moments that matter — and the day drawn as a spread of doses.">
+    <div class="found">
+      <p class="eyebrow">Design direction</p>
+      <h1>Calm clinical.</h1>
+      <p class="lede">Medspread already does the hard part: it plans a day of doses and records what happened. The interface should make that day <em>visible at a glance</em>, make the next action obvious, and stay quiet about everything else.</p>
+
+      <h2>What changes, and why</h2>
+      <div class="fixes">
+        <div class="card fix"><div class="n">1</div><h3>The day becomes a picture</h3><p>Today a schedule is two parallel lists that repeat each other, with “Pending” on every row.</p><p>One timeline with a now-line, plus the “day spread” ribbon: every dose as a dot across the medication window.</p></div>
+        <div class="card fix"><div class="n">2</div><h3>Hierarchy is restored</h3><p>Section headings are smaller than body text, every button and card has the same weight, and nav links look like buttons.</p><p>A real type scale, one primary action per view, and quiet secondary controls.</p></div>
+        <div class="card fix"><div class="n">3</div><h3>Status means something</h3><p>Default states are labelled as loudly as exceptions, so nothing stands out.</p><p>Default states go unlabelled. Colour is reserved: pine = done, ember = overdue, rose = missed, plum = refused.</p></div>
+        <div class="card fix"><div class="n">4</div><h3>Time-aware actions</h3><p>A 9:00 PM dose offers the same loud “Given” button at 6:00 AM as a dose that is an hour late.</p><p>Overdue doses are lifted and get the solid action; future doses keep the same controls, quietly.</p></div>
+        <div class="card fix"><div class="n">5</div><h3>Attention is ranked</h3><p>“Needs attention” lists every patient in one flat list, mixing late doses with missing schedules.</p><p>Late doses first with the dose itself one click away, then schedule problems, then who is on track.</p></div>
+        <div class="card fix"><div class="n">6</div><h3>Room to work</h3><p>Staff pages sit in a 960px column at 18px text; controls crowd while the screen is empty.</p><p>A 1200px canvas with a main column and a context rail. Patients keep large text and a proper tab bar.</p></div>
+      </div>
+
+      <h2>Colour</h2>
+      <div class="swatches" id="swatches"></div>
+
+      <h2>Type</h2>
+      <div>
+        <div class="type-row"><code>Display · Fraunces 500</code><span style="font:500 40px/1.1 var(--serif);letter-spacing:-.02em">Today, Saturday</span></div>
+        <div class="type-row"><code>Title · Fraunces 500</code><span style="font:500 28px/1.15 var(--serif);letter-spacing:-.015em">Demo Patient · 3:00 PM</span></div>
+        <div class="type-row"><code>Heading · Figtree 700</code><span style="font-size:15px;font-weight:700">Needs attention</span></div>
+        <div class="type-row"><code>Body · Figtree 400/600</code><span><b style="font-weight:600">Gabapentin</b> · 300 mg oral capsule · Space doses evenly across the day.</span></div>
+        <div class="type-row"><code>Meta · Figtree 500</code><span class="muted" style="font-size:13.5px">Planned 12:30 PM · Dose 2</span></div>
+        <div class="type-row"><code>Eyebrow · Figtree 600</code><span class="eyebrow">Next medication</span></div>
+      </div>
+
+      <h2>Components</h2>
+      <div class="card kit">
+        <button class="btn btn-primary">Start medication rounds</button>
+        <button class="btn">Shift handoff</button>
+        <button class="btn btn-ghost">Preview changes</button>
+        <span class="seg live"><button>Given</button><button>Missed</button><button>Refused</button></span>
+        <span class="seg"><button>Given</button><button>Missed</button><button>Refused</button></span>
+        <span class="chip given">Given at 6:04 AM</span>
+        <span class="chip overdue">Past planned time</span>
+        <span class="chip missed">Missed</span>
+        <span class="chip refused">Refused</span>
+        <span class="chip info">Sent</span>
+        <span class="chip">In progress</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═════════ 2 · Staff Today ═════════ -->
+  <section class="screen frame" data-screen="today" data-title="Staff · Today" data-caption="<b>Staff · Today.</b> The clinic’s whole day in one ribbon, late doses first, the next round ready to start." hidden>
+    <div data-topbar="Today"></div>
+    <main class="page">
+      <div class="page-head">
+        <div>
+          <h1 class="display">Today</h1>
+          <p class="sub">Saturday, December 19 · 13 active patients</p>
+        </div>
+        <div class="actions">
+          <button class="icon-btn" aria-label="Refresh" title="Refresh"><svg class="ico" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg></button>
+          <button class="btn">Groups</button>
+          <button class="btn">Shift handoff</button>
+          <button class="btn btn-primary"><svg class="ico" viewBox="0 0 24 24"><path d="m9 5-4 4a6 6 0 0 0 8 8l4-4a6 6 0 0 0-8-8ZM7 7l10 10"/></svg>Medication rounds</button>
+        </div>
+      </div>
+
+      <section class="card spread-card" aria-label="Clinic day">
+        <div class="stats">
+          <div class="stat warn"><div class="k num">2</div><div class="l">past planned time</div></div>
+          <div class="stat"><div class="k num">21<small> / 42</small></div><div class="l">doses given</div></div>
+          <div class="stat"><div class="k num">3:00<small> PM</small></div><div class="l">next round · 4 doses</div></div>
+        </div>
+        <div class="spread-wrap">
+          <div class="spread" id="clinic-spread"></div>
+          <div class="legend"><span><i class="dot given"></i>Given</span><span><i class="dot overdue"></i>Past planned time</span><span><i class="dot missed"></i>Missed</span><span><i class="dot refused"></i>Refused</span><span><i class="dot"></i>Upcoming</span><span><i class="band-key"></i>Meals &amp; groups</span></div>
+        </div>
+      </section>
+
+      <div class="cols">
+        <div class="stack">
+          <section class="card">
+            <div class="card-head"><h2>Needs attention <span class="count">· 6</span></h2></div>
+            <ul class="rows">
+              <li class="open"><span class="avatar">DP</span><div class="who"><b>Demo Patient</b><span>Past planned time — no outcome recorded</span></div><span class="chip overdue">1 dose · 42 min</span>
+                <ul class="sub-rows"><li><span><b style="font-weight:600">Gabapentin</b> · Dose 2 · planned 12:30 PM</span><a class="btn btn-sm btn-primary" href="#patient">Record</a></li></ul></li>
+              <li class="open"><span class="avatar">OG</span><div class="who"><b>Owen Gallagher</b><span>Past planned time — no outcome recorded</span></div><span class="chip overdue">1 dose · 42 min</span>
+                <ul class="sub-rows"><li><span><b style="font-weight:600">Acamprosate</b> · Dose 2 · planned 12:30 PM</span><a class="btn btn-sm btn-primary" href="#patient">Record</a></li></ul></li>
+              <li><span class="avatar">NL</span><div class="who"><b>Noah Lindqvist</b><span>Outcomes to review today</span></div><span class="chip missed">1 missed</span><span class="chip refused">1 refused</span><svg class="ico faint" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></li>
+              <li><span class="avatar">EA</span><div class="who"><b>Elena Alvarez</b><span>Schedule needs updating</span></div><a class="link" href="#patient">Review schedule</a></li>
+              <li><span class="avatar">CW</span><div class="who"><b>Caleb Washington</b><span>No schedule yet</span></div><a class="link" href="#patient">Open schedule</a></li>
+              <li><span class="avatar">PS</span><div class="who"><b>Priya Subramanian</b><span>No schedule yet</span></div><a class="link" href="#patient">Open schedule</a></li>
+            </ul>
+            <div class="ontrack card-foot"><div class="faces"><span class="avatar">GO</span><span class="avatar">HB</span><span class="avatar">LM</span><span class="avatar">MC</span><span class="avatar">MP</span></div><span class="muted" style="font-size:14px"><b style="color:var(--ink);font-weight:600">7 patients on track</b> · nothing needed right now</span></div>
+          </section>
+
+          <section class="card">
+            <div class="card-head"><h2>Coming up</h2><a class="link" href="#today">Open rounds</a></div>
+            <div class="group-label"><b class="num">3:00 PM</b><span>in 1 h 48 min</span></div>
+            <ul class="rows" style="padding-top:0">
+              <li><span class="avatar">DP</span><div class="who"><b>Demo Patient</b><span>Magnesium Oxide · 400 mg oral tablet</span></div></li>
+              <li><span class="avatar">HB</span><div class="who"><b>Hannah Brooks</b><span>Metformin ER · 500 mg extended-release tablet</span></div></li>
+              <li><span class="avatar">MC</span><div class="who"><b>Marcus Chen</b><span>Acamprosate · 333 mg delayed-release tablet</span></div></li>
+              <li><span class="avatar">MP</span><div class="who"><b>Maya Patel</b><span>Hydroxyzine · 25 mg oral tablet</span></div></li>
+            </ul>
+          </section>
+        </div>
+
+        <section class="card">
+          <div class="card-head"><h2>My requests <span class="count">· 2 waiting</span></h2><button class="icon-btn" aria-label="Refresh requests" title="Refresh requests"><svg class="ico" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg></button></div>
+          <div style="padding-top:6px">
+            <article class="req"><header><span class="avatar">DP</span><b>Demo Patient</b><span class="chip info">Sent</span></header><p>Could we review my afternoon Gabapentin spacing before tomorrow’s group?</p><footer><span>Dec 18, 10:30 PM</span><button class="btn btn-sm">Mark in progress</button></footer></article>
+            <article class="req"><header><span class="avatar">EA</span><b>Elena Alvarez</b><span class="chip info">Sent</span></header><p>Checking in on my evening Diazepam taper window — does 8:00 PM still look good tonight?</p><footer><span>Dec 18, 10:25 PM</span><button class="btn btn-sm">Mark in progress</button></footer></article>
+            <article class="req"><header><span class="avatar">OG</span><b>Owen Gallagher</b><span class="chip">In progress</span></header><p>Following up on yesterday’s blood pressure check before morning Lisinopril.</p><footer><span>Dec 18, 9:20 PM</span><button class="btn btn-sm">Mark completed</button></footer></article>
+          </div>
+          <div class="card-foot"><a class="link" href="#today">View all requests →</a></div>
+        </section>
+      </div>
+    </main>
+  </section>
+
+  <!-- ═════════ 3 · Staff patient day ═════════ -->
+  <section class="screen frame" data-screen="patient" data-title="Staff · Patient day" data-caption="<b>Staff · Patient schedule.</b> Timeline and dose checklist merged into one day you read top to bottom, split by the now-line." hidden>
+    <div data-topbar="Patients"></div>
+    <main class="page">
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="#today">Patients</a><span>/</span><span style="color:var(--ink)">Demo Patient</span></nav>
+      <header class="patient-head">
+        <span class="avatar lg">DP</span>
+        <div>
+          <h1>Demo Patient</h1>
+          <div class="meta"><span>demo.patient</span><span>·</span><span>Medication window 6:00 AM – 10:00 PM</span></div>
+        </div>
+        <div class="stepper" role="group" aria-label="Patient day">
+          <button aria-label="Previous day"><svg class="ico" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg></button>
+          <button><svg class="ico" viewBox="0 0 24 24"><path d="M7 3v4m10-4v4M3 11h18M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z"/></svg>Today · Sat, Dec 19</button>
+          <button aria-label="Next day"><svg class="ico" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></button>
+        </div>
+      </header>
+      <nav class="tabs" aria-label="Patient sections"><a aria-current="page" href="#patient">Schedule</a><a href="#patient">Medications</a><a href="#patient">Events</a><a href="#patient">Settings</a><a href="#patient">Week</a><a href="#patient">Activity</a></nav>
+
+      <div class="daybar">
+        <div class="state"><svg class="ico" style="width:22px;height:22px" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5.5"/></svg><div><b>Schedule ready</b><br><span>Plans this day independently. Spacing applies within the day.</span></div></div>
+        <div class="actions"><button class="btn btn-ghost">Preview changes</button><button class="btn">Adjust remaining day</button><button class="btn">Generate schedule</button></div>
+      </div>
+
+      <div class="daycols">
+        <section class="card">
+          <div class="card-head"><h2>Day timeline</h2><span class="faint" style="font-size:13px">7 doses · 5 events</span></div>
+          <div class="tl" id="staff-tl"></div>
+        </section>
+        <aside class="stack">
+          <div class="next-dose"><p class="eyebrow">Next planned dose</p><p class="when num">3:00 PM</p><h3>Magnesium Oxide · Dose 1</h3><p>400 mg oral tablet · Take with water; separate by at least 2 hours from Levothyroxine and Gabapentin.</p></div>
+          <section class="card summary">
+            <div class="ring-row">
+              <div class="ring"><svg viewBox="0 0 76 76"><circle cx="38" cy="38" r="32" fill="none" stroke="#e7e2d7" stroke-width="7"/><circle cx="38" cy="38" r="32" fill="none" stroke="#17806f" stroke-width="7" stroke-linecap="round" stroke-dasharray="86.2 201.1"/></svg><b class="num">3/7</b></div>
+              <div><h2>3 of 7 given</h2><p>1 past planned time · 3 still to come</p></div>
+            </div>
+            <div class="spread single" id="patient-spread" style="height:72px;margin-top:14px"></div>
+            <dl class="kv">
+              <div><dt>Last given</dt><dd>Sertraline · 9:32 AM</dd></div>
+              <div><dt>Next event</dt><dd>Family &amp; Peer Support · 2:00 PM</dd></div>
+              <div><dt>Schedule</dt><dd>Ready · generated 5:48 AM</dd></div>
+            </dl>
+          </section>
+        </aside>
+      </div>
+    </main>
+  </section>
+
+  <!-- ═════════ 4 · Patient My Day ═════════ -->
+  <section class="screen" data-screen="myday" data-title="Patient · My Day" data-caption="<b>Patient · My Day (phone).</b> One answer first — what is next and when — then the same timeline staff see, read-only." hidden>
+    <div class="phone-stage">
+      <div class="phone"><div class="phone-in">
+        <div class="phone-scroll">
+          <div class="p-top"><span class="brand" data-brand></span><span class="avatar" style="background:var(--pine-100);color:var(--pine-700)">DP</span></div>
+          <div class="p-hello"><p class="eyebrow">Saturday, December 19</p><h1>My Day</h1></div>
+          <section class="p-hero" aria-label="Next medication">
+            <p class="eyebrow">Next medication</p>
+            <p class="when num">3:00<small>PM</small></p>
+            <h2>Magnesium Oxide</h2>
+            <p>400 mg oral tablet · Take with water; separate by at least 2 hours from Levothyroxine and Gabapentin.</p>
+            <span class="in">in 1 h 48 min</span>
+          </section>
+          <div class="p-event"><span class="icon"><svg class="ico" viewBox="0 0 24 24"><path d="M3 21v-3a6 6 0 0 1 12 0v3M16 4a3 3 0 0 1 0 6M18 14a5 5 0 0 1 3 4v3M9 4a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z"/></svg></span><div><span>Next event · 2:00 PM</span><b>Family &amp; Peer Support</b></div><span class="faint" style="margin-left:auto;font-size:14px">60 min</span></div>
+
+          <div class="p-section"><h2>Today’s schedule</h2><span>3 of 7 given</span></div>
+          <section class="card">
+            <div class="spread-wrap"><div class="spread single" id="phone-spread"></div></div>
+            <div class="tl" id="phone-tl" style="border-top:1px solid var(--line)"></div>
+          </section>
+        </div>
+        <nav class="tabbar" aria-label="Patient navigation">
+          <a aria-current="page" href="#myday"><span class="pill"><svg class="ico" viewBox="0 0 24 24"><rect x="3.5" y="5.5" width="17" height="15" rx="2"/><path d="M8 3.5v4m8-4v4M4 10h16"/></svg></span>My Day</a>
+          <a href="#myday"><span class="pill"><svg class="ico" viewBox="0 0 24 24"><path d="M4 5.5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9l-5 3v-3a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1Z"/></svg></span>Requests</a>
+          <a href="#myday"><span class="pill"><svg class="ico" viewBox="0 0 24 24"><path d="M4 7h3m4 0h9M4 17h9m4 0h3M9 5a2 2 0 1 0 0 4 2 2 0 0 0 0-4ZM15 15a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z"/></svg></span>Settings</a>
+        </nav>
+      </div></div>
+      <div class="notes">
+        <h2>What a patient needs from this screen</h2>
+        <ul>
+          <li><b>The next dose is the hero.</b> Time first, then what it is and how to take it. Today the card can show a morning dose long after it has passed; the hero should always be the next dose still ahead.</li>
+          <li><b>Given doses calm down.</b> A check, the time it was given, and softer text — the day visibly fills up.</li>
+          <li><b>No “Scheduled” on every row.</b> Only exceptions get a label, and they say what to do: “Check in with staff.”</li>
+          <li><b>Events share the rail</b> but stay light, so medication remains the story.</li>
+          <li><b>A real tab bar.</b> Three equal, labelled destinations with 48px+ targets; Settings no longer shrinks to an unlabelled icon.</li>
+          <li><b>Large text stays.</b> Everything is in rem, so the existing small / default / large preference keeps working.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═════════ Patterns ═════════ -->
+  <section class="screen frame" data-screen="patterns" data-title="Patterns" data-caption="<b>Patterns.</b> The building blocks for every page that is not drawn: lists, forms, dialogs, feedback, and staff on a phone." hidden>
+    <div class="pat">
+      <p class="eyebrow">Extending the system</p>
+      <h1>Patterns for the rest of the app.</h1>
+      <p class="lede">Every remaining page is one of these: a list, a form, a dialog, or a time-grouped worklist. Build them from the pieces below rather than inventing new ones.</p>
+
+      <h2 class="label">List of people — Patients</h2>
+      <p class="why">One row per patient, the whole row is the link. The mini day spread replaces the progress bar and the low-value “Default window” column. Only exceptions get a chip.</p>
+      <section class="card">
+        <div class="card-head"><h2>Today, December 19 <span class="count">· 13 active</span></h2><button class="btn btn-primary btn-sm">Add patient</button></div>
+        <div class="table-head"><span>Patient</span><span>Today’s doses</span><span>Given</span><span></span></div>
+        <div id="patient-rows"></div>
+      </section>
+
+      <div class="pat-2">
+        <div>
+          <h2 class="label">Dialog — Record outcome</h2>
+          <p class="why">Dialogs open with a recap of exactly what is being acted on, so staff confirm patient, medication and time before they commit. One primary button, labelled with the action.</p>
+          <div class="scrim"><div class="dialog" role="dialog" aria-label="Record outcome">
+            <header><h3>Record outcome</h3><button class="icon-btn" aria-label="Close"><svg class="ico" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
+            <div class="body">
+              <div class="recap"><span class="avatar">DP</span><div><b>Demo Patient</b><span>Gabapentin · Dose 2 · 300 mg oral capsule</span></div><div class="t num">12:30 PM<small>planned</small></div></div>
+              <div class="f-label">Outcome<div class="choice"><button aria-pressed="true">Given</button><button aria-pressed="false">Missed</button><button aria-pressed="false">Refused</button></div></div>
+              <div class="f-label">Given at<span class="timebox"><b class="on">1</b>:<b>12</b><b>PM</b></span></div>
+              <label class="f-label">Note <small>Optional. Appears in the administration history.</small><textarea></textarea></label>
+            </div>
+            <footer><button class="btn btn-ghost">Cancel</button><button class="btn btn-primary">Record outcome</button></footer>
+          </div></div>
+
+          <h2 class="label">Feedback</h2>
+          <p class="why">Notices take the colour of their meaning and carry their action. Loading shows the shape of what is coming. Empty states say what to do next.</p>
+          <div class="stack" style="gap:12px">
+            <div class="notice"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5.5"/></svg><div><b>Schedule ready</b>Plans this day independently. Spacing applies within the day.</div></div>
+            <div class="notice warn"><svg class="ico" viewBox="0 0 24 24"><path d="M12 4 2.5 20h19L12 4Zm0 6v5m0 2.5h.01"/></svg><div><b>Schedule needs updating</b>A medication changed after this day was planned.</div><button class="btn btn-sm">Review changes</button></div>
+            <div class="notice err" role="alert"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5m0 3.5h.01"/></svg><div><b>Could not load today’s schedules</b>Check the connection and try again.</div><button class="btn btn-sm">Retry</button></div>
+            <div class="card skel" aria-label="Loading"><i style="width:38%"></i><i style="width:82%"></i><i style="width:64%"></i></div>
+            <div class="card empty"><span class="icon"><svg class="ico" viewBox="0 0 24 24"><path d="M7 3v4m10-4v4M3 11h18M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z"/></svg></span><b>No schedule yet</b><p>Generate a schedule to place this patient’s doses around today’s events.</p><button class="btn btn-primary">Generate schedule</button></div>
+            <div><span class="toast"><svg class="ico" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7"/></svg>Gabapentin recorded as given</span></div>
+          </div>
+        </div>
+
+        <div>
+          <h2 class="label">Form — Add medication</h2>
+          <p class="why">Labels above fields, two columns on desktop and one on phones. Repeating rules live in a tinted group with their own add and remove. Errors sit under the field that caused them.</p>
+          <section class="card">
+            <div class="card-head"><h2>Add medication</h2></div>
+            <div class="form-grid">
+              <label class="f-label">Name<input value="Gabapentin"></label>
+              <label class="f-label">Strength and form<input value="300 mg oral capsule"></label>
+              <label class="f-label">Required daily count<input value="3"></label>
+              <label class="f-label bad">Daily maximum<input value="2"><small>Must be at least the required daily count.</small></label>
+              <label class="f-label wide">Dose instructions<textarea>Space doses evenly across the day; separate from magnesium supplements.</textarea></label>
+              <div class="group"><h4>Allowed windows</h4><p>Doses are only planned inside these times.</p>
+                <div class="line"><div class="f-label">Window start<span class="timebox"><b>6</b>:<b>00</b><b>AM</b></span></div><div class="f-label">Window end<span class="timebox"><b>10</b>:<b>00</b><b>PM</b></span></div><button class="btn btn-ghost btn-sm" style="margin-left:auto">Remove</button></div>
+                <button class="btn btn-sm" style="margin-top:12px">Add window</button>
+              </div>
+            </div>
+            <div class="form-foot"><button class="btn btn-primary">Save medication</button><button class="btn btn-ghost">Cancel</button></div>
+          </section>
+
+          <h2 class="label">List of things — catalog</h2>
+          <p class="why">Row actions are quiet until needed; the name opens the detail.</p>
+          <section class="card">
+            <div class="cat-row"><div><b>Acamprosate</b><span>333 mg delayed-release tablet · 3 required daily · 3 maximum</span></div><button class="btn btn-ghost btn-sm">Edit</button><button class="btn btn-ghost btn-sm">Archive</button></div>
+            <div class="cat-row"><div><b>Bupropion XL</b><span>150 mg extended-release tablet · 1 required daily · 1 maximum</span></div><button class="btn btn-ghost btn-sm">Edit</button><button class="btn btn-ghost btn-sm">Archive</button></div>
+            <div class="cat-row"><div><b>Diazepam</b><span>5 mg oral tablet · as needed · 4 maximum</span></div><button class="btn btn-ghost btn-sm">Edit</button><button class="btn btn-ghost btn-sm">Archive</button></div>
+          </section>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═════════ Staff phone ═════════ -->
+  <section class="screen" data-screen="rounds" data-title="Staff · Rounds (phone)" data-caption="<b>Staff · Medication rounds (phone).</b> The time-grouped worklist, sized for a thumb at the med cart." hidden>
+    <div class="phone-stage">
+      <div class="phone"><div class="phone-in">
+        <div class="phone-scroll">
+          <div class="s-top"><span class="brand" data-brand></span><span class="chip plain">Staff</span></div>
+          <div class="p-hello"><p class="eyebrow">Saturday, December 19 · 1:12 PM</p><h1>Medication rounds</h1></div>
+          <div class="round-time"><b class="num">12:30 PM</b><span>2 of 5 left</span><span class="chip overdue">42 min past</span></div>
+          <section class="card" style="border-color:var(--ember-200)">
+            <div class="round"><div class="who"><span class="avatar">DP</span><b>Demo Patient</b></div><p>Gabapentin · 300 mg oral capsule · Dose 2</p><button class="btn btn-primary">Record outcome</button></div>
+            <div class="round"><div class="who"><span class="avatar">OG</span><b>Owen Gallagher</b></div><p>Acamprosate · 333 mg delayed-release tablet · Dose 2</p><button class="btn btn-primary">Record outcome</button></div>
+            <div class="round done"><div><div class="who"><span class="avatar">HB</span><b>Hannah Brooks</b></div></div><span class="chip given">Given at 12:34 PM</span></div>
+          </section>
+          <div class="round-time"><b class="num">3:00 PM</b><span>4 doses · in 1 h 48 min</span></div>
+          <section class="card">
+            <div class="round"><div class="who"><span class="avatar">DP</span><b>Demo Patient</b></div><p>Magnesium Oxide · 400 mg oral tablet · Dose 1</p><button class="btn">Record outcome</button></div>
+            <div class="round"><div class="who"><span class="avatar">HB</span><b>Hannah Brooks</b></div><p>Metformin ER · 500 mg extended-release tablet · Dose 2</p><button class="btn">Record outcome</button></div>
+          </section>
+        </div>
+        <nav class="tabbar four" aria-label="Staff navigation">
+          <a aria-current="page" href="#rounds"><span class="pill"><svg class="ico" viewBox="0 0 24 24"><path d="M7 3v4m10-4v4M3 11h18M7 15h3m-3 3h3M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z"/></svg></span>Today</a>
+          <a href="#rounds"><span class="pill"><svg class="ico" viewBox="0 0 24 24"><path d="M4 5h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H9l-5 3v-3a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z"/></svg></span>Requests</a>
+          <a href="#rounds"><span class="pill"><svg class="ico" viewBox="0 0 24 24"><path d="M3 21v-3a6 6 0 0 1 12 0v3M16 4a3 3 0 0 1 0 6M18 14a5 5 0 0 1 3 4v3M9 4a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z"/></svg></span>Patients</a>
+          <a href="#rounds"><span class="pill"><svg class="ico" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></span>More</a>
+        </nav>
+      </div></div>
+      <div class="notes">
+        <h2>Staff on a phone</h2>
+        <ul>
+          <li><b>Same shell as the patient app.</b> Paper background, serif title, pill tab bar — four items instead of three.</li>
+          <li><b>Time is the group heading.</b> The same “time + how far away” heading as Coming up on Today.</li>
+          <li><b>The late group is lifted</b> with an ember border and gets the solid buttons. Later rounds keep the same button, unfilled.</li>
+          <li><b>Full-width 46px actions.</b> One tap opens the Record outcome dialog as a bottom sheet.</li>
+          <li><b>Done rows collapse</b> to a name and a “Given at” chip so the list shrinks as the round progresses.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═════════ Week ═════════ -->
+  <section class="screen frame" data-screen="week" data-title="Staff · Week" data-caption="<b>Staff · Patient week.</b> Seven day spreads on one shared clock: patterns across days show up without reading a single row." hidden>
+    <div data-topbar="Patients"></div>
+    <main class="page">
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="#today">Patients</a><span>/</span><span style="color:var(--ink)">Demo Patient</span></nav>
+      <header class="patient-head">
+        <span class="avatar lg">DP</span>
+        <div><h1>Demo Patient</h1><div class="meta"><span>demo.patient</span><span>·</span><span>Medication window 6:00 AM – 10:00 PM</span></div></div>
+        <div class="stepper" role="group" aria-label="Patient day">
+          <button aria-label="Previous day"><svg class="ico" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg></button>
+          <button><svg class="ico" viewBox="0 0 24 24"><path d="M7 3v4m10-4v4M3 11h18M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z"/></svg>Today · Sat, Dec 19</button>
+          <button aria-label="Next day"><svg class="ico" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></button>
+        </div>
+      </header>
+      <nav class="tabs" aria-label="Patient sections"><a href="#patient">Schedule</a><a href="#patient">Medications</a><a href="#patient">Events</a><a href="#patient">Settings</a><a aria-current="page" href="#week">Week</a><a href="#patient">Activity</a></nav>
+      <section class="card" style="overflow:hidden">
+        <div class="card-head"><h2>Dec 16 – 22 <span class="count">· 23 of 28 recorded doses given</span></h2><div class="legend" style="margin:0"><span><i class="dot given"></i>Given</span><span><i class="dot overdue"></i>Past planned time</span><span><i class="dot missed"></i>Missed</span><span><i class="dot"></i>Upcoming</span></div></div>
+        <div class="wk-axis"><span></span><div class="spread" id="wk-axis"></div><span></span><span></span></div>
+        <div id="wk-rows"></div>
+      </section>
+    </main>
+  </section>
+
+  <!-- ═════════ Preview changes ═════════ -->
+  <section class="screen frame" data-screen="preview" data-title="Staff · Preview changes" data-caption="<b>Staff · Preview changes.</b> The scheduler’s proposal as a before-and-after you can read in five seconds, then apply." hidden>
+    <div class="pat">
+      <div class="sheet">
+        <h2 class="label" style="margin-top:0">Dialog — Preview schedule (late wake-up)</h2>
+        <p class="why">The existing Item / Current / Proposed table becomes two stacked day spreads plus rows that show only what moved, by how much. Unchanged items fade back.</p>
+        <div class="scrim"><div class="dialog" role="dialog" aria-label="Preview schedule">
+          <header><h3>Preview schedule</h3><button class="icon-btn" aria-label="Close"><svg class="ico" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
+          <div class="body">
+            <div class="opts">
+              <div class="f-label">Resume medications at<span class="timebox"><b class="on">9</b>:<b>00</b><b>AM</b></span></div>
+              <span class="check"><i><svg class="ico" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7"/></svg></i>Keep dose pins</span>
+              <span class="check"><i><svg class="ico" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7"/></svg></i>Keep event times</span>
+              <button class="btn" style="margin-left:auto">Preview schedule</button>
+            </div>
+            <div>
+              <div class="f-label" style="margin-bottom:8px">Schedule comparison <small>5 doses move later · 2 stay · events unchanged</small></div>
+              <div class="cmp-spreads">
+                <div><span>Current</span><div class="spread single mini ghost" id="cmp-a"></div></div>
+                <div><span>Proposed</span><div class="spread single mini prop" id="cmp-b"></div></div>
+                <div><span></span><div class="spread axis-only" id="cmp-axis"></div></div>
+              </div>
+            </div>
+            <div class="cmp" id="cmp-rows"><div class="cmp-head"><span>Item</span><span>Current</span><span></span><span>Proposed</span><span style="justify-self:end">Change</span></div></div>
+            <div class="notice"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5.5"/></svg><div><b>Best schedule found</b>The slots satisfy the rules.</div></div>
+          </div>
+          <footer><button class="btn btn-ghost">Cancel</button><button class="btn btn-primary">Apply changes</button></footer>
+        </div></div>
+
+        <h2 class="label">Schedule needs review — timing conflict</h2>
+        <p class="why">When the scheduler cannot satisfy a rule, the status bar turns ember and names the next step. Each conflict is a row with the rule it breaks and the two ways out.</p>
+        <div class="stack" style="gap:12px">
+          <div class="notice warn"><svg class="ico" viewBox="0 0 24 24"><path d="M12 4 2.5 20h19L12 4Zm0 6v5m0 2.5h.01"/></svg><div><b>Schedule needs review</b>Previous scheduled times are still shown.</div><button class="btn btn-sm">View timing conflicts</button><button class="btn btn-sm btn-primary" style="margin-left:0">Generate schedule</button></div>
+          <div class="conflict"><span class="node overdue" style="position:static;margin:0"></span><div><b>Magnesium Oxide · Dose 1 — 3:00 PM</b><span>Needs 2 hours from Gabapentin · Dose 2, now given at 1:40 PM</span></div><div class="actions"><button class="btn btn-sm">Edit dose time</button><button class="btn btn-sm btn-ghost">Use automatic scheduling</button></div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═════════ Patient requests ═════════ -->
+  <section class="screen" data-screen="requests" data-title="Patient · Requests" data-caption="<b>Patient · Requests (phone).</b> Pick what you need, say it, send it — then watch its status." hidden>
+    <div class="phone-stage">
+      <div class="phone"><div class="phone-in">
+        <div class="phone-scroll">
+          <div class="p-top"><span class="brand" data-brand></span><span class="avatar" style="background:var(--pine-100);color:var(--pine-700)">DP</span></div>
+          <div class="p-hello"><h1>Requests</h1></div>
+          <div class="kinds" role="group" aria-label="Request type">
+            <button aria-pressed="true"><svg class="ico" viewBox="0 0 24 24"><path d="M4 5.5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9l-5 3v-3a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1Z"/></svg>Message staff</button>
+            <button aria-pressed="false"><svg class="ico" viewBox="0 0 24 24"><path d="M5 3v8a3 3 0 0 0 6 0V3M8 3v18M17 3c-2 2-3 4-3 7h3m0-7v18"/></svg>Meal replacement</button>
+            <button aria-pressed="false"><svg class="ico" viewBox="0 0 24 24"><path d="M3 21v-3a6 6 0 0 1 12 0v3M16 4a3 3 0 0 1 0 6M18 14a5 5 0 0 1 3 4v3M9 4a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z"/></svg>Visitation request</button>
+          </div>
+          <section class="card composer">
+            <label class="f-label">Staff member<select><option>Dr. Amara Okafor · Physician</option></select></label>
+            <label class="f-label">Message<textarea>Could we review my afternoon Gabapentin spacing before tomorrow’s group?</textarea></label>
+            <button class="btn btn-primary">Send request</button>
+          </section>
+          <div class="p-section"><h2>Request history</h2><span>3</span></div>
+          <section class="card">
+            <article class="hist"><header><b>Message · Dr. Amara Okafor</b><span class="chip">In progress</span></header><p>Following up on yesterday’s blood pressure check before morning Lisinopril.</p><footer>Yesterday, 9:20 PM</footer></article>
+            <article class="hist"><header><b>Visitation request · 2 visitors</b><span class="chip given">Approved</span></header><p>Jordan Patient and Sam Patient, Sunday afternoon.</p><footer>Dec 17, 4:05 PM</footer></article>
+            <article class="hist"><header><b>Meal replacement · Lunch</b><span class="chip given">Completed</span></header><p>Vegetarian option, please.</p><footer>Dec 16, 10:12 AM</footer></article>
+          </section>
+        </div>
+        <nav class="tabbar" aria-label="Patient navigation">
+          <a href="#myday"><span class="pill"><svg class="ico" viewBox="0 0 24 24"><rect x="3.5" y="5.5" width="17" height="15" rx="2"/><path d="M8 3.5v4m8-4v4M4 10h16"/></svg></span>My Day</a>
+          <a aria-current="page" href="#requests"><span class="pill"><svg class="ico" viewBox="0 0 24 24"><path d="M4 5.5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9l-5 3v-3a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1Z"/></svg></span>Requests</a>
+          <a href="#requests"><span class="pill"><svg class="ico" viewBox="0 0 24 24"><path d="M4 7h3m4 0h9M4 17h9m4 0h3M9 5a2 2 0 1 0 0 4 2 2 0 0 0 0-4ZM15 15a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z"/></svg></span>Settings</a>
+        </nav>
+      </div></div>
+      <div class="notes">
+        <h2>Asking for something</h2>
+        <ul>
+          <li><b>Three request types as tiles</b>, not tabs or a dropdown: a patient sees every option at once and taps one.</li>
+          <li><b>One composer card</b> that changes its fields with the type; the send button is full-width and always the last thing in the card.</li>
+          <li><b>History reads as a status feed.</b> Type and recipient on top, the patient’s own words large, the chip on the right. Open items first.</li>
+          <li><b>16px+ inputs</b> so phones do not zoom on focus.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═════════ 5 · Sign in ═════════ -->
+  <section class="screen frame" data-screen="signin" data-title="Sign in" data-caption="<b>Sign in.</b> The first impression carries the brand; the demo accounts become a clear second path." hidden>
+    <div class="signin">
+      <div class="signin-art">
+        <span class="brand" data-brand="light"></span>
+        <div>
+          <h2>Every dose, <em>in its place.</em></h2>
+          <p>Plan each patient’s medication day around meals, groups and spacing rules — then record what actually happened.</p>
+        </div>
+        <div class="spread" id="signin-spread"></div>
+      </div>
+      <div class="signin-form">
+        <form onsubmit="return false">
+          <h1>Sign in</h1>
+          <p class="lede">Use the account your clinic gave you.</p>
+          <label class="field">Username<input type="text" autocomplete="off"></label>
+          <label class="field">Password<input type="password" autocomplete="off"></label>
+          <button class="btn btn-primary btn-lg" type="submit">Sign in</button>
+          <div class="or">Try the demo</div>
+          <div class="demo">
+            <button type="button" onclick="go('today')"><span class="icon"><svg class="ico" viewBox="0 0 24 24"><path d="M9 3h6v4H9zM7 5H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1h-2M9 14l2 2 4-4"/></svg></span><b>Login as Demo Staff</b><span>Run the clinic’s day</span></button>
+            <button type="button" onclick="go('myday')"><span class="icon"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></span><b>Login as Demo Patient</b><span>See your own day</span></button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+const NOW = 13.2, START = 6, END = 22;
+const fmt = (t) => { const h = Math.floor(t), m = Math.round((t - h) * 60); return ((h + 11) % 12 + 1) + ':' + String(m).padStart(2, '0') + ' ' + (h < 12 ? 'AM' : 'PM'); };
+const check = '<svg class="ico" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7"/></svg>';
+const brand = (light) => `<svg viewBox="0 0 26 26" aria-hidden="true"><rect width="26" height="26" rx="8" fill="${light ? '#fff' : '#0f5f53'}"/><path d="M5 13h16" stroke="${light ? '#0f5f53' : '#fff'}" stroke-opacity=".45" stroke-width="1.6" stroke-linecap="round"/><circle cx="7" cy="13" r="2.4" fill="${light ? '#0f5f53' : '#fff'}"/><circle cx="13" cy="13" r="2.4" fill="${light ? '#0f5f53' : '#fff'}"/><circle cx="19.5" cy="13" r="2.4" fill="none" stroke="${light ? '#0f5f53' : '#fff'}" stroke-width="1.6"/></svg>medspread`;
+document.querySelectorAll('[data-brand]').forEach((el) => { el.innerHTML = brand(el.dataset.brand === 'light'); });
+
+/* Staff top bar */
+document.querySelectorAll('[data-topbar]').forEach((el) => {
+  const links = ['Today', 'Requests', 'Patients', 'Medications', 'Events', 'Settings'];
+  el.outerHTML = `<header class="topbar"><a class="brand" href="#today">${brand()}</a>
+    <nav class="mainnav" aria-label="Main navigation">${links.map((l) => `<a href="#${l === 'Patients' ? 'patient' : 'today'}"${l === el.dataset.topbar ? ' aria-current="page"' : ''}>${l}${l === 'Requests' ? '<span class="badge">2</span>' : ''}</a>`).join('')}</nav>
+    <div class="right"><span class="clock num"><i></i>1:12 PM · Clinic time</span><button class="account"><span class="avatar">DS</span>Demo Staff<svg class="ico" style="width:15px;height:15px" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button></div></header>`;
+});
+
+/* Demo Patient's day: [time, kind, name, detail, status, note] */
+const day = [
+  [6, 'dose', 'Levothyroxine', 'Dose 1', '50 mcg oral tablet · Take on an empty stomach at least 60 minutes before breakfast or minerals.', 'given', '6:04 AM'],
+  [7, 'event', 'Breakfast', '30 min'],
+  [7.5, 'dose', 'Gabapentin', 'Dose 1', '300 mg oral capsule · Space doses evenly across the day; separate from magnesium supplements.', 'given', '7:41 AM'],
+  [9.5, 'dose', 'Sertraline', 'Dose 1', '100 mg oral tablet · Take once daily in the morning with water.', 'given', '9:32 AM'],
+  [10, 'event', 'Weekend Community Meeting', '60 min'],
+  [12, 'event', 'Lunch', '30 min'],
+  [12.5, 'dose', 'Gabapentin', 'Dose 2', '300 mg oral capsule · Space doses evenly across the day; separate from magnesium supplements.', 'overdue'],
+  [14, 'event', 'Family & Peer Support', '60 min'],
+  [15, 'dose', 'Magnesium Oxide', 'Dose 1', '400 mg oral tablet · Take with water; separate by at least 2 hours from Levothyroxine and Gabapentin.', 'pending'],
+  [17, 'event', 'Dinner', '30 min'],
+  [18, 'dose', 'Gabapentin', 'Dose 3', '300 mg oral capsule · Space doses evenly across the day; separate from magnesium supplements.', 'pending'],
+  [21, 'dose', 'Naltrexone', 'Dose 1', '50 mg oral tablet · Take once nightly with water at 9:00 PM.', 'pending'],
+];
+const warn = '<svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5l3 2"/></svg>';
+const tools = (given) => `<button class="icon-btn" aria-label="View record" title="View record"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg></button>` + (given
+  ? `<button class="icon-btn" aria-label="Correct" title="Correct"><svg class="ico" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4Zm9-13 4 4"/></svg></button>`
+  : `<button class="icon-btn" aria-label="Pin planned time" title="Pin planned time"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5l3 2"/></svg></button>`);
+
+function timeline(el, staff) {
+  let html = '', nowDone = false;
+  for (const [t, kind, name, a, detail, status, at] of day) {
+    if (!nowDone && t > NOW) { html += `<div class="tl-now"><b class="num">Now · ${fmt(NOW)}</b><hr></div>`; nowDone = true; }
+    const past = t <= NOW ? ' past' : '';
+    if (kind === 'event') {
+      html += `<div class="tl-row event${past}"><div class="tl-time num">${fmt(t)}</div><div class="tl-rail"><span class="node event"></span></div><div class="tl-body"><h3>${name}<small>${staff ? 'Event · ' : ''}${a}</small></h3></div>${staff ? '<div></div>' : ''}</div>`;
+      continue;
+    }
+    const given = status === 'given', overdue = status === 'overdue';
+    const body = given && !staff
+      ? `<h3>${name}</h3><p>${detail.split(' · ')[0]}</p><span class="chip given">Given at ${at}</span>`
+      : `<h3>${name}${staff ? `<small>${a}</small>` : ''}</h3><p>${detail}</p>` + (overdue
+        ? `<p class="alert">${warn}${staff ? 'Past planned time — no outcome recorded · 42 min' : 'Not recorded yet — check in with staff'}</p>` : '');
+    const side = !staff ? '' : `<div class="tl-side">${given
+      ? `<span class="chip given">Given at ${at}</span>`
+      : `<span class="seg${overdue ? ' live' : ''}"><button>Given</button><button>Missed</button><button>Refused</button></span>`}${tools(given)}</div>`;
+    html += `<div class="tl-row ${given ? 'done' : overdue ? 'overdue' : ''}${past}"><div class="tl-time num">${fmt(t)}</div><div class="tl-rail"><span class="node ${given ? 'given' : overdue ? 'overdue' : ''}">${given ? check : ''}</span></div><div class="tl-body">${body}</div>${side}</div>`;
+  }
+  el.innerHTML = html;
+}
+timeline(document.getElementById('staff-tl'), true);
+timeline(document.getElementById('phone-tl'), false);
+
+/* Day spread ribbon */
+function spread(el, { items, events = [], now = NOW, step = 2, label = true }) {
+  const pos = (t) => ((t - START) / (END - START)) * 100;
+  const cols = new Map();
+  for (const [t, s] of items) cols.set(t, [...(cols.get(t) ?? []), s]);
+  let html = `<div class="axis"></div><div class="past" style="width:${pos(now)}%"></div>`;
+  for (const [t, d] of events) html += `<div class="band" style="left:${pos(t)}%;width:${(d / 60 / (END - START)) * 100}%"></div>`;
+  for (let t = START; t <= END; t += step) html += `<span class="tick num" style="left:${pos(t)}%">${((t + 11) % 12 + 1) + (t < 12 ? ' AM' : ' PM')}</span>`;
+  for (const [t, list] of cols) html += `<div class="col" style="left:${pos(t)}%">${list.map((s) => `<i class="dot ${s === 'pending' ? '' : s}"></i>`).join('')}</div>`;
+  if (label !== null) html += `<div class="now" style="left:${pos(now)}%">${label ? `<span class="num">Now · ${fmt(now)}</span>` : ''}</div>`;
+  el.innerHTML = html;
+}
+const rep = (t, n, s) => Array.from({ length: n }, () => [t, s]);
+const clinic = [...rep(6, 6, 'given'), ...rep(7.5, 5, 'given'), ...rep(8.5, 2, 'given'), [8.5, 'missed'], ...rep(9.5, 5, 'given'), [9.5, 'refused'],
+  ...rep(12.5, 3, 'given'), ...rep(12.5, 2, 'overdue'), ...rep(15, 4, 'pending'), ...rep(18, 6, 'pending'), ...rep(21, 7, 'pending')];
+const clinicEvents = [[7, 30], [10, 60], [12, 30], [14, 60], [17, 30]];
+spread(document.getElementById('clinic-spread'), { items: clinic, events: clinicEvents });
+const own = day.filter((d) => d[1] === 'dose').map((d) => [d[0], d[5]]);
+const ownEvents = day.filter((d) => d[1] === 'event').map((d) => [d[0], parseInt(d[3], 10)]);
+spread(document.getElementById('patient-spread'), { items: own, events: ownEvents, step: 4, label: false });
+spread(document.getElementById('phone-spread'), { items: own, events: ownEvents, step: 4, label: false });
+spread(document.getElementById('signin-spread'), { items: own.map(([t], i) => [t, i < 4 ? 'given' : 'pending']), events: ownEvents, now: 13.2, step: 4, label: null });
+
+/* Patients list rows */
+const mk = (times, given, late = 0) => times.map((t, i) => [t, i < given ? 'given' : i < given + late ? 'overdue' : 'pending']);
+const people = [
+  ['DP', 'Demo Patient', mk([6, 7.5, 9.5, 12.5, 15, 18, 21], 3, 1), '<span class="chip overdue">1 past planned time</span>'],
+  ['GO', 'Grace Osei', mk([7.5, 12.5, 18, 21], 2), ''],
+  ['HB', 'Hannah Brooks', mk([6, 9.5, 12.5, 15, 21], 3), ''],
+  ['NL', 'Noah Lindqvist', [[6, 'given'], [8.5, 'missed'], [9.5, 'refused'], [12.5, 'given'], [15, 'pending'], [18, 'pending'], [21, 'pending']], '<span class="chip missed">1 missed</span>'],
+  ['CW', 'Caleb Washington', null, '<a class="link" href="#patient">Open schedule</a>'],
+  ['AK', 'Avery Kim', undefined, '<span class="chip plain">Archived</span>'],
+];
+document.getElementById('patient-rows').innerHTML = people.map(([ini, name, doses, end], n) => `<div class="p-row${doses === undefined ? ' archived' : ''}"><span class="name"><span class="avatar">${ini}</span>${name}</span>${doses
+  ? `<div class="spread single mini" data-mini="${n}"></div><span class="prog num">${doses.filter((d) => d[1] === 'given').length} <span>of ${doses.length}</span></span>`
+  : `<span class="faint" style="font-size:14px">${doses === null ? 'No schedule yet' : 'Discharged'}</span><span></span>`}<span class="end">${end}</span></div>`).join('');
+document.querySelectorAll('[data-mini]').forEach((el) => {
+  spread(el, { items: people[el.dataset.mini][2], step: 99, label: false });
+  el.querySelectorAll('.tick').forEach((t) => t.remove());
+});
+
+/* Week */
+const T = [6, 7.5, 9.5, 12.5, 15, 18, 21];
+const all = (st) => T.map((t) => [t, st]);
+const week = [
+  ['Wed', 'Dec 16', all('given'), END, '', '7 <span>of 7</span>'],
+  ['Thu', 'Dec 17', T.map((t) => [t, t === 15 ? 'missed' : 'given']), END, '<span class="chip missed">1 missed</span>', '6 <span>of 7</span>'],
+  ['Fri', 'Dec 18', all('given'), END, '', '7 <span>of 7</span>'],
+  ['Sat', 'Today', own, NOW, '<span class="chip overdue">1 past planned time</span>', '3 <span>of 7</span>'],
+  ['Sun', 'Dec 20', all('pending'), START, '<span class="chip info">Planned changes</span>', '<span>7 planned</span>'],
+  ['Mon', 'Dec 21', null, START, '<a class="link" href="#patient">Open schedule</a>', ''],
+  ['Tue', 'Dec 22', null, START, '<a class="link" href="#patient">Open schedule</a>', ''],
+];
+document.getElementById('wk-rows').innerHTML = week.map(([d, sub, items, , end, count], n) => `<div class="wk-row${sub === 'Today' ? ' today' : n > 3 ? ' future' : ''}"><div class="date"><b>${d}${sub === 'Today' ? ' · Today' : ''}</b><span>${sub === 'Today' ? 'Dec 19' : sub}</span></div>${items
+  ? `<div class="spread single mini" data-wk="${n}"></div>` : `<span class="faint" style="font-size:14px">${n === 5 ? 'Schedule not generated' : 'No schedule yet'}</span>`}<span class="prog num" style="font-size:14px;font-weight:600">${count}</span><div class="end">${end}</div></div>${sub === 'Today'
+  ? `<div class="wk-detail"><div><h3>Scheduled events</h3><ul>${day.filter((x) => x[1] === 'event').map((x) => `<li><time class="num">${fmt(x[0])}</time><span>${x[2]}</span></li>`).join('')}</ul></div><div><h3>Medication outcomes</h3><ul>${day.filter((x) => x[1] === 'dose').map((x) => `<li><time class="num">${fmt(x[0])}</time><span>${x[2]} · ${x[3]}</span>${x[5] === 'given' ? `<span class="chip given">Given at ${x[6]}</span>` : x[5] === 'overdue' ? '<span class="chip overdue">Past planned time</span>' : ''}</li>`).join('')}</ul></div></div>` : ''}`).join('');
+const strip = (el) => el.querySelectorAll('.tick').forEach((t) => t.remove());
+document.querySelectorAll('[data-wk]').forEach((el) => { const w = week[el.dataset.wk]; spread(el, { items: w[2], events: ownEvents, now: w[3], label: w[1] === 'Today' ? false : null }); strip(el); });
+spread(document.getElementById('wk-axis'), { items: [], label: null });
+
+/* Preview comparison */
+const moves = [['Levothyroxine', 'Dose 1', 6, 9], ['Breakfast', 'Event', 7, 7], ['Gabapentin', 'Dose 1', 7.5, 10], ['Sertraline', 'Dose 1', 9.5, 10.5], ['Gabapentin', 'Dose 2', 12.5, 14], ['Magnesium Oxide', 'Dose 1', 15, 16.5], ['Gabapentin', 'Dose 3', 18, 18.5], ['Naltrexone', 'Dose 1 · fixed time', 21, 21]];
+const dosesOnly = moves.filter((m) => m[1] !== 'Event');
+spread(document.getElementById('cmp-a'), { items: dosesOnly.map((m) => [m[2], 'pending']), events: ownEvents, now: START, label: null });
+spread(document.getElementById('cmp-b'), { items: dosesOnly.map((m) => [m[3], m[2] === m[3] ? 'pending' : 'moved']), events: ownEvents, now: START, label: null });
+[document.getElementById('cmp-a'), document.getElementById('cmp-b')].forEach(strip);
+spread(document.getElementById('cmp-axis'), { items: [], label: null });
+document.getElementById('cmp-rows').insertAdjacentHTML('beforeend', moves.map(([n, d, a, b]) => a === b
+  ? `<div class="cmp-row same"><b>${n}<small>${d}</small></b><span class="num">${fmt(a)}</span><span></span><span class="num">${fmt(b)}</span><span class="chip plain">No change</span></div>`
+  : `<div class="cmp-row"><b>${n}<small>${d}</small></b><span class="was num">${fmt(a)}</span><svg class="ico" viewBox="0 0 24 24"><path d="M5 12h14m-5-5 5 5-5 5"/></svg><span class="to num">${fmt(b)}</span><span class="chip info plain">+${(b - a) >= 1 ? Math.floor(b - a) + ' h ' : ''}${Math.round(((b - a) % 1) * 60) ? Math.round(((b - a) % 1) * 60) + ' min' : ''}</span></div>`).join(''));
+
+/* Swatches */
+const sw = [['Paper', '--paper'], ['Surface', '--surface'], ['Line', '--line'], ['Ink', '--ink'], ['Ink 2', '--ink-2'], ['Ink 3', '--ink-3'], ['Pine 700', '--pine-700'], ['Pine 600 · primary', '--pine-600'], ['Pine 50 · given', '--pine-50'], ['Ember 500 · overdue', '--ember-500'], ['Ember 50', '--ember-50'], ['Rose 700 · missed', '--rose-700'], ['Plum 700 · refused', '--plum-700'], ['Sky 100 · events', '--sky-100']];
+const cs = getComputedStyle(document.documentElement);
+document.getElementById('swatches').innerHTML = sw.map(([n, v]) => `<div class="sw"><i style="background:var(${v})"></i><div><b>${n}</b><span>${cs.getPropertyValue(v).trim()}</span></div></div>`).join('');
+
+/* Screen switcher */
+const screens = [...document.querySelectorAll('.screen')];
+const tabs = document.getElementById('tabs');
+tabs.innerHTML = screens.map((s) => `<button type="button" data-go="${s.dataset.screen}">${s.dataset.title}</button>`).join('');
+function go(id) {
+  const target = screens.find((s) => s.dataset.screen === id) ?? screens[0];
+  screens.forEach((s) => { s.hidden = s !== target; });
+  tabs.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.go === target.dataset.screen)));
+  document.getElementById('caption').innerHTML = target.dataset.caption;
+  if (location.hash.slice(1) !== target.dataset.screen) history.replaceState(null, '', '#' + target.dataset.screen);
+  window.scrollTo(0, 0);
+}
+tabs.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) go(b.dataset.go); });
+document.addEventListener('click', (e) => { const a = e.target.closest('a[href^="#"]'); if (a) { e.preventDefault(); go(a.getAttribute('href').slice(1)); } });
+window.addEventListener('hashchange', () => go(location.hash.slice(1)));
+go(location.hash.slice(1) || 'direction');
+</script>
+</body>
+</html>
