@@ -52,6 +52,7 @@ export function PatientContext({ children, workspaceKey }: { children: ReactNode
       if (!animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
       const timing = { duration: 320, easing: 'cubic-bezier(.2, .7, .2, 1)' };
       const offset = compact ? 12 : -12;
+      const tabsLeft = header.querySelector('.patient-tabs')?.getBoundingClientRect().left;
       const controls = header.querySelectorAll('.patient-date-controls, .patient-tabs');
       settling = Array.from(controls, (control) => control.animate([
         { opacity: .45, transform: `translateX(${offset}px)` },
@@ -69,7 +70,10 @@ export function PatientContext({ children, workspaceKey }: { children: ReactNode
       const profile = header.querySelector('.patient-profile');
       if (name && profile) {
         const title = name.getBoundingClientRect();
-        const availableWidth = profile.getBoundingClientRect().right - title.left;
+        const profileRight = profile.getBoundingClientRect().right;
+        // On one row, the name can grow into the gap as the tabs slide outward.
+        const rightLimit = tabsLeft !== undefined && tabsLeft > profileRight ? tabsLeft + offset - 4 : profileRight;
+        const availableWidth = rightLimit - title.left;
         const nameScale = compact ? Math.min(scale, Math.max(1, availableWidth / title.width)) : scale;
         settling.push(scaleIdentity(name, nameScale));
       }

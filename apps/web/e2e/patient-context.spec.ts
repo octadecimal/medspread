@@ -17,14 +17,20 @@ function scrollAndInspectAnimations(heading: Locator, target: 'top' | 'bottom') 
   }), target);
 }
 
-for (const viewport of [{ width: 1280, height: 480 }, { width: 390, height: 520 }, { width: 320, height: 520 }]) {
-  test.describe('Patient context at ' + viewport.width + 'px', () => {
+const desktopBreakpoint = { width: 992, height: 480 };
+for (const [viewport, name] of [
+  [{ width: 1280, height: 480 }, 'Avery Morgan'],
+  [desktopBreakpoint, 'Avery Morgan'],
+  [desktopBreakpoint, 'Alexandria Montgomery-Sutherland'],
+  [{ width: 390, height: 520 }, 'Avery Morgan'],
+  [{ width: 320, height: 520 }, 'Avery Morgan'],
+] as const) {
+  test.describe('Patient context at ' + viewport.width + 'px for ' + name, () => {
     test.use({ viewport, hasTouch: viewport.width < 500 });
 
     test('keeps identity, section navigation and date controls at the top while reading', async ({ page, trackPatient }, testInfo) => {
       await expect(await page.request.post('/api/auth/login', { data: { username: 'test.doctor', password: 'test' } })).toBeOK();
       const weekStart = '2026-12-01';
-      const name = 'Avery Morgan';
       const response = await page.request.post('/api/patients', {
         data: { name, password: 'test', medicationWindow: { start: '09:00', end: '18:00' }, idempotencyKey: randomUUID() },
       });
@@ -44,6 +50,7 @@ for (const viewport of [{ width: 1280, height: 480 }, { width: 390, height: 520 
       await expect(page.getByRole('tabpanel')).toContainText('Dec 7');
       expect(await heading.evaluate(element => element.closest('header')!.getAnimations({ subtree: true }).length)).toBe(0);
       const expandedTitle = await heading.evaluate(element => getComputedStyle(element).fontSize);
+      const expandedDateWidth = (await date.boundingBox())!.width;
       const documentHeight = await page.evaluate(() => document.documentElement.scrollHeight);
       expect(await scrollAndInspectAnimations(heading, 'bottom')).toEqual(expect.arrayContaining([
         expect.objectContaining({ duration: 320, transform: 'scale(1.28)' }),
@@ -55,7 +62,9 @@ for (const viewport of [{ width: 1280, height: 480 }, { width: 390, height: 520 
       const accessibilityTree = await page.getByRole('main').ariaSnapshot();
       expect(accessibilityTree).toContain('Patient default window');
       expect(accessibilityTree).toContain('Username ' + username);
-      expect(await heading.evaluate(element => element.scrollHeight - element.clientHeight)).toBeLessThan(3);
+      if (name === 'Avery Morgan') {
+        expect(await heading.evaluate(element => element.scrollHeight - element.clientHeight)).toBeLessThan(3);
+      }
       await expect(active).toBeInViewport({ ratio: 1 });
       await expect(date).toBeInViewport({ ratio: 1 });
       await expect(next).toBeInViewport({ ratio: 1 });
@@ -67,6 +76,20 @@ for (const viewport of [{ width: 1280, height: 480 }, { width: 390, height: 520 
       expect(Math.abs(dateCenter - todayCenter)).toBeLessThan(2);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewport.width);
       expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(documentHeight);
+      if (viewport.width >= 992) {
+        expect(dateBox.width).toBeGreaterThanOrEqual(expandedDateWidth - 1);
+        const positions = await heading.evaluate(async (element) => {
+          const header = element.closest('header')!;
+          await Promise.all(header.getAnimations({ subtree: true }).map(animation => animation.finished));
+          return { nameRight: element.getBoundingClientRect().right, headerBottom: header.getBoundingClientRect().bottom };
+        });
+        const tabStrip = (await tabs.boundingBox())!;
+        expect(tabStrip.x - positions.nameRight).toBeGreaterThanOrEqual(16);
+        expect(tabStrip.x - positions.nameRight).toBeLessThanOrEqual(28);
+        const lastTab = tabs.getByRole('tab', { name: 'Activity' });
+        await expect(lastTab).toBeInViewport({ ratio: 1 });
+        expect(Math.abs(tabStrip.y + tabStrip.height - positions.headerBottom)).toBeLessThan(1);
+      }
       await page.screenshot({ path: testInfo.outputPath('compact.png'), animations: 'disabled' });
 
       expect(await scrollAndInspectAnimations(heading, 'top')).toEqual(expect.arrayContaining([
