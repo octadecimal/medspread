@@ -80,7 +80,13 @@
   .patient-row-arrow { grid-column: -2; color: var(--ink-2); font-size: 1.25rem; }
   .patient-retry { padding: 0 1.25rem .625rem; text-align: right; }
 
+  .patient-context {
+    container-type: inline-size;
+    top: calc(var(--app-header-height, 0px) + env(safe-area-inset-top));
+  }
+  .patient-context-bar { display: flow-root; }
   .patient-day-header { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; margin-bottom: 1.25rem; }
+  .patient-profile { display: contents; }
   .patient-day-header .patient-avatar { width: 3rem; height: 3rem; font-size: 1rem; }
   .patient-heading-info { flex: 1 1 14rem; min-width: 0; }
   .patient-day-header .patient-heading { margin: 0; font-size: 2.125rem; overflow-wrap: anywhere; }
@@ -129,6 +135,93 @@
   .patient-stepper button:hover:enabled { background: var(--sunken); }
   .patient-stepper :focus-visible { z-index: 1; }
   .tabs.patient-tabs { gap: 0 .5rem; margin-bottom: 1rem; border-bottom: 1px solid var(--line); }
+
+  .patient-context[data-compact] { position: sticky; z-index: 5; }
+  .patient-context[data-compact] .patient-context-bar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "identity dates" "tabs tabs";
+    align-items: center;
+    gap: .125rem .625rem;
+    padding-block: .375rem .1875rem;
+    background: var(--paper);
+    box-shadow: 0 1px var(--line-strong), 0 8px 12px -10px rgb(24 33 31 / .2);
+  }
+  .patient-context[data-compact] .patient-day-header { display: contents; }
+  .patient-context[data-compact] .patient-profile {
+    grid-area: identity;
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+    min-width: 0;
+  }
+  .patient-context[data-compact] .patient-avatar { width: 1.75rem; height: 1.75rem; font-size: .6875rem; }
+  .patient-context[data-compact] .patient-heading {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    width: fit-content;
+    border-radius: .125rem;
+    font-size: 1.125rem;
+  }
+  .patient-context[data-compact] .patient-heading-meta { margin-top: 0; font-size: .75rem; }
+  .patient-context[data-compact] .patient-heading-meta > :not(.patient-archived) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+  }
+  .patient-context[data-compact] .patient-date-controls { grid-area: dates; flex-wrap: nowrap; min-width: 0; }
+  .patient-context[data-compact] .patient-stepper { min-width: 0; }
+  .patient-context[data-compact] .patient-date-controls > button { flex: none; }
+  .patient-context[data-compact] .tabs.patient-tabs {
+    grid-area: tabs;
+    flex-wrap: nowrap;
+    gap: 0 .125rem;
+    min-width: 0;
+    margin: 0;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    border: 0;
+  }
+  .patient-context[data-compact] .patient-tabs button { flex: none; padding-inline: .4375rem; }
+  .patient-context[data-compact] .patient-tabs button:focus-visible { outline-offset: -3px; }
+
+  @container (min-width: 60em) {
+    .patient-context[data-compact] .patient-context-bar {
+      grid-template-columns: fit-content(16rem) minmax(0, 1fr) max-content;
+      grid-template-areas: "identity tabs dates";
+      column-gap: 1.375rem;
+      padding-bottom: 0;
+    }
+    .patient-context[data-compact] .tabs.patient-tabs {
+      align-self: stretch;
+      align-items: stretch;
+      gap: 0 .25rem;
+    }
+    .patient-context[data-compact] .patient-tabs button {
+      min-height: 44px;
+      padding-inline: .625rem;
+    }
+  }
+  @container (60em <= width < 68em) {
+    .patient-context[data-compact] .patient-context-bar {
+      grid-template-columns: fit-content(11.5rem) minmax(0, 1fr) max-content;
+    }
+    .patient-context[data-compact] .tabs.patient-tabs { gap: 0 .125rem; }
+    .patient-context[data-compact] .patient-tabs button { padding-inline: .375rem; }
+  }
+  @container (max-width: 30em) {
+    .patient-context[data-compact] .patient-context-bar {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-areas: "identity" "dates" "tabs";
+    }
+  }
 
   @media (max-width: 48rem) {
     .patient-list .patient-list-labels { display: none; }
