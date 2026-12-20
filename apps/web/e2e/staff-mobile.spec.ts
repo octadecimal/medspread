@@ -58,15 +58,23 @@ test('staff navigation groups workflow routes and keeps the More account reachab
   expect(Math.abs(handoffBox.y - groupsBox.y)).toBeLessThanOrEqual(1);
   expect(Math.abs(roundsBox.width - (handoffBox.x + handoffBox.width - groupsBox.x))).toBeLessThanOrEqual(1);
   await expectNoOverflow();
-  const dailyPaths = [await rounds.getAttribute('href'), await groups.getAttribute('href'), '/staff/handoff'];
+  const patientSchedule = page.getByRole('main').getByRole('link', { name: patientName, exact: true });
+  const groupsLoaded = page.locator('.groups-session summary').or(page.getByText('No scheduled groups on this date.')).first();
+  const worklists = [
+    { path: await rounds.getAttribute('href'), loaded: patientSchedule },
+    { path: await groups.getAttribute('href'), loaded: groupsLoaded },
+    { path: '/staff/handoff', loaded: patientSchedule },
+  ];
   await page.getByRole('link', { name: 'View all requests' }).focus();
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
   await requests.click();
   await expect(page.getByRole('main')).toBeFocused();
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
-  for (const path of dailyPaths) {
+  for (const { path, loaded } of worklists) {
     await page.goto(path!);
     await expect(current).toHaveText('Today');
+    await expect(loaded).toBeVisible();
+    await expectNoOverflow();
   }
 
   await requests.click();
