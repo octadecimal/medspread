@@ -355,30 +355,20 @@ and given items, reassigned reminders, reconnect and live staff updates.
 
 ### Slice 9: Patient and staff requests
 
-- **Status:** in progress
+- **Status:** merged in #11
 - **Merge:** on green
 - **Depends on:** Slice 1
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/medspread/pull/3 (9dbba9c6bcb5bbd851978680b728680d138b8aca) on Dec 19, 2026.
+Patients choose a tile, compose one request and follow its progress in a status
+feed. Staff review request cards on Today and in the tabbed inbox.
 
-Mockup: [Patient · Requests, Staff · Today and Patterns](mockups/redesign/9.html)
+Rules:
 
-**Outcome** Both roles use the shared form and card styles with the assigned
-feed established in Slice 1.
-
-**Changes for members** Patients choose a tile, compose one request and follow
-its progress. Staff review cards in the dashboard and tabbed inbox.
-
-Own `requests/PatientRequests.tsx`, `requests/RequestList.tsx` and the card,
-tabs and inbox UI in `requests/StaffRequests.tsx`. Keep meal defaults, prep
-summary, real recipient selection, per-visitor decisions, batch ordering,
-filtering, request IDs, hashes and focus restoration. Never invent a staff
-recipient or mark a visitation batch “Approved” from the sample. Keep the
-actual visitor statuses and summary.
-
-**Verify** Run `requests` and `staff-mobile`. Check all composers, no recipients,
-mixed visitor decisions, keyboard tabs, completed filters and links, assigned
-versus all-staff counts and live updates across sessions.
+- Keep one composer open at a time and restore focus to its tile when it closes.
+- Use the actual recipient and each visitor's decision. Summarize the batch
+  from those decisions and keep visitor order within it.
+- Keep the assigned dashboard feed separate from the all-requests inbox.
+  Preserve the inbox filters, request links and keyboard navigation.
 
 ### Slice 10: Rounds, Groups and Shift handoff
 

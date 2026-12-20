@@ -1,7 +1,40 @@
 @layer components {
   .requests-list { overflow-wrap: anywhere; }
-  .requests-list li { display: grid; gap: .45rem; }
+  .requests-list > .request-row {
+    display: grid;
+    gap: .5rem;
+    padding: .875rem 1rem;
+    scroll-margin-block: 1rem;
+  }
+  .requests-list > .request-row + .request-row { border-top: 1px solid var(--line); }
+  .requests-list .request-row-heading,
+  .requests-list .request-row-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: .5rem;
+  }
+  .requests-list .request-row-heading { font-size: .875rem; }
+  .requests-list .request-row-heading strong { font-weight: 650; }
+  .requests-list .request-row-heading > * { min-width: 0; }
+  .requests-list .request-row-heading .status-tag { max-width: 100%; white-space: normal; }
+  .requests-list .request-row-footer,
+  .requests-list :is(.request-row, .visitor-row) > .muted { font-size: .8125rem; }
   .visitors-list { @apply grid gap-2; }
   .visitor-row { @apply grid justify-items-start gap-1 rounded-md border border-slate-200 p-2; }
   .visitor-row > div:first-child { width: 100%; }
+  :is(.requests-list, .request-composer) .visitor-row {
+    justify-items: stretch;
+    gap: .375rem;
+    padding: .5rem;
+    border: 1px solid var(--line);
+    border-radius: var(--r-sm);
+  }
+  .requests-list .request-reject { color: var(--rose-700); }
+  @media (max-width: 40rem), (pointer: coarse) {
+    .requests-list .request-row-footer button,
+    .requests-list .visitor-row button { min-height: 44px; width: 100%; }
+    .requests-list .visitor-row .actions { display: grid; }
+  }
 }
