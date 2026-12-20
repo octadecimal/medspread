@@ -55,6 +55,7 @@
   .patient-given { grid-column: 2; font-size: .875rem; font-weight: 600; font-variant-numeric: tabular-nums; }
   .patient-exceptions { grid-column: 3; display: flex; flex-wrap: wrap; gap: .25rem; }
   .patient-row-state { grid-column: 1 / -1; justify-self: start; color: var(--ink-2); font-size: .875rem; }
+  .patient-attention { color: var(--ember-700); font-size: .75rem; }
   .patient-list .patient-attention {
     padding: .1875rem .5rem;
     border-radius: var(--r-full);
@@ -63,6 +64,16 @@
     font-size: .8125rem;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
+  }
+  .patient-list .patient-attention::before {
+    content: "";
+    display: inline-block;
+    width: .375em;
+    height: .375em;
+    margin-inline-end: .375em;
+    border-radius: var(--r-full);
+    background: currentColor;
+    vertical-align: .125em;
   }
   .patient-list .patient-attention[data-tone="missed"] { color: var(--rose-700); background: var(--rose-100); }
   .patient-list .patient-attention[data-tone="refused"] { color: var(--plum-700); background: var(--plum-100); }

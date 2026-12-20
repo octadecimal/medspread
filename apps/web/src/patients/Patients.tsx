@@ -37,9 +37,7 @@ function PatientInitials({ name }: { name: string }) {
   return <span className="patient-avatar" aria-hidden="true">{initials}</span>;
 }
 
-function DoseProgress({ day, window, now }: {
-  day: Immutable<DaySummary>; window: ClinicSettings['medicationWindow']; now: number;
-}) {
+function DoseProgress({ day, now }: { day: Immutable<DaySummary>; now: number }) {
   const { doses, given, attention } = summarizeDoses(day);
   const dots = doses.map(({ obligation, status }, index) => {
     const when = obligation?.currentPlannedAt ? Date.parse(obligation.currentPlannedAt) : Infinity;
@@ -47,7 +45,7 @@ function DoseProgress({ day, window, now }: {
   });
   const late = dots.filter(({ node }) => node === 'overdue').length;
   return <>
-    <DaySpread date={day.date} timezone={day.timezone} window={window} doses={dots} now={now} />
+    <DaySpread date={day.date} timezone={day.timezone} doses={dots} now={now} />
     <span className="patient-given">{doses.length ? `${given} of ${doses.length} given` : 'No doses'}</span>
     {(late > 0 || attention.length > 0) && <span className="patient-exceptions">
       {late > 0 && <span className="patient-attention">{late} past planned time</span>}
@@ -57,8 +55,8 @@ function DoseProgress({ day, window, now }: {
   </>;
 }
 
-const PatientRow = memo(function PatientRow({ patient, today, clinic, clinicStatus, revision, summary, batchLoading, now }: {
-  patient: Patient; today: string; clinic: ClinicSettings | null; clinicStatus: string; revision: number;
+const PatientRow = memo(function PatientRow({ patient, today, clinicStatus, revision, summary, batchLoading, now }: {
+  patient: Patient; today: string; clinicStatus: string; revision: number;
   summary?: Immutable<PatientDaySummary>; batchLoading: boolean; now: number;
 }) {
   const archived = Boolean(patient.archivedAt);
@@ -92,9 +90,9 @@ const PatientRow = memo(function PatientRow({ patient, today, clinic, clinicStat
         {archived ? <span className="patient-row-state">Archived</span>
           : !today ? <span className="patient-row-state">{clinicStatus}</span>
           : loading ? <span className="patient-row-state">Loading doses…</span>
-          : missing ? <span className="patient-row-state patient-attention">No schedule yet</span>
+          : missing ? <span className="patient-row-state">No schedule yet</span>
           : unavailable ? <span className="patient-row-state patient-attention">Dose summary unavailable</span>
-          : day && clinic && <DoseProgress day={day} window={patient.medicationWindow ?? clinic.medicationWindow} now={now} />}
+          : day && <DoseProgress day={day} now={now} />}
       </div>
       <span className="patient-row-arrow" aria-hidden="true">›</span>
     </Link>
@@ -107,8 +105,8 @@ const PatientRow = memo(function PatientRow({ patient, today, clinic, clinicStat
   </li>;
 });
 
-function PatientRows({ rows, today, clinic, clinicStatus, dayRevisions, now }: {
-  rows: readonly Patient[]; today: string; clinic: ClinicSettings | null; clinicStatus: string;
+function PatientRows({ rows, today, clinicStatus, dayRevisions, now }: {
+  rows: readonly Patient[]; today: string; clinicStatus: string;
   dayRevisions: Record<string, number>; now: number;
 }) {
   const path = '/patient-day-summaries?date=' + today;
@@ -119,7 +117,7 @@ function PatientRows({ rows, today, clinic, clinicStatus, dayRevisions, now }: {
   const summaries = useMemo(() => new Map(results.map((summary) => [summary.patientId, summary])), [results]);
   return <ul aria-label="Patients">
     {rows.map((row) => <PatientRow key={row.id} patient={row} today={today}
-      clinic={clinic} clinicStatus={clinicStatus} now={now} revision={dayRevisions[row.id] ?? 0}
+      clinicStatus={clinicStatus} now={now} revision={dayRevisions[row.id] ?? 0}
       batchLoading={!row.archivedAt && loading} summary={loading || failure ? undefined : summaries.get(row.id)} />)}
   </ul>;
 }
@@ -132,6 +130,10 @@ function PatientForm({ patient, reload, onSaved, onCancel }: {
 }) {
   const write = useRecordWrite(reload);
   const [original] = useState(patient);
+  const nameField = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!original) nameField.current?.focus();
+  }, [original]);
   const [name, setName] = useState(original?.name ?? '');
   const [customUsername, setCustomUsername] = useState<string>();
   const usernameHint = useId();
@@ -160,7 +162,7 @@ function PatientForm({ patient, reload, onSaved, onCancel }: {
     <form className="card" onSubmit={(event) => void save(event)}>
       <h2>{patient ? 'Edit patient defaults' : 'Add patient'}</h2>
       <div className="fields">
-        <label className="wide">Patient name<input name="name" value={name} onChange={(event) => setName(event.target.value)} required /></label>
+        <label className="wide">Patient name<input ref={nameField} name="name" value={name} onChange={(event) => setName(event.target.value)} required /></label>
         {!original && <>
           <label>Username
             <input name="username" autoComplete="off" autoCapitalize="none" spellCheck={false} aria-describedby={usernameHint}
@@ -401,7 +403,7 @@ export function Patients() {
           <div className="patient-list-labels" aria-hidden="true">
             <span>Patient</span><span>Today’s spread</span><span>Progress</span><span>Exceptions</span>
           </div>
-          <PatientRows rows={rows} today={today} clinic={settings} clinicStatus={clinicStatus} dayRevisions={dayRevisions} now={now} />
+          <PatientRows rows={rows} today={today} clinicStatus={clinicStatus} dayRevisions={dayRevisions} now={now} />
         </section>
       </>}
     </div>

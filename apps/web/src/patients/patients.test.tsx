@@ -206,6 +206,39 @@ const todayPlan: DayPlan = {
   scheduleStatus: 'draft', scheduleFrom: null,
 };
 
+it('focuses the name field when Add patient is activated from a populated list', async () => {
+  const user = userEvent.setup();
+  renderPatientRoute('/patients');
+  await screen.findByRole('link', { name: 'First Example' });
+  screen.getByRole('button', { name: 'Add patient' }).focus();
+  await user.keyboard('{Enter}');
+  expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Patient name' }));
+  await user.keyboard('{Tab}');
+  expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Username' }));
+});
+
+it.each([
+  ['Clinic', null, '8:00 AM – 7:00 PM'],
+  ['Patient', { start: '09:00', end: '17:00' }, '9:00 AM – 5:00 PM'],
+])('shows the %s default after stepping away from a loaded daily override', async (source, medicationWindow, hours) => {
+  const user = userEvent.setup();
+  stubSignedInFetch(vi.fn<typeof fetch>(async (input) => {
+    switch (String(input)) {
+      case '/api/patients': return Response.json([{ ...examplePatient, medicationWindow }]);
+      case '/api/clinic-settings': return Response.json(clinic);
+      case '/api/patients/patient/days/2026-11-24': return Response.json({
+        ...todayPlan, windowSource: 'day', medicationWindow: { start: '10:00', end: '16:00' },
+      });
+      default: return new Response(null, { status: 404 });
+    }
+  }));
+  render(<MemoryRouter initialEntries={['/patients/patient/schedule?date=2026-11-24']}><App /></MemoryRouter>);
+  await screen.findByText('Daily window 10:00 AM – 4:00 PM');
+  await user.click(screen.getByRole('button', { name: 'Next day' }));
+  expect(await screen.findByText(source + ' default window ' + hours)).toBeTruthy();
+  expect(screen.queryByText('Daily window 10:00 AM – 4:00 PM')).toBeNull();
+});
+
 it('summarizes the clinic date, effective outcomes and overlapping carryovers', async () => {
   vi.setSystemTime(new Date('2026-11-25T02:00:00Z'));
   const requests = vi.fn<typeof fetch>(async (input) => {
@@ -218,7 +251,9 @@ it('summarizes the clinic date, effective outcomes and overlapping carryovers', 
         { ...obligation('pending', 'pending'), currentPlannedAt: '2026-11-24T20:00:00Z' },
         obligation('delayed', 'delayed'), obligation('missed', 'missed'),
         obligation('refused', 'refused'), obligation('cancelled', 'cancelled')],
-      scheduledCarryovers: [{ ownerDayId: 'prior', obligation: obligation('carried', 'delayed') }],
+      scheduledCarryovers: [{ ownerDayId: 'prior', obligation: {
+        ...obligation('carried', 'delayed'), currentPlannedAt: '2026-11-24T15:00:00Z',
+      } }],
       receivedAdministrations: [{ ownerDayId: 'prior', obligationId: 'carried', eventId: 'event', medication,
         occurredAt: '2026-11-24T15:00:00Z' }],
     } satisfies DayPlan }]);
@@ -229,7 +264,7 @@ it('summarizes the clinic date, effective outcomes and overlapping carryovers', 
   await screen.findByRole('heading', { name: 'Today, November 24, 2026' });
   const row = within(screen.getByRole('link', { name: 'Example patient' }));
   expect(await row.findByText('2 of 6 given')).toBeTruthy();
-  expect(row.getByRole('img', { name: /2 timed doses.*1 given.*1 past planned time.*4 without a planned slot/ })).toBeTruthy();
+  expect(row.getByRole('img', { name: /Planned placements 7:00 AM to 12:00 PM.*3 timed doses.*2 given.*1 past planned time.*3 without a planned slot/ })).toBeTruthy();
   for (const exception of ['1 past planned time', '1 delayed', '1 missed', '1 refused', 'Schedule needs updating']) {
     expect(row.getByText(exception)).toBeTruthy();
   }

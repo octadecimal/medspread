@@ -207,6 +207,7 @@ Rules:
 - Keep directory progress on the existing batched summaries and patient-scoped
   retry. Preserve the scheduled placement of a dose when an effective outcome
   arrived from another day, and retain the count when placement is unavailable.
+  Scale the directory spread to known placements when the daily window is absent.
 - Use the workspace's loaded window when known. Label the patient or clinic
   default when the selected day has no loaded window.
 - Keep date and tab selection in the URL, and preserve editor drafts across
