@@ -125,7 +125,7 @@ export function useWebNotifications(
           if (signal.aborted || !notification?.title) return;
           void registration.showNotification(notification.title, {
             ...(notification.body !== undefined && { body: notification.body }),
-            icon: '/medspread-icon.png',
+            icon: '/icons/medspread-192.png',
             tag: messageId,
             data: { medspread: data },
           }).catch(failure);
