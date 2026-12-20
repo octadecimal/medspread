@@ -1,0 +1,82 @@
+.groups-page {
+  overflow-wrap: anywhere;
+}
+
+.groups-page .groups-date {
+  width: fit-content;
+  max-width: 100%;
+  margin-bottom: 1rem;
+}
+
+.groups-page .groups-session summary {
+  cursor: pointer;
+  padding-block: .25rem;
+}
+
+.groups-page .groups-time {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: .25rem .75rem;
+  max-width: 100%;
+}
+
+.groups-page .groups-time time {
+  font: 500 1.375rem var(--serif);
+  font-variant-numeric: tabular-nums;
+}
+
+.groups-page .groups-session summary strong {
+  display: block;
+  margin-top: .25rem;
+}
+
+.groups-page .groups-roster > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: .5rem 1rem;
+  border-top: 1px solid var(--line);
+  padding-block: .75rem;
+}
+
+.groups-page .groups-roster a {
+  align-self: center;
+  color: var(--pine-700);
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: .15em;
+}
+
+.groups-page .groups-attendance {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: .5rem;
+  max-width: 100%;
+}
+
+.groups-page .groups-notice {
+  margin-bottom: .75rem;
+  padding: .75rem;
+  border-radius: var(--r-md);
+  color: var(--pine-700);
+  background: var(--pine-50);
+}
+
+@media (max-width: 40rem), (pointer: coarse) {
+  .groups-page .groups-attendance,
+  .groups-page .groups-attendance :is(label, select, button) {
+    width: 100%;
+  }
+
+  .groups-page :is(summary, select, button, input, .groups-roster a) {
+    min-height: 44px;
+  }
+
+  .groups-page .groups-roster a {
+    display: inline-flex;
+    align-items: center;
+  }
+}

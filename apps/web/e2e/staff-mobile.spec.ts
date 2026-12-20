@@ -67,6 +67,7 @@ test('staff navigation groups workflow routes and keeps the More account reachab
   for (const path of dailyPaths) {
     await page.goto(path!);
     await expect(current).toHaveText('Today');
+    await expectNoOverflow();
   }
 
   await requests.click();

@@ -63,7 +63,15 @@ test('walks through a realistic seeded clinic shift and overnight handoff', asyn
     await expect(page.getByRole('heading', { name: 'Medication rounds' })).toBeVisible();
     const devonDose = page.getByRole('listitem').filter({ hasText: 'Devon Ramirez' }).filter({ hasText: 'Hydroxyzine' });
     await expect(devonDose).toHaveCount(2);
-    await expect(devonDose.first().getByRole('button', { name: /Record outcome for Devon Ramirez/ })).toBeEnabled();
+    const record = devonDose.first().getByRole('button', { name: /Record outcome for Devon Ramirez/ });
+    await expect(record).toBeEnabled();
+    await record.focus();
+    await page.keyboard.press('Enter');
+    const outcomeDialog = page.getByRole('dialog');
+    await expect(outcomeDialog.getByRole('button', { name: 'Save outcome' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(outcomeDialog).toBeHidden();
+    await expect(page.getByRole('heading', { name: 'Medication rounds' })).toBeFocused();
     const date = await page.getByLabel('Clinic date').inputValue();
 
     await page.getByRole('link', { name: 'Back to Today' }).click();

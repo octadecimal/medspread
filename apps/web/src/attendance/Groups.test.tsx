@@ -34,7 +34,10 @@ it('opens the clinic group roster from Today and saves a participant outcome bef
   render(<MemoryRouter initialEntries={['/']}><App /></MemoryRouter>);
   await user.click(await screen.findByRole('link', { name: 'Groups' }));
   await screen.findByRole('heading', { name: 'Groups' });
-  await user.click(await screen.findByText(/^9:00 AM · 45 min/));
+  const time = await screen.findByText('9:00 AM');
+  expect(time.getAttribute('datetime')).toBe('09:00');
+  expect(within(time.closest('summary')!).getByText('45 min · ' + timezone)).toBeTruthy();
+  await user.click(time);
   const outcome = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Attendance for Ada Example' });
   await user.selectOptions(outcome, 'attended');
   await user.click(screen.getByRole('button', { name: 'Save attendance for Ada Example' }));
@@ -68,11 +71,11 @@ it('reloads a stale roster so the participant can be reviewed in the moved group
     return Response.json([]);
   });
   render(<MemoryRouter initialEntries={['/staff/groups?date=' + date]}><App /></MemoryRouter>);
-  await user.click(await screen.findByText(/^9:00 AM · 45 min/));
+  await user.click(await screen.findByText('9:00 AM'));
   await user.selectOptions(screen.getByRole('combobox', { name: 'Attendance for Ada Example' }), 'missed');
   await user.click(screen.getByRole('button', { name: 'Save attendance for Ada Example' }));
   expect((await screen.findByRole('alert')).textContent).toContain('Group assignment changed.');
-  await user.click(await screen.findByText(/^10:00 AM · 45 min/));
+  await user.click(await screen.findByText('10:00 AM'));
   const roster = screen.getByRole('list', { name: 'Expected participants' });
   expect(within(roster).getByRole<HTMLSelectElement>('combobox', { name: 'Attendance for Ada Example' }).value).toBe('');
 });

@@ -143,6 +143,18 @@ it('browses another clinic date and links to the owner schedule on that date', a
   expect(screen.queryByText(/Extra tablet/)).toBeNull();
 });
 
+it('keeps pending doses actionable and distinguishes overdue, delayed and future work', async () => {
+  setup(() => ({ ...amara, obligations: [first, { ...first, id: 'delayed', status: 'delayed' }, next] }),
+    undefined, '/staff/rounds?date=' + date);
+  const early = within(await screen.findByRole('region', { name: '8:00 AM' }));
+  expect(early.queryByText('Pending')).toBeNull();
+  expect(early.getByText('Delayed')).toBeTruthy();
+  expect(early.getByText('Past planned time · 1 h')).toBeTruthy();
+  expect(early.getAllByRole('button', { name: /Record outcome/ })).toHaveLength(2);
+  const later = within(screen.getByRole('region', { name: '12:00 PM' }));
+  expect(later.getByText('In 3 h')).toBeTruthy();
+});
+
 it.each([
   { scenario: 'a clean save', stale: false, retry: false },
   { scenario: 'a stale outcome write', stale: true, retry: false },
