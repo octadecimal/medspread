@@ -114,8 +114,10 @@ findings before merging on the current green head (Decision 4).
 
 ### Slice 1: Shared styles, day components and navigation
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/medspread/pull/3 (9dbba9c6bcb5bbd851978680b728680d138b8aca) on Dec 19, 2026.
 
 Mockup: [Direction, Patterns, Staff · Patient day and Patient · My Day](mockups/redesign/1.html)
 
@@ -197,9 +199,11 @@ doses, events, missing times, DST transitions and a date other than today.
 
 ### Slice 2: Sign-in and account settings
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 1
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/medspread/pull/3 (9dbba9c6bcb5bbd851978680b728680d138b8aca) on Dec 19, 2026.
 
 Mockup: [Sign in and Patterns · Form](mockups/redesign/2.html)
 
@@ -222,9 +226,11 @@ Save a timezone and verify the header updates immediately across navigation.
 
 ### Slice 3: Staff Today
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 1
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/medspread/pull/3 (9dbba9c6bcb5bbd851978680b728680d138b8aca) on Dec 19, 2026.
 
 Mockup: [Staff · Today](mockups/redesign/3.html)
 
@@ -254,9 +260,11 @@ carryovers, both link destinations and request updates in the right rail.
 
 ### Slice 4: Patients list, patient header and navigation
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 1
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/medspread/pull/3 (9dbba9c6bcb5bbd851978680b728680d138b8aca) on Dec 19, 2026.
 
 Mockup: [Patterns · List of people and Staff · Patient day](mockups/redesign/4.html)
 
@@ -278,9 +286,11 @@ and draft preservation across all six tabs.
 
 ### Slice 5: One actionable staff day and outcome dialogs
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 1
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/medspread/pull/3 (9dbba9c6bcb5bbd851978680b728680d138b8aca) on Dec 19, 2026.
 
 Mockup: [Staff · Patient day, Patterns · Dialog and Preview changes](mockups/redesign/5.html)
 
@@ -322,9 +332,11 @@ history, corrections, dialog dismissal and focus after a trigger disappears.
 
 ### Slice 6: Preview changes and schedule review
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 1
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/medspread/pull/3 (9dbba9c6bcb5bbd851978680b728680d138b8aca) on Dec 19, 2026.
 
 Mockup: [Staff · Preview changes, Staff · Patient day and Patterns · Dialog](mockups/redesign/6.html)
 
@@ -351,9 +363,11 @@ reach the correct heading, dose or editor.
 
 ### Slice 7: Patient Week and Activity
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 1
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/medspread/pull/3 (9dbba9c6bcb5bbd851978680b728680d138b8aca) on Dec 19, 2026.
 
 Mockup: [Staff · Week and Patterns](mockups/redesign/7.html)
 
@@ -375,9 +389,11 @@ loading more history and following a dose link.
 
 ### Slice 8: Patient My Day
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 1
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/medspread/pull/3 (9dbba9c6bcb5bbd851978680b728680d138b8aca) on Dec 19, 2026.
 
 Mockup: [Patient · My Day](mockups/redesign/8.html)
 
@@ -404,9 +420,11 @@ and given items, reassigned reminders, reconnect and live staff updates.
 
 ### Slice 9: Patient and staff requests
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 1
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/medspread/pull/3 (9dbba9c6bcb5bbd851978680b728680d138b8aca) on Dec 19, 2026.
 
 Mockup: [Patient · Requests, Staff · Today and Patterns](mockups/redesign/9.html)
 
@@ -429,9 +447,11 @@ versus all-staff counts and live updates across sessions.
 
 ### Slice 10: Rounds, Groups and Shift handoff
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 1
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/medspread/pull/3 (9dbba9c6bcb5bbd851978680b728680d138b8aca) on Dec 19, 2026.
 
 Mockup: [Staff · Rounds and Today · Coming up](mockups/redesign/10.html)
 
@@ -453,9 +473,11 @@ data, refresh and schedule links on touch and keyboard.
 
 ### Slice 11: Catalogs, scheduled events and patient editors
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 1
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/medspread/pull/3 (9dbba9c6bcb5bbd851978680b728680d138b8aca) on Dec 19, 2026.
 
 Mockup: [Patterns · List of things and Form](mockups/redesign/11.html)
 
