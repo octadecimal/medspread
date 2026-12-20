@@ -52,11 +52,11 @@ function PasswordForm({ accounts }: { accounts?: ReadonlyArray<AuthAccount> }) {
     }
   }
 
-  return <section className="card" aria-labelledby={heading}>
+  return <section className="card account-card" aria-labelledby={heading}>
     <h2 id={heading}>{reset ? 'Reset an account password' : 'Change password'}</h2>
-    <form className="editor mt-2" onSubmit={submit} onChange={() => { setSuccess(false); setFailure(''); }}>
-      <fieldset disabled={busy}>
-        <div className="fields">
+    <form className="editor" onSubmit={submit} onChange={() => { setSuccess(false); setFailure(''); }}>
+      <fieldset className="grid gap-3" disabled={busy}>
+        <div className="fields account-fields">
           {accounts ? <label className="wide max-w-[28rem]">Account
             <select name="username" defaultValue="" required>
               <option value="" disabled>Choose an account</option>
@@ -79,7 +79,7 @@ function PasswordForm({ accounts }: { accounts?: ReadonlyArray<AuthAccount> }) {
         <p className="muted">Use at least {newPasswordMinLength} characters.</p>
         {reset && <p className="muted">Resetting the password signs this account out on all devices.</p>}
         {failure && <p className="error" role="alert">{failure}</p>}
-        <div className="actions">
+        <div className="account-actions">
           <button className="primary" type="submit">{reset ? 'Reset password' : 'Change password'}</button>
           {success && <span role="status">{reset ? 'Password reset.' : 'Password changed.'}</span>}
         </div>

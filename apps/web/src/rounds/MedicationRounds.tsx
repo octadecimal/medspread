@@ -9,18 +9,27 @@ import { AdministrationDialog } from '../days/administration-dialog';
 import { plannedTime, sameTimeZone } from '../days/clinic-time';
 import { DayDialog } from '../days/day-dialog';
 import { clinicDate, useDay } from '../days/day-store';
+import { useDisplayClock } from '../days/display-clock';
 import { doseHeadingId, statusLabels } from '../days/dose-checklist';
 import { ScheduleProblems } from '../days/schedule-problems';
 import { useScheduleUpdates } from '../days/schedule-updates';
 import { patientUrl } from '../patients/patient-tabs';
-
-const linkClass = 'font-semibold text-blue-800 underline';
+import './MedicationRounds.css';
 
 type RoundDose = { patient: Patient; dose: DaySummaryObligation; timezone: string };
 type RoundSelection = Omit<RoundDose, 'timezone'> & { trigger: HTMLElement; attempt: number };
 
 function outstanding(status: DaySummaryObligation['status']) {
   return status === 'pending' || status === 'delayed';
+}
+
+function roundTiming(time: number, now: number, today: boolean) {
+  if (!today) return time < now ? 'Past planned time' : '';
+  const minutes = time < now ? Math.floor((now - time) / 60_000) : Math.ceil((time - now) / 60_000);
+  const duration = [minutes >= 60 && Math.floor(minutes / 60) + ' h', minutes % 60 && (minutes % 60) + ' min']
+    .filter(Boolean).join(' ');
+  if (time < now) return duration ? 'Past planned time · ' + duration : 'Past planned time';
+  return duration ? 'In ' + duration : 'Due now';
 }
 
 function roundRows(patients: readonly Patient[], summaries: Immutable<PatientDaySummary[]>, date: string, timezone: string) {
@@ -122,28 +131,37 @@ function RoundsForDate({ date, timezone, locked, setLocked }: {
   const { times, issues, unscheduled } = roundRows(
     roster.data.get({ noproxy: true }), summaries.data.get({ noproxy: true }), date, timezone,
   );
+  const now = useDisplayClock(timezone, date, times.map(([, { time }]) => time).filter(Number.isFinite));
+  const today = date === clinicDate(timezone, new Date(now));
 
   function refresh() {
     roster.retry();
     summaries.retry();
   }
 
-  function renderDoses(rows: RoundDose[]) {
-    return <ul className="daily-list text-sm">
+  function renderDoses(rows: RoundDose[], heading: string, late = false) {
+    return <ul className="rounds-list">
       {rows.map(({ patient, dose, timezone: localZone }) => {
         const { name, strengthForm } = dose.medication.rules;
         const savedZone = !dose.currentPlannedAt && localZone !== timezone ? localZone : '';
-        return <li key={dose.id}>
-          <div className="dose-heading">
-            <Link className={linkClass + ' min-w-0 wrap-anywhere'} to={patientUrl(patient.id, 'Schedule', date) + '#' + encodeURIComponent(doseHeadingId(dose.id))}>
-              {patient.name}
-            </Link>
-            <span className="status-tag shrink-0 text-xs font-semibold" data-status={dose.status}>{statusLabels[dose.status]}</span>
+        const pending = dose.status === 'pending';
+        const statusId = 'round-status-' + dose.id;
+        return <li key={dose.id} className="rounds-dose">
+          <div className="rounds-dose-details">
+            <div className="rounds-person">
+              <span className="rounds-avatar" aria-hidden="true">{patient.name.trim().split(/\s+/).slice(0, 2).map((part) => Array.from(part)[0]).join('').toUpperCase()}</span>
+              <Link to={patientUrl(patient.id, 'Schedule', date) + '#' + encodeURIComponent(doseHeadingId(dose.id))}>
+                {patient.name}
+              </Link>
+            </div>
+            <p className="muted">{[name, strengthForm, 'Dose ' + dose.ordinal, savedZone].filter(Boolean).join(' · ')}</p>
           </div>
-          <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-            <p className="min-w-0 grow basis-48 wrap-anywhere">{[name, strengthForm, 'Dose ' + dose.ordinal, savedZone].filter(Boolean).join(' · ')}</p>
-            {outstanding(dose.status) && <button type="button" className="min-h-9 px-2 py-1 text-xs"
+          <div className="rounds-dose-action">
+            {pending ? <span id={statusId} className="sr-only">No outcome recorded</span>
+              : <span id={statusId} className="status-tag" data-status={dose.status}>{statusLabels[dose.status]}</span>}
+            {outstanding(dose.status) && <button type="button" className={late ? 'primary' : undefined}
               aria-label={['Record outcome for ' + patient.name, name, 'Dose ' + dose.ordinal].join(' · ')}
+              aria-describedby={statusId + ' ' + heading}
               disabled={locked || loading} onClick={(event) => {
                 setLocked(true);
                 setSelected({ patient, dose, trigger: event.currentTarget, attempt: (selected?.attempt ?? 0) + 1 });
@@ -166,23 +184,33 @@ function RoundsForDate({ date, timezone, locked, setLocked }: {
       {times.map(([key, { time, timezone: displayZone, rows }]) => {
         const instant = new Date(time).toISOString();
         const heading = 'round-' + key;
-        return <section key={key} className="card" aria-labelledby={heading}>
-          <h2 id={heading} className="border-b border-slate-200 pb-2 font-bold wrap-anywhere"><time dateTime={instant}>{plannedTime(instant, date, displayZone)}</time>
-            {displayZone !== timezone && <> · <span className="muted text-xs font-medium">{displayZone}</span></>}
-          </h2>
-          {renderDoses(rows)}
+        const left = rows.filter(({ dose }) => outstanding(dose.status)).length;
+        const late = left > 0 && time < now;
+        const total = rows.filter(({ dose }) => dose.status !== 'cancelled').length;
+        const timing = left ? roundTiming(time, now, today) : '';
+        return <section key={key} aria-labelledby={heading}>
+          <div className="rounds-time">
+            <h2 id={heading}><time dateTime={instant}>{plannedTime(instant, date, displayZone)}</time>
+              {displayZone !== timezone && <> · <span className="muted">{displayZone}</span></>}
+            </h2>
+            {total > 0 && <span className="muted">{left} of {total} left</span>}
+            {timing && <span className={late ? 'status-tag' : 'muted'} data-status={late ? 'delayed' : undefined}>
+              {timing}
+            </span>}
+          </div>
+          <div className="card rounds-card" data-late={late}>{renderDoses(rows, heading, late)}</div>
         </section>;
       })}
       {!loading && !times.length && <p className="muted">No planned times on the available schedules.</p>}
-      {!!unscheduled.length && <section className="card" aria-labelledby="unscheduled-doses">
-        <h2 id="unscheduled-doses" className="border-b border-slate-200 pb-2">Unscheduled doses</h2>
-        {renderDoses(unscheduled)}
+      {!!unscheduled.length && <section aria-labelledby="unscheduled-doses">
+        <div className="rounds-time"><h2 id="unscheduled-doses">Unscheduled doses</h2></div>
+        <div className="card rounds-card">{renderDoses(unscheduled, 'unscheduled-doses')}</div>
       </section>}
       {!loading && !!issues.length && <section className="card" aria-labelledby="rounds-schedule-issues">
         <h2 id="rounds-schedule-issues">Schedules missing or unavailable</h2>
-        <ul className="daily-list">
+        <ul className="rounds-list">
           {issues.map(({ patient, issue }) => <li key={patient.id}>
-            <Link className={linkClass} to={patientUrl(patient.id, 'Schedule', date)}>{patient.name}</Link>
+            <Link to={patientUrl(patient.id, 'Schedule', date)}>{patient.name}</Link>
             <p className="patient-attention">{issue}</p>
           </li>)}
         </ul>
@@ -205,7 +233,7 @@ export function MedicationRounds() {
   } catch {
     // The selected date did not parse.
   }
-  return <>
+  return <div className="rounds-page">
     <div className="page-heading">
       <h1 id="dose-checklist-heading" ref={heading} tabIndex={-1}>Medication rounds</h1>
       <Link className="nav-link" to="/">Back to Today</Link>
@@ -220,5 +248,5 @@ export function MedicationRounds() {
       : !timezone ? <LoadError message={'Clinic settings could not be loaded. ' + settings.failure.get()} retry={settings.retry} />
         : valid ? <RoundsForDate key={date} date={date} timezone={timezone} locked={locked} setLocked={setLocked} />
           : <p role="alert" className="error">Choose a valid clinic date.</p>}
-  </>;
+  </div>;
 }

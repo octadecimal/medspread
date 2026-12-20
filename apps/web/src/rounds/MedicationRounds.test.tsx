@@ -39,7 +39,7 @@ const amara: DayPlan = {
 
 function setup(
   getDay = () => amara, handle?: (path: string, options?: RequestInit) => Response | Promise<Response>, entry = '/',
-  historical?: DayPlan,
+  historical?: DayPlan, failSummary?: () => Response | undefined,
 ) {
   const request = vi.fn<typeof fetch>(async (input, options) => {
     const path = String(input);
@@ -56,7 +56,7 @@ function setup(
     ] : [{
       patientId: 'amara', day: { ...amara, date: previousDate, obligations: [dose('Last dose', null)] },
     }]);
-    if (path === '/api/patient-day-summaries?date=' + date) return Response.json([
+    if (path === '/api/patient-day-summaries?date=' + date) return failSummary?.() ?? Response.json([
       { patientId: 'amara', day: getDay() },
       { patientId: 'basil', day: { ...amara, obligations: [dose('Same time', '16:00', 'refused'), dose('Early', '15:00')] } },
       { patientId: 'missing', issue: 'No schedule yet' },
@@ -91,6 +91,8 @@ it('shows historical rounds in the saved day timezone and keeps doses with the s
   const west = within(screen.getByRole('region', { name: '8:00 AM' }));
   expect(east.getByRole('link', { name: 'Amara' })).toBeTruthy();
   expect(west.getByRole('link', { name: 'Basil' })).toBeTruthy();
+  expect(east.getByText('Past planned time')).toBeTruthy();
+  expect(east.queryByText(/Past planned time ·/)).toBeNull();
   expect(east.queryByRole('link', { name: 'Basil' })).toBeNull();
   expect(screen.getAllByRole('heading', { level: 2 }).slice(0, 3).map((heading) =>
     heading.querySelector('time')?.dateTime)).toEqual([
@@ -141,6 +143,31 @@ it('browses another clinic date and links to the owner schedule on that date', a
   expect(unscheduled.getByRole('link', { name: 'Amara' }).getAttribute('href'))
     .toBe('/patients/amara/schedule?date=' + previousDate + '#dose-Last%20dose');
   expect(screen.queryByText(/Extra tablet/)).toBeNull();
+});
+
+it('keeps pending doses actionable and distinguishes overdue, delayed and future work', async () => {
+  setup(() => ({ ...amara, obligations: [first, { ...first, id: 'delayed', status: 'delayed' },
+    { ...first, id: 'cancelled', status: 'cancelled' }, next] }),
+    undefined, '/staff/rounds?date=' + date);
+  const early = within(await screen.findByRole('region', { name: '8:00 AM' }));
+  expect(early.queryByText('Pending')).toBeNull();
+  expect(early.getByText('Delayed')).toBeTruthy();
+  expect(early.getByText('Cancelled')).toBeTruthy();
+  expect(early.getByText('2 of 3 left')).toBeTruthy();
+  expect(early.getByText('Past planned time · 1 h')).toBeTruthy();
+  expect(early.getAllByRole('button', { name: /Record outcome/ })).toHaveLength(2);
+  const later = within(screen.getByRole('region', { name: '12:00 PM' }));
+  expect(later.getByText('In 3 h')).toBeTruthy();
+});
+
+it('retries an unavailable rounds summary with Refresh rounds', async () => {
+  let attempts = 0;
+  const { user } = setup(undefined, undefined, '/staff/rounds?date=' + date, undefined, () => attempts++ === 0
+    ? Response.json({ message: 'Summary unavailable.' }, { status: 503 }) : undefined);
+  expect((await screen.findByRole('alert')).textContent).toContain('Summary unavailable.');
+  await user.click(screen.getByRole('button', { name: 'Refresh rounds' }));
+  expect(await screen.findByRole('region', { name: '8:00 AM' })).toBeTruthy();
+  expect(screen.queryByRole('alert')).toBeNull();
 });
 
 it.each([
