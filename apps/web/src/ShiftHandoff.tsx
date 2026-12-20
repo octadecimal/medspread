@@ -10,8 +10,8 @@ import { clinicDate } from './days/day-store';
 import { doseHeadingId } from './days/dose-checklist';
 import { patientUrl } from './patients/patient-tabs';
 import { groupRequests, requestStatusLabel, visitationRowId, VisitorDetails } from './requests/RequestList';
+import './ShiftHandoff.css';
 
-const linkClass = 'font-semibold text-blue-800 underline';
 const outcomes: Record<AdministrationStatus, string> = {
   pending: 'Pending', given: 'Given', delayed: 'Delayed', missed: 'Missed', refused: 'Refused',
 };
@@ -30,14 +30,13 @@ function Corrections({ since, timezone }: { since: string; timezone: string }) {
     <p className="muted">Since <Timestamp instant={since} timezone={timezone} />. Latest corrections first.</p>
     {loading ? <p role="status">Loading corrections…</p> : failure ? <p role="alert" className="error">
       Corrections could not be loaded. {failure} Use Refresh handoff to retry.
-    </p> : rows.length ? <ol className="daily-list">
+    </p> : rows.length ? <ol className="handoff-list">
       {rows.map((row) => <li key={row.id}>
-        <Link className={linkClass}
-          to={patientUrl(row.patientId, 'Schedule', row.dayDate) + '#' + encodeURIComponent(doseHeadingId(row.obligationId))}>{row.patientName}</Link>
+        <p className="handoff-time">Recorded <Timestamp instant={row.recordedAt} timezone={timezone} /></p>
+        <Link to={patientUrl(row.patientId, 'Schedule', row.dayDate) + '#' + encodeURIComponent(doseHeadingId(row.obligationId))}>{row.patientName}</Link>
         <p>{row.medicationName ?? 'Medication details unavailable'}{row.strengthForm && ' · ' + row.strengthForm} · Dose {row.ordinal}</p>
         <p>Before correction · {outcomes[row.previousStatus]}{row.previousOccurredAt && <> at <Timestamp instant={row.previousOccurredAt} timezone={timezone} /></>}</p>
         <p>After correction · {outcomes[row.status]}{row.occurredAt && <> at <Timestamp instant={row.occurredAt} timezone={timezone} /></>}</p>
-        <p className="muted">Recorded <Timestamp instant={row.recordedAt} timezone={timezone} /></p>
       </li>)}
     </ol> : <p className="muted">No corrections recorded since the selected start.</p>}
   </section>;
@@ -71,9 +70,9 @@ function ScheduleReview({ date, timezone }: { date: string; timezone: string }) 
       Schedules could not be loaded. {failure} Use Refresh handoff to retry.
     </p> : <>
       {incomplete && <p role="alert" className="error">Schedules are incomplete. Use Refresh handoff to retry.</p>}
-      {rows.length ? <ul className="daily-list">
+      {rows.length ? <ul className="handoff-list">
         {rows.map(({ id, name, issue }) => <li key={id}>
-          <Link className={linkClass} to={patientUrl(id, 'Schedule', date)}>{name}</Link>
+          <Link to={patientUrl(id, 'Schedule', date)}>{name}</Link>
           <p className="patient-attention">{issue}</p>
         </li>)}
       </ul> : <p className="muted">No current schedules need review.</p>}
@@ -90,8 +89,9 @@ function OpenRequests({ timezone }: { timezone: string }) {
     <h2 id="handoff-requests">Open requests</h2>
     {loading ? <p role="status">Loading requests…</p> : failure ? <p role="alert" className="error">
       Open requests could not be loaded. {failure} Use Refresh handoff to retry.
-    </p> : rows.length ? <ul className="daily-list">
+    </p> : rows.length ? <ul className="handoff-list">
       {rows.map((row) => <li key={row.id}>
+        <p className="handoff-time">Requested <Timestamp instant={row.createdAt} timezone={timezone} /></p>
         <strong>{row.patientName}</strong> · {'visitors' in row
           ? row.visitors.length + (row.visitors.length === 1 ? ' visitor' : ' visitors') + ' pending approval'
           : requestStatusLabel(row.status, false)}
@@ -104,8 +104,7 @@ function OpenRequests({ timezone }: { timezone: string }) {
           <p>{row.meal} replacement · <time dateTime={row.mealDate}>{row.mealDate}</time></p>
           {row.notes && <p className="whitespace-pre-wrap">{row.notes}</p>}
         </> : <p className="whitespace-pre-wrap">{row.message}</p>}
-        <p className="muted">Requested <Timestamp instant={row.createdAt} timezone={timezone} /></p>
-        <Link className={linkClass} to={'visitors' in row ? '/staff/requests?tab=visitors#' + encodeURIComponent(visitationRowId(row.id))
+        <Link to={'visitors' in row ? '/staff/requests?tab=visitors#' + encodeURIComponent(visitationRowId(row.id))
           : 'meal' in row ? '/staff/requests?tab=meals' : '/staff/requests'}>
           {'visitors' in row ? 'Visitation requests' : 'meal' in row ? 'Meal replacement requests' : 'Messages'}
         </Link>
@@ -143,11 +142,11 @@ function Handoff({ timezone, refreshSettings, refreshingSettings }: {
   }
 
   return <>
-    <div className="card page-heading">
-      <form className="flex flex-wrap items-end gap-3" onSubmit={selectStart}>
+    <div className="card handoff-controls">
+      <form onSubmit={selectStart}>
         <ClinicTimeField key={timezone} label="Shift start time" dateLabel="Shift start date" timezone={timezone} initial={since} step={60} />
-        <button type="submit">Apply shift start</button>
-        {startError && <p role="alert" className="error w-full">{startError}</p>}
+        <button type="submit" className="primary">Apply shift start</button>
+        {startError && <p role="alert" className="error">{startError}</p>}
       </form>
       <button type="button" onClick={refresh} disabled={refreshingSettings}>Refresh handoff</button>
     </div>
@@ -162,7 +161,7 @@ export function ShiftHandoff() {
   const timezone = settings.data.get({ noproxy: true })?.timezone;
   const loading = settings.loading.get();
   const failure = settings.failure.get();
-  return <>
+  return <div className="handoff-page">
     <div className="page-heading">
       <div><h1>Shift handoff</h1>{timezone && <p className="muted">Clinic time · {timezone}</p>}</div>
       <Link className="nav-link" to="/">Back to Today</Link>
@@ -173,5 +172,5 @@ export function ShiftHandoff() {
       <Handoff timezone={timezone} refreshSettings={settings.retry} refreshingSettings={loading} />
     </> : loading ? <p role="status">Loading clinic settings…</p>
       : <LoadError message={'Clinic settings could not be loaded. ' + failure} retry={settings.retry} />}
-  </>;
+  </div>;
 }
