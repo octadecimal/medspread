@@ -40,6 +40,24 @@ test('walks through a realistic seeded clinic shift and overnight handoff', asyn
     const assigned = page.getByRole('region', { name: 'Assigned requests' });
     const worklist = (await attention.boundingBox())!;
     expect((await assigned.boundingBox())!.x).toBeGreaterThan(worklist.x + worklist.width);
+    const openRounds = page.getByRole('link', { name: 'Open rounds' });
+    const beforeRefresh = await openRounds.boundingBox();
+    let finishRead!: () => void;
+    const holdRead = new Promise<void>(resolve => { finishRead = resolve; });
+    await page.route('**/api/patient-day-summaries?*', async route => {
+      await holdRead;
+      await route.continue();
+    }, { times: 1 });
+    const refresh = page.getByRole('button', { name: 'Refresh', exact: true });
+    try {
+      await refresh.click();
+      await expect(page.getByText('Refreshing today’s schedules…')).toBeVisible();
+      expect((await attention.boundingBox())!.y).toBe(worklist.y);
+      expect(await openRounds.boundingBox()).toEqual(beforeRefresh);
+    } finally {
+      finishRead();
+    }
+    await expect(refresh).toBeEnabled();
     await page.setViewportSize({ width: 390, height: 844 });
     expect((await assigned.boundingBox())!.y).toBeGreaterThan((await page.getByRole('region', { name: 'Coming up' }).boundingBox())!.y);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);

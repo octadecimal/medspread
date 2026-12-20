@@ -1,6 +1,11 @@
 @layer components {
   .staff-today {
-    .today-heading { margin-bottom: 1.5rem; }
+    .today-heading { margin-bottom: 0; }
+    .today-progress { min-height: 1.5rem; color: var(--ink-2); font-size: .8125rem; }
+    @media (width > 40rem) {
+      .today-actions { reading-flow: flex-visual; }
+      .today-actions .primary { order: 1; width: auto; }
+    }
     .today-heading p { margin-top: 4px; font-size: .9375rem; }
     .today-actions svg { width: 1.25rem; height: 1.25rem; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
     .today-actions button { display: grid; place-items: center; padding: 6px; color: var(--ink-2); }
@@ -51,8 +56,8 @@
       width: 34px;
       height: 34px;
       border-radius: var(--r-full);
-      background: var(--pine-100);
-      color: var(--pine-700);
+      background: var(--sunken);
+      color: var(--ink-2);
       font-size: .8125rem;
       font-weight: 700;
     }

@@ -163,7 +163,8 @@ Rules:
 - Count effective doses from available summaries independently of plotted
   slots. Flag partial totals and withhold the on-track count during incomplete reads.
 - Group by planned instant and count the full eligible round before limiting
-  Coming up to ten doses.
+  Coming up to ten doses. Call out timed doses needing schedule review
+  separately, including any at the next approved time.
 - Link to `doseHeadingId` only for local obligations. Carryovers without a
   local target open the patient's schedule for the clinic date.
 
