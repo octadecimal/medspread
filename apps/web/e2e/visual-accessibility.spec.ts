@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { AxeBuilder } from '@axe-core/playwright';
 import type { CareRequest, ClinicSettings, MyDay, Patient, PatientDaySummary } from '@medspread/contracts';
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, type Locator, type Page, type Route } from '@playwright/test';
 import { test } from './patient-fixtures';
 
 async function login(page: Page, username: string) {
@@ -57,11 +57,23 @@ for (const [device, viewport] of [
       const submit = page.getByRole('button', { name: 'Sign in' });
       await expect(submit).toBeEnabled();
       await checkAccessibility(page);
-      const staff = page.getByRole('button', { name: 'Login as Demo Staff' });
-      const patient = page.getByRole('button', { name: 'Login as Demo Patient' });
+      const staff = page.getByRole('button', { name: 'Login as Demo Staff', exact: true });
+      const patient = page.getByRole('button', { name: 'Login as Demo Patient', exact: true });
+      await expect(staff).toHaveAccessibleDescription('Run the clinic’s day');
+      await expect(patient).toHaveAccessibleDescription('See your own day');
+      await expect(page.locator('.demo-signin-actions')).toMatchAriaSnapshot(`
+        - /children: equal
+        - button "Login as Demo Staff"
+        - button "Login as Demo Patient"
+      `);
+      const banner = page.getByRole('banner');
+      const spread = banner.locator('[role="img"]');
+      await expect(spread).toBeVisible({ visible: !phone });
+      await expect(banner.getByText('Every dose, in its place.')).toBeVisible({ visible: !phone });
       await checkVisuals('sign-in-' + device, {
+        banner, ...(!phone ? { spread } : {}),
         heading: page.getByRole('heading', { name: 'Sign in' }),
-        account, staff, patient,
+        account, submit, staff, patient,
       }, true);
       const input = (await account.boundingBox())!;
       const button = (await submit.boundingBox())!;
@@ -69,8 +81,38 @@ for (const [device, viewport] of [
       const second = (await patient.boundingBox())!;
       expect(button.y).toBeGreaterThan(input.y + input.height);
       expect(first.y).toBeGreaterThan(button.y + button.height);
-      if (phone) expect(second.y).toBeGreaterThan(first.y + first.height);
-      else expect(second.y).toBe(first.y);
+      expect(second.y).toBe(first.y);
+      expect(second.x).toBeGreaterThan(first.x + first.width);
+      expect(second.height).toBe(first.height);
+    });
+
+    test('demo description activates the corresponding sign-in tile', async ({ page }) => {
+      await page.goto('/');
+      const name = phone ? 'Login as Demo Patient' : 'Login as Demo Staff';
+      const tile = page.getByRole('button', { name });
+      const description = page.getByText(phone ? 'See your own day' : 'Run the clinic’s day');
+      await expect(page.getByText(name)).toBeVisible();
+      await expect(description).toBeVisible();
+      await page.evaluate(async () => { await document.fonts.ready; });
+      const box = (await description.boundingBox())!;
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+      let capture!: (route: Route) => void;
+      const loginRequest = new Promise<Route>((resolve) => { capture = resolve; });
+      await page.route('/api/auth/login', capture);
+      if (phone) await page.touchscreen.tap(x, y);
+      else {
+        await page.getByRole('button', { name: 'Sign in' }).focus();
+        await page.keyboard.press('Tab');
+        await expect(tile).toBeFocused();
+        await expect(tile).toHaveCSS('outline-style', 'solid');
+        await page.mouse.click(x, y);
+      }
+      await expect(tile).toBeDisabled();
+      const route = await loginRequest;
+      expect(route.request().postDataJSON()).toMatchObject({ username: phone ? 'demo.patient' : 'demo' });
+      await route.fulfill({ status: 401, json: { message: 'Invalid credentials.' } });
+      await expect(tile).toBeEnabled();
     });
 
     test('patient My Day with medication and event', async ({ page, trackPatient }) => {

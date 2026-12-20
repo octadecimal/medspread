@@ -1,5 +1,8 @@
 x width (px)
-heading: 533 374 | 40px | rgb(24, 33, 31) on rgba(0, 0, 0, 0) | radius 0px
-account: 533 374 | 16px | rgb(24, 33, 31) on rgb(255, 255, 255) | radius 8px
-staff: 546 170 | 14px | rgb(12, 74, 65) on rgb(255, 255, 255) | radius 8px
-patient: 724 170 | 14px | rgb(12, 74, 65) on rgb(255, 255, 255) | radius 8px
+banner: 0 738 | 16px | rgb(255, 255, 255) on rgb(12, 74, 65) | radius 0px
+spread: 48 642 | 16px | rgb(255, 255, 255) on rgba(0, 0, 0, 0) | radius 0px
+heading: 899 380 | 36px | rgb(24, 33, 31) on rgba(0, 0, 0, 0) | radius 0px
+account: 899 380 | 16px | rgb(24, 33, 31) on rgb(255, 255, 255) | radius 12px
+submit: 899 380 | 14px | rgb(255, 255, 255) on rgb(15, 95, 83) | radius 8px
+staff: 899 185 | 14px | rgb(24, 33, 31) on rgb(255, 255, 255) | radius 12px
+patient: 1094 185 | 14px | rgb(24, 33, 31) on rgb(255, 255, 255) | radius 12px

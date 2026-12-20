@@ -1,7 +1,115 @@
 @layer components {
-  .demo-signin { @apply mt-4 rounded-md border border-blue-200 bg-blue-50/60 p-3; }
-  .demo-signin-label { @apply mb-2 text-xs font-semibold uppercase tracking-wide text-blue-900; }
-  .demo-signin-actions { @apply grid grid-cols-1 gap-2 sm:grid-cols-2; }
-  .demo-button { background: #fff; border-color: var(--pine-200); color: var(--pine-700); }
-  .demo-button:hover:enabled { background: var(--pine-50); border-color: var(--pine-600); }
+  .sign-in-brand { padding: 1rem 1.5rem; }
+  .sign-in-brand .brand { font-size: 1.1875rem; }
+  .sign-in-message, .sign-in-spread { display: none; }
+
+  .sign-in-content { display: grid; justify-items: center; padding: 2.5rem clamp(1rem, 6vw, 2.5rem); }
+  .sign-in-inner { width: min(100%, 23.75rem); min-width: 0; }
+  .sign-in-inner h1 { margin-bottom: .5rem; font-size: 2.25rem; }
+  .sign-in-lede { margin-bottom: 1.75rem; color: var(--ink-2); }
+  .sign-in-inner form { gap: 1rem; }
+  .sign-in-inner form .primary { margin-top: .375rem; }
+  .sign-in-inner form :is(input, select, button) { min-height: max(44px, 2.875rem); }
+  .sign-in-inner form :is(input, select) { border-radius: var(--r-md); box-shadow: inset var(--shadow-1); }
+
+  .sign-in-inner .demo-signin-label {
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+    margin: 1.625rem 0 .875rem;
+    color: var(--ink-2);
+    font-size: .75rem;
+    font-weight: 600;
+    letter-spacing: .07em;
+    text-transform: uppercase;
+  }
+  .demo-signin-label::before, .demo-signin-label::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: var(--line-strong);
+  }
+  .sign-in-inner .demo-signin-actions {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr));
+    gap: .625rem;
+  }
+  .demo-tile {
+    position: relative;
+    display: grid;
+    align-content: start;
+    justify-items: start;
+    gap: .125rem;
+    min-height: 44px;
+    padding: calc(.875rem + 1px);
+    font-size: .875rem;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  /* Keep label and description distinct, with one native button under the entire tile. */
+  .demo-tile .demo-button {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border-radius: var(--r-md);
+  }
+  .demo-tile > span { position: relative; pointer-events: none; }
+  .demo-button:disabled ~ span { opacity: .55; }
+  .sign-in-inner .demo-button:hover:enabled { background: var(--pine-50); border-color: var(--pine-500); }
+  .sign-in-inner .demo-icon {
+    display: grid;
+    place-items: center;
+    width: 2.125rem;
+    height: 2.125rem;
+    margin-bottom: .5rem;
+    border-radius: var(--r-sm);
+    color: var(--pine-700);
+    background: var(--pine-100);
+  }
+  .demo-icon svg { width: 1.125rem; fill: none; stroke: currentColor; stroke-width: 1.7; }
+  .demo-description { color: var(--ink-2); font-size: .8125rem; font-weight: 400; }
+
+  @media (min-width: 1000px) {
+    .sign-in-page {
+      display: grid;
+      grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+      min-height: max(47.5rem, calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
+    }
+    .sign-in-brand {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 2.5rem;
+      padding: 2.5rem 3rem;
+      color: var(--surface);
+      background: radial-gradient(16rem at 2rem 100%, rgb(255 255 255 / .1), transparent), var(--pine-700);
+    }
+    .sign-in-brand .brand:focus-visible { outline-color: var(--pine-200); }
+    .sign-in-brand .brand::before {
+      background:
+        radial-gradient(circle at 7px 50%, var(--pine-700) 2px, transparent 2.6px),
+        radial-gradient(circle at 13px 50%, var(--pine-700) 2px, transparent 2.6px),
+        radial-gradient(circle at 19.5px 50%, var(--surface) 1.5px, var(--pine-700) 2px 3px, transparent 3.5px),
+        var(--surface);
+    }
+    .sign-in-message, .sign-in-spread { display: block; }
+    .sign-in-message > :last-child { max-width: 38ch; margin-top: 1.125rem; color: var(--pine-100); font-size: 1.0625rem; }
+    .sign-in-tagline {
+      max-width: 13ch;
+      font: 400 3.5rem/1.04 var(--serif);
+      letter-spacing: -.03em;
+    }
+    .sign-in-tagline em { color: var(--pine-200); }
+    .sign-in-spread { width: 100%; }
+    .sign-in-spread .spread-axis { background: rgb(255 255 255 / .25); }
+    .sign-in-spread .spread-band { background: rgb(255 255 255 / .16); }
+    .sign-in-spread .spread-past, .sign-in-spread [data-node="given"] { background: var(--surface); }
+    .sign-in-spread [data-node="given"] { border-color: var(--surface); }
+    .sign-in-spread [data-node="pending"] { background: var(--pine-700); border-color: var(--pine-200); }
+    .sign-in-spread .spread-now { border-color: var(--pine-200); }
+    .sign-in-spread .spread-labels { color: var(--pine-200); }
+    .sign-in-content { align-items: center; }
+  }
 }
