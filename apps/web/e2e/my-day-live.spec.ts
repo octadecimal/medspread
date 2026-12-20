@@ -51,6 +51,7 @@ test('updates a separate patient browser after staff commits and after a dropped
     } });
     expect(settings.status()).toBe(200);
     const date = new Date().toISOString().slice(0, 10);
+    await patient.clock.setFixedTime(new Date(date + 'T09:30:00Z'));
     const first = await post('/patients', { password: 'test', ...key(), name: 'Live example patient', medicationWindow: null });
     trackPatient(first.id);
     const second = await post('/patients', { password: 'test', ...key(), name: 'Separate example patient', medicationWindow: null });
@@ -80,7 +81,13 @@ test('updates a separate patient browser after staff commits and after a dropped
 
     const approved: DayPlan = await post(day + '/schedule-apply', { ...write(draft.version), proposalId: proposal.id }, 200);
     const dose = patient.getByRole('listitem', { name: 'Live example medication' });
-    await expect(dose.getByText('Scheduled', { exact: true })).toBeVisible();
+    const unrecorded = dose.getByText('Not recorded yet — check in with staff');
+    await expect(dose.getByText('9:00 AM', { exact: true })).toBeVisible();
+    await expect(dose).toHaveAccessibleDescription('Planned time · 9:00 AM Not recorded yet — check in with staff');
+    await expect(unrecorded).toBeVisible();
+    await expect(dose.getByText('Scheduled', { exact: true })).toHaveCount(0);
+    await expect(patient.getByRole('region', { name: 'Next Medication' })).toHaveText(/No upcoming medication today/);
+    await expect(dose.getByRole('button')).toHaveCount(0);
     await expect(notice).toBeVisible();
 
     // Hold new stream connections until staff commits, so the browser must catch up on open.
@@ -88,10 +95,12 @@ test('updates a separate patient browser after staff commits and after a dropped
     const reconnected = streamResponse(patient);
     activeStream!.destroy();
     const result = await post('/doses/' + approved.obligations[0]!.id + '/events', { ...write(approved.version), status: 'refused' });
-    await expect(dose.getByText('Scheduled', { exact: true })).toBeVisible();
+    await expect(dose.getByText('9:00 AM', { exact: true })).toBeVisible();
+    await expect(unrecorded).toBeVisible();
     resumeEvents!();
     await reconnected;
     await expect(dose.getByText('Refused')).toBeVisible();
+    await expect(unrecorded).toHaveCount(0);
     await expect(notice).toBeVisible();
 
     const correction = await post('/events/' + result.event.id + '/corrections', { ...write(result.ownerDayVersion), status: 'missed' });
