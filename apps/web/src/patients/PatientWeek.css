@@ -1,0 +1,133 @@
+.patient-week {
+  --week-columns: minmax(8rem, 11rem) minmax(0, 1fr) minmax(6rem, 8rem);
+  padding: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.patient-week-header, .patient-week-row, .patient-week-scale {
+  padding-inline: 1rem;
+}
+.patient-week-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .625rem 1rem;
+  padding-block: .875rem;
+}
+.patient-week-header h2 { font-size: 1.125rem; }
+.patient-week-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem .875rem;
+  font-size: .75rem;
+  color: var(--ink-2);
+}
+.patient-week-legend li { display: flex; align-items: center; gap: .375rem; }
+.patient-week-legend li::before {
+  content: "";
+  display: inline-block;
+  width: .625rem;
+  height: .625rem;
+  border: 2px solid var(--line-strong);
+  border-radius: 50%;
+}
+.patient-week-legend [data-node="given"]::before { background: var(--pine-600); border-color: var(--pine-600); }
+.patient-week-legend [data-node="overdue"]::before { background: var(--ember-500); border-color: var(--ember-500); }
+.patient-week-legend [data-node="delayed"]::before,
+.patient-week-plot .spread-column > [data-node="delayed"] {
+  border: 0;
+  border-radius: 0;
+  background: var(--ember-700);
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+.patient-week-legend [data-node="missed"]::before {
+  background: var(--rose-700);
+  border-color: var(--rose-700);
+  border-radius: 2px;
+  transform: rotate(45deg);
+}
+.patient-week-legend [data-node="refused"]::before {
+  background: var(--plum-700);
+  border-color: var(--plum-700);
+  border-radius: 2px;
+}
+.patient-week-legend [data-node="event"]::before {
+  height: 5px;
+  background: var(--sky-700);
+  border-color: var(--sky-700);
+  border-radius: var(--r-full);
+}
+.patient-week-row, .patient-week-scale {
+  display: grid;
+  grid-template-columns: var(--week-columns);
+  align-items: center;
+  gap: .375rem 1rem;
+}
+.patient-week-scale {
+  grid-template-rows: 1fr;
+  font-size: .75rem;
+  color: var(--ink-2);
+  padding-block: .25rem;
+}
+.patient-week-scale span { grid-area: 1 / 2; justify-self: start; }
+.patient-week-scale span:nth-child(2) { margin-left: 25%; transform: translateX(-50%); }
+.patient-week-scale span:nth-child(3) { justify-self: center; }
+.patient-week-scale span:nth-child(4) { margin-left: 75%; transform: translateX(-50%); }
+.patient-week-scale span:last-child { justify-self: end; }
+.patient-week-day { border-top: 1px solid var(--line); }
+.patient-week-day[data-expanded="true"] { background: var(--pine-50); }
+.patient-week-row { padding-block: .375rem; }
+.patient-week-row h2 { margin: 0; }
+.patient-week-row button {
+  display: inline-flex;
+  gap: .375rem;
+  align-items: center;
+  padding: .375rem;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  text-align: left;
+}
+.patient-week-row button:hover { background: var(--pine-100); }
+.patient-week-link {
+  color: var(--pine-700);
+  text-decoration: underline;
+  text-underline-offset: .15em;
+  font-weight: 600;
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  font-size: .8125rem;
+}
+.patient-week-plot .day-spread { margin: 0; padding: 0 0 .875rem; }
+.patient-week-plot .spread-labels { display: none; }
+.patient-week-plot:empty { border-bottom: 1px solid var(--line); padding: 0; }
+.patient-week-plot .spread-now { inset-block: -.875rem -.625rem; }
+.patient-week-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .125rem .75rem;
+  color: var(--ink-2);
+  font-size: .75rem;
+}
+.patient-week-summary [data-node="overdue"], .patient-week-summary [data-node="delayed"] { color: var(--ember-700); }
+.patient-week-summary [data-node="missed"] { color: var(--rose-700); }
+.patient-week-summary [data-node="refused"] { color: var(--plum-700); }
+.patient-week-details, .patient-week-feedback { padding-inline: 1rem; }
+.patient-week-feedback { font-size: .875rem; }
+.patient-week-feedback:not(:empty) { padding-bottom: .5rem; }
+.patient-week-details:not([hidden]):not(:empty) { padding-block: .5rem .875rem; }
+.patient-week-details h3 { color: var(--ink-2); margin-bottom: .375rem; }
+.patient-week-details .daily-list > li { background: var(--surface); padding: .5rem .625rem; }
+.patient-week-changes { margin-top: .5rem; }
+.patient-week-row :is(button, a):focus-visible { outline: 2px solid var(--pine-500); outline-offset: 2px; }
+@media (max-width: 45rem) {
+  .patient-week-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .patient-week-plot { grid-area: 2 / 1 / 3 / -1; }
+  .patient-week-scale { grid-template-columns: minmax(0, 1fr); }
+  .patient-week-scale span { grid-column: 1; }
+}
+@media (pointer: coarse) {
+  .patient-week-row button, .patient-week-link { min-height: 44px; }
+}

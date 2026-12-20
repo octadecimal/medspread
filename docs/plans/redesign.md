@@ -282,29 +282,26 @@ reach the correct heading, dose or editor.
 
 ### Slice 7: Patient Week and Activity
 
-- **Status:** in progress
+- **Status:** merged in #16
 - **Merge:** on green
 - **Depends on:** Slice 1
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/medspread/pull/3 (9dbba9c6bcb5bbd851978680b728680d138b8aca) on Dec 19, 2026.
+Patient Week uses seven aligned local-clock rows with expandable events,
+outcomes and planned changes. Activity presents read-only cards under clinic
+recording dates.
 
-Mockup: [Staff · Week and Patterns](mockups/redesign/7.html)
+Rules:
 
-**Outcome** Seven shared spreads use the same time scale. Activity uses dated
-read-only cards.
-
-**Changes for members** Staff can compare days, expand events and outcomes and
-trace changes back to the patient record.
-
-Own `patients/PatientWeek.tsx` and `patients/PatientActivity.tsx`. Keep day links,
-planned changes against the prior baseline, missing plans, individual failures
-and retries. Preserve effective and original times, received outcomes,
-carryovers, activity ordering, pagination and links.
-
-**Verify** Run `routing` and `debug-scenarios`. In `patients/PatientWeek.test.tsx`
-verify pending rows remain accessible without a chip. Check seven dates on one axis,
-keyboard expansion, partial failures, DST, cross-date outcomes, date grouping,
-loading more history and following a dose link.
+- Keep every Week schedule link available when its details are collapsed.
+  Compare wall-clock positions across dates and retain real instants for status,
+  time labels and cross-date outcomes.
+- Keep per-day failure and retry states, missing plans and changes against the
+  previous day's effective plan. Show overdue unrecorded outcomes in text and
+  keep cancelled doses in the details. Label off-date slots and nonexistent
+  event starts.
+- Group Activity by the recording date in the timezone shown on the card.
+  Retain server order, pagination and the original record links, and surface
+  malformed pages as retryable load errors.
 
 ### Slice 8: Patient My Day
 
