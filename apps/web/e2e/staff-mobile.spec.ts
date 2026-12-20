@@ -58,15 +58,23 @@ test('staff navigation groups workflow routes and keeps the More account reachab
   expect(Math.abs(handoffBox.y - groupsBox.y)).toBeLessThanOrEqual(1);
   expect(Math.abs(roundsBox.width - (handoffBox.x + handoffBox.width - groupsBox.x))).toBeLessThanOrEqual(1);
   await expectNoOverflow();
-  const dailyPaths = [await rounds.getAttribute('href'), await groups.getAttribute('href'), '/staff/handoff'];
+  const patientSchedule = page.getByRole('main').getByRole('link', { name: patientName, exact: true });
+  const groupsLoaded = page.locator('.groups-session summary').or(page.getByText('No scheduled groups on this date.')).first();
+  const worklists = [
+    { path: await rounds.getAttribute('href'), loaded: patientSchedule },
+    { path: await groups.getAttribute('href'), loaded: groupsLoaded },
+    { path: '/staff/handoff', loaded: patientSchedule },
+  ];
   await page.getByRole('link', { name: 'View all requests' }).focus();
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
   await requests.click();
   await expect(page.getByRole('main')).toBeFocused();
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
-  for (const path of dailyPaths) {
+  for (const { path, loaded } of worklists) {
     await page.goto(path!);
     await expect(current).toHaveText('Today');
+    await expect(loaded).toBeVisible();
+    await expectNoOverflow();
   }
 
   await requests.click();
@@ -79,6 +87,16 @@ test('staff navigation groups workflow routes and keeps the More account reachab
   await patientRow.click();
   await expect(current).toHaveText('Patients');
   await expect(page.getByRole('heading', { name: patientName })).toBeFocused();
+  await expectNoOverflow();
+  const date = page.getByLabel('Patient day', { exact: true });
+  await expect(date).toHaveValue(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/);
+  const tabs = page.getByRole('tablist', { name: 'Patient day sections' });
+  await tabs.getByRole('tab', { name: 'Schedule' }).press('End');
+  await expect(tabs.getByRole('tab', { name: 'Activity', selected: true })).toBeFocused();
+  await expect(date).toHaveCount(0);
+  await tabs.getByRole('tab', { name: 'Activity' }).press('Home');
+  await expect(tabs.getByRole('tab', { name: 'Schedule', selected: true })).toBeFocused();
+  await expect(date).toBeVisible();
   await expectNoOverflow();
   await patients.click();
   await expect(patientRow).toBeFocused();

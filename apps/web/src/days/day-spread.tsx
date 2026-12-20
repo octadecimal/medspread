@@ -6,7 +6,7 @@ type Dot = { key: string; when: number; node: DayNode };
 type Band = { key: string; when: number; duration: number };
 
 export function DaySpread({ date, timezone, window, doses, events = [], now, stacked = false }: {
-  date: string; timezone: string; window: { start: string; end: string };
+  date: string; timezone: string; window?: { start: string; end: string };
   doses: Dot[]; events?: Band[]; now?: number | undefined; stacked?: boolean;
 }) {
   const timed = doses.filter(({ when }) => Number.isFinite(when));
@@ -14,10 +14,11 @@ export function DaySpread({ date, timezone, window, doses, events = [], now, sta
   if (!timed.length && !bands.length) return null;
   const boundary = (time: string) => Temporal.PlainDateTime.from(date + 'T' + time).toZonedDateTime(timezone).epochMilliseconds;
   const endOf = (event: Band) => event.when + event.duration * 60000;
-  const start = Math.min(boundary(window.start), ...timed.map(d => d.when), ...bands.map(b => b.when));
-  const end = Math.max(start + 1, boundary(window.end), ...timed.map(d => d.when), ...bands.map(endOf));
+  const start = Math.min(window ? boundary(window.start) : Infinity, ...timed.map(d => d.when), ...bands.map(b => b.when));
+  const end = Math.max(window ? boundary(window.end) : start, ...timed.map(d => d.when), ...bands.map(endOf));
   const label = (ms: number) => plannedTime(new Date(ms).toISOString(), date, timezone);
-  const position = (ms: number) => 100 * (ms - start) / (end - start);
+  const range = start === end ? label(start) : label(start) + ' to ' + label(end);
+  const position = (ms: number) => 100 * (ms - start) / Math.max(1, end - start);
   const columns = new Map<number, Dot[]>();
   for (const dose of timed) {
     const group = columns.get(dose.when) ?? [];
@@ -29,7 +30,7 @@ export function DaySpread({ date, timezone, window, doses, events = [], now, sta
   const counts = new Map<DayNode, number>();
   for (const { node } of timed) counts.set(node, (counts.get(node) ?? 0) + 1);
   const summary = [
-    label(start) + ' to ' + label(end),
+    window ? range : (start === end ? 'Planned placement at ' : 'Planned placements ') + range,
     timed.length + (timed.length === 1 ? ' timed dose' : ' timed doses'),
     ...Array.from(counts, ([node, count]) => count + ' ' + (node === 'overdue' ? 'past planned time' : node)),
     (doses.length - timed.length) + ' without a planned slot',

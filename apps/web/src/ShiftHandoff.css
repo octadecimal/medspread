@@ -1,0 +1,66 @@
+.handoff-page {
+  overflow-wrap: anywhere;
+}
+
+.handoff-page .handoff-controls,
+.handoff-page .handoff-controls form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: .75rem;
+}
+
+.handoff-page .handoff-controls {
+  justify-content: space-between;
+}
+
+.handoff-page .handoff-controls .error {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.handoff-page .handoff-list {
+  margin-top: .5rem;
+}
+
+.handoff-page .handoff-list > li {
+  padding-block: .75rem;
+  border-top: 1px solid var(--line);
+}
+
+.handoff-page .handoff-list > li:last-child {
+  padding-bottom: 0;
+}
+
+.handoff-page .handoff-time {
+  margin-bottom: .25rem;
+  color: var(--ink-2);
+}
+
+.handoff-page .handoff-time time {
+  font: 500 1.125rem var(--serif);
+  font-variant-numeric: tabular-nums;
+}
+
+.handoff-page .handoff-list a {
+  color: var(--pine-700);
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: .15em;
+}
+
+@media (max-width: 40rem), (pointer: coarse) {
+  .handoff-page .handoff-controls :is(form, button) {
+    width: 100%;
+  }
+
+  .handoff-page .handoff-controls :is(button, input[type="date"], .time-segments),
+  .handoff-page .handoff-list a {
+    min-height: 44px;
+  }
+
+  .handoff-page .handoff-list a {
+    display: inline-flex;
+    align-items: center;
+  }
+}

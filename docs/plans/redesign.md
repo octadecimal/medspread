@@ -169,29 +169,24 @@ Rules:
 
 ### Slice 4: Patients list, patient header and navigation
 
-- **Status:** in progress
+- **Status:** merged in #15
 - **Merge:** on green
 - **Depends on:** Slice 1
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/medspread/pull/3 (9dbba9c6bcb5bbd851978680b728680d138b8aca) on Dec 19, 2026.
+The staff directory shows mini day spreads, given counts and exceptions.
+Patient details show the loaded window or a labelled default, a compact date
+stepper, and responsive underline tabs.
 
-Mockup: [Patterns · List of people and Staff · Patient day](mockups/redesign/4.html)
+Rules:
 
-**Outcome** Patient rows use the shared mini spread, forms and underline tabs.
-
-**Changes for members** Staff can scan progress and exceptions, then change the
-selected day from one compact date control.
-
-Own `patients/Patients.tsx` and `patients/patient-tabs.tsx`. Keep row links,
-given counts, archived and unavailable states, targeted refresh, add/edit
-defaults and archive confirmation. Show initials, name, username and accurate
-window metadata. Label a patient or clinic default as such when a daily override
-is unknown. Keep the native input, previous/next day or week, Today jump,
-Activity exception, URL history and keyboard tab semantics.
-
-**Verify** Run `routing`, `patient-day` and `staff-mobile`. Check row return focus,
-direct loads, missing summaries, archival, week boundaries, history navigation
-and draft preservation across all six tabs.
+- Keep directory progress on the existing batched summaries and patient-scoped
+  retry. Preserve the scheduled placement of a dose when an effective outcome
+  arrived from another day, and retain the count when placement is unavailable.
+  Scale the directory spread to known placements when the daily window is absent.
+- Use the workspace's loaded window when known. Label the patient or clinic
+  default when the selected day has no loaded window.
+- Keep date and tab selection in the URL, and preserve editor drafts across
+  all six tabs. Activity has no date control.
 
 ### Slice 5: One actionable staff day and outcome dialogs
 
@@ -346,29 +341,21 @@ Rules:
 
 ### Slice 10: Rounds, Groups and Shift handoff
 
-- **Status:** in progress
+- **Status:** merged in #12
 - **Merge:** on green
 - **Depends on:** Slice 1
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/medspread/pull/3 (9dbba9c6bcb5bbd851978680b728680d138b8aca) on Dec 19, 2026.
+Medication rounds show timing and remaining work by planned time. Groups put
+session time first and expand to attendance actions. Shift handoff leads with
+recorded and requested times and keeps schedule issues in their own section.
 
-Mockup: [Staff · Rounds and Today · Coming up](mockups/redesign/10.html)
+Rules:
 
-**Outcome** Staff worklists use the shared time headings, controls and feedback.
-
-**Changes for members** Phone users can read each time group and reach its
-actions without hunting across a wide row.
-
-Own `rounds/MedicationRounds.tsx`, `attendance/Groups.tsx` and `ShiftHandoff.tsx`.
-Preserve unscheduled doses, missing schedules, timezone labels, record and
-retry flows, group expansion and attendance saves. Keep shift start validation,
-latest corrections first, schedule issues and open requests distinct.
-
-**Verify** Run `staff-mobile` and `debug-scenarios`. In `rounds/MedicationRounds.test.tsx`
-verify pending doses remain actionable without a chip and delayed states
-remain visible. Test a round through dialog
-return, attendance save and failure, overnight shift, invalid start, partial
-data, refresh and schedule links on touch and keyboard.
+- Compare planned instants for timing cues and preserve each saved timezone.
+  Keep unrecorded doses actionable and retain delayed and recorded outcomes.
+- Keep the shared outcome dialog and existing lock through schedule updates.
+- Preserve attendance version checks, overnight shift starts, latest-first
+  corrections, and links to the records that need attention.
 
 ### Slice 11: Catalogs, scheduled events and patient editors
 

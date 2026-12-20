@@ -15,7 +15,7 @@ export function summarizeDoses<Obligation extends { id: string; status: DoseStat
     doses.set(obligation.id, { status: obligation.status, obligation });
   }
   for (const { obligationId } of day.receivedAdministrations) {
-    if (doses.get(obligationId)?.status !== 'cancelled') doses.set(obligationId, { status: 'given' });
+    if (doses.get(obligationId)?.status !== 'cancelled') doses.set(obligationId, { ...doses.get(obligationId), status: 'given' });
   }
   const relevant = [...doses.values()].filter(({ status }) => status !== 'cancelled');
   const count = (status: DoseStatus) => relevant.filter((dose) => dose.status === status).length;
