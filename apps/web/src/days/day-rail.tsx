@@ -1,5 +1,5 @@
 import type { DoseStatus } from '@medspread/contracts';
-import type { ReactNode } from 'react';
+import type { ComponentPropsWithRef, ReactNode } from 'react';
 
 export type DayNode = DoseStatus | 'event' | 'overdue';
 
@@ -14,14 +14,15 @@ export interface RailEntry {
   node: DayNode;
   body: ReactNode;
   actions?: ReactNode;
+  rowProps?: Pick<ComponentPropsWithRef<'li'>, 'aria-label' | 'aria-labelledby' | 'aria-describedby' | 'tabIndex' | 'ref'>;
 }
 
 export function DayRail({ entries, now, nowLabel }: {
   entries: RailEntry[]; now: number; nowLabel?: string | undefined;
 }) {
   const rows = [...entries].sort((a, b) => a.when - b.when);
-  const items = rows.map(({ key, when, time, node, body, actions }) =>
-    <li key={key} className="rail-row" data-node={node} data-past={when < now}>
+  const items = rows.map(({ key, when, time, node, body, actions, rowProps }) =>
+    <li {...rowProps} key={key} className="rail-row" data-node={node} data-past={when < now}>
       <strong className="timeline-slot-heading">{time}</strong>
       <span className="rail-track" aria-hidden="true"><span className="rail-node">
         {node === 'given' ? '✓' : node === 'missed' ? '×' : node === 'refused' ? '−'

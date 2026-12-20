@@ -1,12 +1,106 @@
 @layer components {
-  .daily-columns { display: grid; gap: 12px; align-items: start; }
-  .timeline-column { display: grid; gap: 12px; min-width: 0; }
-  .dose-checklist-jump { justify-self: start; }
-  @media (min-width: 680px) {
-    .daily-columns { grid-template-columns: minmax(0, .9fr) minmax(0, 1.25fr); }
-    .dose-checklist-jump { display: none; }
+  .daily-columns, .daily-columns :is(.timeline-column, .day-summary) {
+    display: grid;
+    align-items: start;
+    gap: 16px;
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
   }
-  .timing-conflict-row { @apply flex flex-wrap items-center gap-x-2 gap-y-1; font-size: .875rem; line-height: 1.65; }
-  .timing-conflict-row .actions { margin-inline-start: auto; gap: 4px; }
-  .timing-conflict-row .dose-utility { padding: 2px 6px; font-size: .75rem; }
+  .daily-columns .timeline-column { container: staff-day / inline-size; }
+  .daily-columns .card { margin-bottom: 0; }
+  .daily-columns .timeline-jump { justify-self: start; }
+  .daily-columns .timeline > header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+  }
+  .daily-columns .timeline > header > span { color: var(--ink-2); font-size: .8125rem; }
+  .daily-columns :is(h2, h3, [data-timing-conflict]):focus {
+    outline: 2px solid var(--pine-500);
+    outline-offset: 2px;
+  }
+  .daily-columns .dose-details h3 { font-size: .96875rem; font-weight: 600; line-height: 1.35; }
+  .daily-columns .dose-details p { margin-top: 1px; font-size: .84375rem; line-height: 1.45; }
+  .daily-columns .dose-details p:not(.rail-late) { color: var(--ink-2); }
+  .daily-columns .dose-details :is(.status-tag, .rail-late) { margin-top: 5px; }
+  .daily-columns .rail-actions { align-items: center; }
+  .daily-columns .timeline-dose-number { font-weight: 500; }
+  .daily-columns .rail-row[data-node="delayed"][data-past="true"] {
+    margin-inline: 6px;
+    padding-inline: calc(var(--card-pad) - 6px);
+    background: var(--ember-50);
+    border-radius: var(--r-md);
+    box-shadow: inset 0 0 0 1px var(--ember-200);
+  }
+  .daily-columns .rail-row:has(.rail-late, [data-timing-conflict]) { margin-block: 4px; }
+  .daily-columns .timing-conflict-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 16px;
+    margin-top: 8px;
+    border-radius: var(--r-md);
+    border: 1px solid var(--ember-200);
+    background: var(--ember-50);
+  }
+  .daily-columns .timing-conflict-row .timeline-dose-number { color: var(--ember-700); font-weight: 600; }
+  .daily-columns .timing-conflict-row:last-child { padding-bottom: 12px; border-bottom: 1px solid var(--ember-200); }
+  .daily-columns .timing-conflict-row .actions { margin-inline-start: auto; gap: 4px; }
+  .daily-columns .timing-conflict-row .dose-utility { padding-inline: 6px; }
+
+  .daily-columns .day-summary { overflow-wrap: anywhere; }
+  .day-summary .next-dose {
+    padding: 18px 20px;
+    border-radius: var(--r-lg);
+    color: var(--surface);
+    background: var(--pine-700);
+    box-shadow: var(--shadow-2);
+  }
+  .day-summary .next-dose h2 {
+    color: var(--pine-200);
+    text-transform: uppercase;
+    letter-spacing: .08em;
+    font-size: .75rem;
+    margin-bottom: 6px;
+  }
+  .day-summary .next-time { font: 500 2rem/1.1 var(--serif); margin-bottom: 2px; }
+  .day-summary .next-dose strong { font-weight: 600; }
+  .day-summary .next-dose strong + p { margin-top: 4px; color: var(--pine-100); }
+  .day-summary :is(.day-progress, .next-dose strong + p) { font-size: .84375rem; line-height: 1.45; }
+  .day-summary .day-counts { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; }
+  .day-summary .day-counts > :last-child { flex: 1 1 9rem; }
+  .day-summary .day-counts h2 { font-size: .9375rem; }
+  .day-summary .day-counts p, .day-summary dt { color: var(--ink-2); }
+  .day-summary .given-ring { display: grid; place-items: center; width: 4.75rem; }
+  .day-summary .given-ring > * { grid-area: 1 / 1; }
+  .day-summary .given-ring svg { width: 100%; transform: rotate(-90deg); }
+  .day-summary .given-ring b { font: 500 1.0625rem var(--serif); text-align: center; }
+  .day-summary dl { margin-top: 14px; }
+  .day-summary dl > div {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding-block: 9px;
+    border-top: 1px solid var(--line);
+  }
+  .day-summary dt { flex: none; }
+  .day-summary dd { font-weight: 600; text-align: right; }
+
+  @media (min-width: 1000px) {
+    .daily-columns { grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; }
+    .daily-columns .timeline-jump { display: none; }
+  }
+  @container staff-day (min-width: 35rem) {
+    @media (min-width: 1000px) {
+      .daily-columns .rail-row { grid-template-columns: 4.75rem 1.5rem minmax(0, 1fr) fit-content(40%); }
+      .daily-columns .rail-actions { grid-column: 4; align-self: start; padding-top: 9px; justify-content: end; }
+    }
+  }
+  @media (max-width: 480px) {
+    .daily-columns .rail-row { grid-template-columns: 4.25rem 1.25rem minmax(0, 1fr); column-gap: .375rem; }
+    .daily-columns .rail-actions:has(.outcome-options) { grid-column: 1 / -1; }
+  }
 }

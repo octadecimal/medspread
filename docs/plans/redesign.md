@@ -191,49 +191,24 @@ Rules:
 
 ### Slice 5: One actionable staff day and outcome dialogs
 
-- **Status:** in progress
+- **Status:** merged in #17
 - **Merge:** on green
 - **Depends on:** Slice 1
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/medspread/pull/3 (9dbba9c6bcb5bbd851978680b728680d138b8aca) on Dec 19, 2026.
+Staff can record and correct outcomes directly on the Daily timeline.
+A responsive summary shows the next planned dose, progress, day spread
+and available facts. Staff day and rounds share the outcome dialog recap.
 
-Mockup: [Staff · Patient day, Patterns · Dialog and Preview changes](mockups/redesign/5.html)
+Rules:
 
-**Outcome** The staff rail from Slice 1 becomes the only dose worklist on the
-patient day (Decision 2).
-
-**Changes for members** Staff read events, record outcomes and correct a dose
-in one place. The next dose, progress and day facts sit alongside it.
-
-- Within `days/`, own `patient-day.tsx`, `timeline.tsx`, `dose-checklist.tsx`
-  and `administration-dialog.tsx`. Use Slice 1's dialog shell and keep the
-  checklist module's shared exports. Preserve every dose, number, strength,
-  instructions, time, pin, cancellation reason, status, history and action
-  eligibility. Show actual Given times only when supplied. Use ember for
-  overdue outstanding rows, solid Given there and quiet segmented future
-  controls. Use Slice 1's clock for action emphasis, elapsed time, progress
-  and next dose. Retain Delayed through View record, corrections and pin/unpin.
-- Preserve the Daily timeline region, `doseHeadingId`, conflict markers,
-  highlighting and review actions. Retire the redundant checklist heading
-  and retarget the jump to the merged rows. Keep a focusable
-  `dose-checklist-heading` fallback on the merged
-  surface for links, review and dialog return. Preserve rounds' own fallback.
-  Own `days/schedule-problems.tsx` and update obsolete checklist references
-  and their tests, retaining the review targets. Check issue messages in
-  preview, adjustment and rounds as well as on the schedule.
-- Use recap, fields and one primary footer action in administration dialogs.
-  Put the next dose, ring/counts, spread and supported facts in a 340px rail.
-  Stack it below the timeline and wrap actions below 1000px. Omit generation
-  time because `DayPlan` has none.
-
-**Verify** Update checklist assertions in `days/patient-day.test.tsx`,
-`Today.test.tsx` and `apps/web/e2e/patient-day.spec.ts` to prove uniqueness and
-focus. Replace the visible Pending chip and equal-height row assertions with
-checks for accessible state, actions and wrapping at 320px and desktop. Verify
-idle overdue transitions without focus loss. Run `patient-day`, `my-day-live`
-and `debug-scenarios`. Exercise unslotted,
-busy and archived days, deep links, conflict focus, pinning, all outcomes,
-history, corrections, dialog dismissal and focus after a trigger disappears.
+- Keep one actionable row per dose. Preserve `doseHeadingId` for deep links
+  and `dose-checklist-heading` for review and dialog focus return.
+- Use `RailEntry.rowProps` to label and describe dose rows. Keep the planned
+  time and unrecorded state accessible without a Pending chip.
+- Use the clinic clock for emphasis only. Preserve action eligibility and
+  show actual times only when supplied.
+- Count received administrations once in progress. Include simultaneous
+  doses in the next planned dose summary.
 
 ### Slice 6: Preview changes and schedule review
 

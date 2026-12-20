@@ -156,9 +156,11 @@ function OutcomeForm({ history, mode, initialStatus, path, refresh, refreshing, 
       {!!write.error?.discrepancies.length && <ul className="issue-list" aria-label="Administration discrepancies">
         {write.error.discrepancies.map(({ message, ruleId }) => <li key={ruleId}>{message}</li>)}
       </ul>}
-      <button type="submit" className="primary" disabled={invalidTransition}>
-        {correcting ? 'Save correction' : 'Save outcome'}
-      </button>
+      <footer>
+        <button type="submit" className="primary" disabled={invalidTransition}>
+          {correcting ? 'Save correction' : 'Save outcome'}
+        </button>
+      </footer>
     </fieldset>
   </form>;
 }
@@ -191,20 +193,26 @@ export function AdministrationDialog({ patientName, selection, archived, close, 
   return <DayDialog title={title} trigger={selection.trigger} close={finish} busy={working} restoreTrigger={restoreTrigger}>
     {loading && <p role="status">Loading dose record…</p>}
     {failure && <LoadError message={failure} retry={resource.retry} />}
-    {history && obligation && rules && <>
+    {history && obligation && rules && <div className="administration">
       <div className="record-summary">
-        <p>{patientName}</p>
-        <strong>{[rules.name, rules.strengthForm, 'Dose ' + obligation.ordinal, statusLabels[obligation.status]].filter(Boolean).join(' · ')}</strong>
-        <p>{history.ownerDay.date} · {history.ownerDay.timezone}</p>
-        <p>{obligation.currentPlannedAt
+        <div>
+          <strong>{patientName}</strong>
+          <p>{[rules.name, rules.strengthForm, 'Dose ' + obligation.ordinal, statusLabels[obligation.status]].filter(Boolean).join(' · ')}</p>
+          <p>{history.ownerDay.date} · {history.ownerDay.timezone}</p>
+        </div>
+        <p className="record-time">{obligation.currentPlannedAt
           ? 'Planned ' + plannedTime(obligation.currentPlannedAt, history.ownerDay.date, history.ownerDay.timezone)
           : 'Unscheduled'}</p>
         {savedOutcome?.event.occurredAt && <p>Actual {clinicTimestamp(savedOutcome.event.occurredAt, history.ownerDay.timezone, true)}</p>}
       </div>
-      {mode === 'history' && !archived && !failure && !loading && <div className="actions">
-        {history.latestEventId && <button type="button" disabled={updatingSchedule} onClick={() => setMode('correct')}>Correct latest outcome</button>}
-        {canRecord(history) && <button type="button" disabled={updatingSchedule} onClick={() => setMode('record')}>Record outcome</button>}
-      </div>}
+      {!savedOutcome && (mode === 'history' ? <HistoryEntries history={history} /> : <details className="disclosure">
+        <summary>Administration history</summary>
+        <HistoryEntries history={history} />
+      </details>)}
+      {mode === 'history' && !archived && !failure && !loading && <footer className="actions">
+        {history.latestEventId && <button type="button" className={canRecord(history) ? undefined : 'primary'} disabled={updatingSchedule} onClick={() => setMode('correct')}>Correct latest outcome</button>}
+        {canRecord(history) && <button type="button" className="primary" disabled={updatingSchedule} onClick={() => setMode('record')}>Record outcome</button>}
+      </footer>}
       {!archived && mode !== 'history' && <OutcomeForm history={history} mode={mode} initialStatus={selection.status} path={path}
         refresh={() => { resource.retry(); refreshDay(); }} refreshing={loading || Boolean(failure) || updatingSchedule} setWorking={setWorking}
         markSaved={(outcome, replan) => {
@@ -212,10 +220,6 @@ export function AdministrationDialog({ patientName, selection, archived, close, 
           setSavedOutcome(outcome);
           replanning.current = onSaved(outcome, replan);
         }} finish={finish} />}
-      {!savedOutcome && (mode === 'history' ? <HistoryEntries history={history} /> : <details className="disclosure">
-        <summary>Administration history</summary>
-        <HistoryEntries history={history} />
-      </details>)}
-    </>}
+    </div>}
   </DayDialog>;
 }
