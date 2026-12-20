@@ -9,6 +9,7 @@ import { LoadError, useResource } from '../catalog/resource';
 import { clinicDate, useRecordWrite } from '../days/day-store';
 import { patientUrl } from '../patients/patient-tabs';
 import { formatTime } from '../time';
+import './Groups.css';
 
 const statuses: Record<GroupAttendanceStatus, string> = {
   attended: 'Attended', missed: 'Missed', declined: 'Declined',
@@ -51,35 +52,33 @@ function Roster({ date }: { date: string }) {
   }
 
   return <>
-    {notice && <p className="mb-2 text-sm" role="status">{notice}</p>}
+    {notice && <p className="groups-notice" role="status">{notice}</p>}
     {write.failure && <p role="alert" className="error">{write.failure}</p>}
     {loading && <p className="muted text-sm" role="status">Loading groups…</p>}
     {failure ? <LoadError message={failure} retry={resource.retry} /> : <>
       {!loading && sessions.length === 0 && <p className="card muted text-sm">No scheduled groups on this date.</p>}
-      {sessions.map((session) => <details className="card" key={session.id}>
-        <summary className="cursor-pointer text-base font-semibold [overflow-wrap:anywhere]">
-          <span>{session.name}</span>
-          <span className="muted block text-xs font-normal">
-            {`${formatTime(session.startTime)} · ${session.durationMinutes} min · ${session.timezone}`}
+      {sessions.map((session) => <details className="card groups-session" key={session.id}>
+        <summary>
+          <span className="groups-time"><time dateTime={session.startTime}>{formatTime(session.startTime)}</time>{' '}
+            <span className="muted">{session.durationMinutes} min · {session.timezone}</span>
           </span>
+          <strong>{session.name}</strong>
         </summary>
-        <ul className="daily-list mt-2 border-t border-slate-200 pt-1" aria-label="Expected participants">
-          {session.participants.map((participant) => <li className="flex flex-col items-start gap-2 sm:flex-row sm:items-end sm:justify-between" key={participant.assignmentId}>
-            <Link className="max-w-full min-w-0 text-sm font-semibold text-blue-800 underline underline-offset-2 [overflow-wrap:anywhere] sm:self-center"
-              to={patientUrl(participant.patientId, 'Schedule', date)}>
+        <ul className="groups-roster" aria-label="Expected participants">
+          {session.participants.map((participant) => <li key={participant.assignmentId}>
+            <Link to={patientUrl(participant.patientId, 'Schedule', date)}>
               {participant.patientName}
             </Link>
-            <form className="actions max-w-full items-end sm:shrink-0" onSubmit={(event) => void save(event, session.id, participant)}>
-              <label className="text-xs text-slate-700">Attendance
+            <form className="groups-attendance" onSubmit={(event) => void save(event, session.id, participant)}>
+              <label>Attendance
                 <select key={`${participant.dayVersion}:${participant.attendance?.version ?? 0}`} name="status" required
-                  className="min-h-8 px-2 py-1 text-sm"
                   aria-label={'Attendance for ' + participant.patientName} disabled={loading || write.busy}
                   defaultValue={participant.attendance?.status ?? ''}>
                   <option value="" disabled>Not recorded</option>
                   {groupAttendanceStatuses.map((status) => <option key={status} value={status}>{statuses[status]}</option>)}
                 </select>
               </label>
-              <button type="submit" className="min-h-8 px-2 py-1 text-xs" disabled={loading || write.busy}
+              <button type="submit" disabled={loading || write.busy}
                 aria-label={'Save attendance for ' + participant.patientName}>Save</button>
             </form>
           </li>)}
@@ -99,15 +98,14 @@ export function Groups() {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => { heading.current?.focus(); }, []);
 
-  return <>
+  return <div className="groups-page">
     <div className="page-heading">
       <h1 ref={heading} tabIndex={-1}>Groups</h1>
-      <Link className="nav-link text-xs" to="/">Back to Today</Link>
+      <Link className="nav-link" to="/">Back to Today</Link>
     </div>
-    <div className="card">
-      <label className="w-fit max-w-full text-xs text-slate-700">Clinic date
+    <div className="groups-date">
+      <label>Clinic date
         <input type="date" min="0001-01-01" max="9999-12-31" value={valid ? date : ''}
-          className="min-h-8 px-2 py-1 text-sm"
           onChange={(event) => { if (isClinicDate(event.target.value)) setParams({ date: event.target.value }); }} />
       </label>
     </div>
@@ -115,5 +113,5 @@ export function Groups() {
       : routeDate !== null ? <p role="alert" className="error">Choose a valid clinic date.</p>
         : settings.loading.get() ? <p role="status">Loading clinic settings…</p>
           : settings.failure.get() && <LoadError message={settings.failure.get()} retry={settings.retry} />}
-  </>;
+  </div>;
 }
