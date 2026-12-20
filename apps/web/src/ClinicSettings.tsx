@@ -77,9 +77,9 @@ export function ClinicSettings({ showDebug, showDebugNotifications, onDatabaseRe
       {loadError ? (
         <LoadError message={loadError} retry={resource.retry} />
       ) : !settings || resource.loading.get() ? <p role="status">Loading clinic settings…</p> : (
-        <form className="card editor" onSubmit={save} onChange={() => status.saved.set(false)}>
-          <fieldset disabled={controlsDisabled}>
-            <div className="fields">
+        <form className="card account-card editor" onSubmit={save} onChange={() => status.saved.set(false)}>
+          <fieldset className="grid gap-4" disabled={controlsDisabled}>
+            <div className="fields account-fields">
               <div className="wide">
                 <label className="max-w-[28rem]">
                   IANA timezone
@@ -92,7 +92,7 @@ export function ClinicSettings({ showDebug, showDebugNotifications, onDatabaseRe
               <TimeField label="Medication window end" name="windowEnd" defaultValue={settings.medicationWindow.end} required />
             </div>
             {saveError && <p className="error" role="alert">{saveError}</p>}
-            <div className="actions">
+            <div className="account-actions">
               <button className="primary" type="submit" disabled={status.stale.get()}>Save clinic settings</button>
               {status.stale.get() && <button type="button" onClick={() => {
                 status.set({ saving: false, saved: false, stale: false, failure: '' });
@@ -105,9 +105,9 @@ export function ClinicSettings({ showDebug, showDebugNotifications, onDatabaseRe
       )}
       {children}
       {showDebugNotifications && <DebugNotifications disabled={controlsDisabled} />}
-      {showDebug && <section className="card" aria-labelledby="debug-heading">
+      {showDebug && <section className="card account-card" aria-labelledby="debug-heading">
         <h2 id="debug-heading">Debug</h2>
-        <fieldset className="mt-2 divide-y divide-slate-200" disabled={controlsDisabled}>
+        <fieldset className="account-options" disabled={controlsDisabled}>
           <div role="group" aria-labelledby="debug-clinic-seed" className="grid gap-2 py-3 sm:grid-cols-[9rem_minmax(0,1fr)]">
             <h3 id="debug-clinic-seed" className="font-semibold">Clinic dataset</h3>
             <div className="flex flex-wrap gap-2">
@@ -125,8 +125,8 @@ export function ClinicSettings({ showDebug, showDebugNotifications, onDatabaseRe
         </fieldset>
         {debug.failure.get() && <p className="error" role="alert">{debug.failure.get()}</p>}
         {debug.message.get() && <p role="status">{debug.message.get()}</p>}
-        <div className="mt-3 border-t border-slate-200 pt-3">
-          <button type="button" className="text-red-800" disabled={controlsDisabled} onClick={() => void runDebug('database', 'DELETE')}>Drop database</button>
+        <div className="account-actions">
+          <button type="button" className="account-danger" disabled={controlsDisabled} onClick={() => void runDebug('database', 'DELETE')}>Drop database</button>
         </div>
       </section>}
     </>

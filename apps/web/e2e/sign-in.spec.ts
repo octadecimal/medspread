@@ -1,5 +1,43 @@
 import { expect, test } from '@playwright/test';
 
+test('sign-in keeps the demo available and reflows at 1000px', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 800 });
+  await page.goto('/');
+  const tagline = page.getByText('Every dose, in its place.');
+  await expect(tagline).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Login as Demo Staff', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Login as Demo Patient', exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 999, height: 800 });
+  await expect(tagline).toBeHidden();
+  await expect(page.getByRole('combobox', { name: 'Account' })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator('html').evaluate((html) => html.dataset.textSize = 'large');
+  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+});
+
+test('saving clinic settings updates the header clock across navigation', async ({ page }) => {
+  await expect(await page.request.post('/api/auth/login', {
+    data: { username: 'test.doctor', password: 'test' },
+  })).toBeOK();
+  await page.goto('/settings');
+  const timezone = page.getByLabel('IANA timezone');
+  const previous = await timezone.inputValue();
+  const next = previous === 'UTC' ? 'America/Phoenix' : 'UTC';
+  const navigation = page.getByRole('navigation', { name: 'Main navigation' });
+  for (const zone of [next, previous]) {
+    await timezone.fill(zone);
+    await page.getByRole('button', { name: 'Save clinic settings' }).click();
+    await expect(page.getByText('Settings saved.', { exact: true })).toBeVisible();
+    const clock = page.getByLabel(new RegExp(`Clinic time.*${zone}$`));
+    await expect(clock).toBeVisible();
+    await navigation.getByRole('link', { name: 'Today', exact: true }).click();
+    await expect(clock).toBeVisible();
+    await navigation.getByRole('link', { name: 'Settings', exact: true }).click();
+    await expect(timezone).toHaveValue(zone);
+  }
+});
+
 test('switches from named staff to a read-only patient session across tabs', async ({ page, context }) => {
   await page.goto('/');
   const picker = page.getByRole('combobox', { name: 'Account' });
@@ -13,7 +51,7 @@ test('switches from named staff to a read-only patient session across tabs', asy
   await signIn.click();
   await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
 
-  await page.getByRole('link', { name: 'Patients', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Patients', exact: true }).click();
   await page.getByRole('button', { name: 'Add patient' }).click();
   await page.getByLabel('Patient name').fill('Example Patient');
   await expect(page.getByLabel('Username', { exact: true })).toHaveValue('examplep');

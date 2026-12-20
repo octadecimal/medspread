@@ -51,15 +51,15 @@ export function DebugNotifications({ disabled }: { disabled: boolean }) {
     }
   }
 
-  return <details className="card" onToggle={(event) => {
+  return <details className="card account-card" onToggle={(event) => {
     const expanded = event.currentTarget.open;
     setOpen(expanded);
     if (expanded) recipients.retry();
   }}>
     <summary className="cursor-pointer font-semibold">Test push notifications</summary>
-    {open && <div className="mt-2 grid gap-2">
+    {open && <div className="mt-4 grid gap-4">
       <p className="muted">Send a sample notification to one account’s registered devices.</p>
-      <fieldset className="fields" disabled={busy || disabled}>
+      <fieldset className="fields account-fields" disabled={busy || disabled}>
         <label>
           Notification type
           <select value={kind} onChange={(event) => {
@@ -89,11 +89,11 @@ export function DebugNotifications({ disabled }: { disabled: boolean }) {
       {loadError ? <LoadError message={loadError} retry={recipients.retry} />
         : recipients.loading.get() ? <p role="status">Loading recipients…</p> : <>
           {!list.some((entry) => entry.deviceCount) && <p className="muted">No recipients have registered devices.</p>}
-          {preview && <div className="rounded border border-slate-200 p-2" aria-label="Sample notification preview">
+          {preview && <div className="account-preview" aria-label="Sample notification preview">
             <p className="font-semibold">{preview.title}</p>
             <p>{preview.body}</p>
           </div>}
-          <div className="actions">
+          <div className="account-actions">
             <button type="button" disabled={busy || disabled || !recipient} onClick={() => void run('preview')}>Preview test</button>
             <button type="button" disabled={busy || disabled || !recipient?.deviceCount || !preview || sendAttempted}
               onClick={() => void run('send')}>Send test notification</button>
