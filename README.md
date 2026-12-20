@@ -87,6 +87,8 @@ For a real request test, send a request to the enrolled staff member from an enr
 
 Set `MEDSPREAD_ANDROID_ORIGIN` to the exact HTTPS origin of your test server before running `npm run android:sync` and assembling the debug APK. The configured app starts in **Cloud** on first launch and remembers your server choice. To use the worktree API over USB, choose **Local (USB)** on the sign-in or connection error screen, set up `adb reverse` as above, and sign in separately. Switching to **Local (USB)** revokes the Cloud installation token before switching. Clear `MEDSPREAD_ANDROID_ORIGIN` and sync again for a local-only build with push support.
 
+The remote HTTPS API mode uses `NODE_ENV=development`, `MEDSPREAD_HOSTED_DEV_ORIGIN` set to the same exact HTTPS origin without a trailing slash, and `MEDSPREAD_HOSTED_DEV_PASSWORD_FILE` pointing to the shared test password file. An optional `MEDSPREAD_HOSTED_DEV_ADMIN_PASSWORD_FILE` configures a distinct admin password. That admin can use debug tools when `MEDSPREAD_HOSTED_DEBUG=1`. Use fictional data only and keep password files outside Git.
+
 A release build uses its configured HTTPS origin and requires a server that supports production sign-in and authenticated writes.
 
 ## Prototype sign-in
@@ -150,6 +152,6 @@ The last command illustrates how to select a spec. Include the affected accessib
 
 At desktop and phone widths, axe checks sign-in and authenticated staff **More**. The same tests compare element geometry and computed styles against baselines in `apps/web/e2e/baselines`.
 
-Review the failure artifacts against the approved mockups. For an intentional change, run `npm run test:e2e -- visual-accessibility.spec.ts --update-snapshots`, review the baseline diff, then rerun without `--update-snapshots`.
+Review the failure artifacts against the approved mockups at matching widths. For an intentional change, run `npm run test:e2e -- visual-accessibility.spec.ts --update-snapshots`, review the baseline diff, then rerun without `--update-snapshots`. Linux CI is the authority for shared layout baselines. Recheck the updated baselines there after a local refresh.
 
 Playwright manages its own loopback API and web servers with a fresh in-memory SQLite database. The default ports are 17301 and 17302. Set `MEDSPREAD_E2E_API_PORT` and `MEDSPREAD_E2E_WEB_PORT` if those ports are occupied. Failure artifacts are written to `test-results/`.
