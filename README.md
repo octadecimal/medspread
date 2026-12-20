@@ -31,6 +31,10 @@ Under **Catalog and staff**, **Seed medications**, **Seed events**, and **Seed s
 
 Serve the built web app with an SPA fallback to `index.html` for direct navigation and refreshes on routes such as `/patients/<patientId>/schedule?date=2026-11-24`. Serve existing static files normally and route `/api` requests to the API before applying the fallback.
 
+### Install from Chrome on Android
+
+Open your Medspread site's HTTPS URL in Chrome on Android. From the Chrome menu, choose **Add to Home screen → Install** or **Install app**, then confirm. Open Medspread from its launcher icon to use it in its own window. It still needs a connection to your Medspread server.
+
 ## Database recovery
 
 Before starting a new API revision against an existing SQLite database, take a verified backup. See [Database backup and recovery](docs/recovery.md) for migration and restore steps.
