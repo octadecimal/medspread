@@ -1,56 +1,117 @@
 import type { Immutable } from '@hookstate/core';
-import type { DayPlan, SchedulePreviewInput, ScheduleProposal } from '@medspread/contracts';
+import type { DayPlan, DoseStatus, SchedulePreviewInput, ScheduleProposal } from '@medspread/contracts';
 import { useState, type FormEvent } from 'react';
 import { formatTime, TimeField } from '../time';
-import { ClinicTimeField, clinicTimestamp, plannedTime } from './clinic-time';
+import { clinicOccurrences, ClinicTimeField, clinicTimestamp, plannedTime } from './clinic-time';
 import { DayDialog } from './day-dialog';
+import { DaySpread } from './day-spread';
 import { useRecordWrite } from './day-store';
+import { statusLabels } from './dose-checklist';
 import { ScheduleProblems } from './schedule-problems';
 
 type Draft = Pick<SchedulePreviewInput, 'scheduleFrom' | 'overrides'>;
 type Preview = { draft: Draft; proposal: ScheduleProposal };
 const doseName = ({ medication, ordinal }: Immutable<DayPlan['obligations'][number]>) => medication.rules.name + ' · Dose ' + ordinal;
 
-function Comparison({ day, preview }: { day: Immutable<DayPlan>; preview: Preview }) {
+function changeLabel(from: number, to: number) {
+  if (!Number.isFinite(from)) return 'New';
+  if (from === to) return 'No change';
+  const minutes = Math.abs(to - from) / 60000;
+  const duration = [minutes >= 60 && Math.floor(minutes / 60) + ' h', minutes % 60 && minutes % 60 + ' min'];
+  return (to > from ? '+' : '−') + duration.filter(Boolean).join(' ');
+}
+
+function Comparison({ day, preview, complete }: { day: Immutable<DayPlan>; preview: Preview; complete: boolean }) {
   const { draft, proposal: { result } } = preview;
-  const time = (instant: string | null) => instant ? plannedTime(instant, day.date, day.timezone) : '—';
-  const rows: { key: string; label: string; current: string; proposed: string }[] = [];
-  if (draft.scheduleFrom) {
-    rows.push({ key: 'resume', label: 'Resume medications', current: time(day.scheduleFrom), proposed: time(draft.scheduleFrom) });
+  const { date, timezone, medicationWindow } = day;
+  const time = (instant: string | null) => instant ? plannedTime(instant, date, timezone) : '—';
+  const epoch = (instant: string | null) => instant ? Date.parse(instant) : Infinity;
+  const rows: { key: string; label: string; current: string; proposed: string; change: string; when: number; recorded?: DoseStatus }[] = [];
+  function addSetting(key: string, label: string, from: string | null, to: string) {
+    rows.push({ key, label, current: time(from), proposed: time(to), change: changeLabel(epoch(from), epoch(to)), when: -Infinity });
   }
-  const meeting = day.meetings.find(({ id }) => id === draft.overrides?.meeting?.assignmentId);
-  if (meeting && draft.overrides?.meeting) {
-    rows.push({
-      key: 'meeting', label: meeting.rules.name, current: formatTime(meeting.rules.startTime),
-      proposed: formatTime(draft.overrides.meeting.startTime),
-    });
-  }
-  const doses = new Map(day.obligations.map((dose) => [dose.id, dose]));
+  if (draft.scheduleFrom) addSetting('resume', 'Resume medications', day.scheduleFrom, draft.scheduleFrom);
   const pin = draft.overrides?.pin;
-  const pinned = pin && doses.get(pin.obligationId);
-  if (pin && pinned) {
+  const pinned = pin && day.obligations.find(({ id }) => id === pin.obligationId);
+  if (pin && pinned) addSetting('pin', 'Pin ' + doseName(pinned), pinned.pinnedAt, pin.pinnedAt);
+
+  const starts = (local: string) => clinicOccurrences(date + 'T' + local, timezone).map(at => at.epochMilliseconds);
+  const meeting = draft.overrides?.meeting;
+  const events = day.meetings.map(({ id, rules }) => {
+    const start = meeting?.assignmentId === id ? meeting.startTime : rules.startTime;
+    const current = starts(rules.startTime);
+    const proposed = starts(start);
+    const bands = (times: number[]) => times.map(when => ({ key: id + when, when, duration: rules.durationMinutes }));
+    const label = (local: string, times: number[]) => formatTime(local)
+      + (!times.length ? ' (nonexistent)' : times.length > 1 ? ' (repeated)' : '');
     rows.push({
-      key: 'pin', label: 'Pin ' + doseName(pinned), current: time(pinned.pinnedAt), proposed: time(pin.pinnedAt),
+      key: 'event-' + id, label: rules.name + ' · Event', when: current[0] ?? Infinity,
+      current: label(rules.startTime, current), proposed: label(start, proposed),
+      change: start === rules.startTime ? 'No change' : current.length === 1 && proposed.length === 1
+        ? changeLabel(current[0]!, proposed[0]!) : 'Check time',
     });
-  }
-  for (const { obligationId, previousAt, scheduledAt } of result.assignments) {
-    const dose = doses.get(obligationId);
-    if (dose) rows.push({ key: obligationId, label: doseName(dose), current: time(previousAt), proposed: time(scheduledAt) });
-  }
-  return <div className="space-y-3">
-    {rows.length > 0 && <div className="overflow-hidden rounded-md border border-slate-200">
-      <table className="w-full table-fixed text-left text-sm leading-snug wrap-anywhere [&_td]:px-2 [&_td]:py-1.5 [&_th]:px-2 [&_th]:py-1.5">
-        <caption className="sr-only">Schedule comparison</caption>
-        <thead className="bg-slate-50 text-xs text-slate-600">
-          <tr><th className="w-2/5" scope="col">Item</th><th scope="col">Current</th><th scope="col">Proposed</th></tr>
-        </thead>
-        <tbody>{rows.map(({ key, label, current, proposed }) => <tr key={key} className="border-t border-slate-200">
-          <th className="font-medium" scope="row">{label}</th><td>{current}</td>
-          <td className="bg-blue-50 font-semibold text-blue-950">{proposed}</td>
+    return { current: bands(current), proposed: bands(proposed) };
+  });
+
+  const assignments = new Map(result.assignments.map(slot => [slot.obligationId, slot]));
+  const unresolved = new Set(result.unresolved);
+  const doses = day.obligations.filter(dose => dose.status !== 'cancelled').map(dose => {
+    const { id, status, currentPlannedAt } = dose;
+    const recorded = status !== 'pending' && status !== 'delayed';
+    const slot = recorded ? undefined : assignments.get(id);
+    const from = slot ? slot.previousAt : currentPlannedAt;
+    const to = !recorded && unresolved.has(id) ? null : slot ? slot.scheduledAt : currentPlannedAt;
+    const change = recorded ? statusLabels[status] : unresolved.has(id) ? 'Unresolved' : to ? changeLabel(epoch(from), epoch(to)) : 'No slot';
+    rows.push({
+      key: id, label: doseName(dose) + (status === 'delayed' ? ' · Delayed' : ''),
+      current: time(from), proposed: time(to), change, when: epoch(from ?? to), ...(recorded && { recorded: status }),
+    });
+    return {
+      recorded,
+      current: { key: id, when: epoch(from), node: status },
+      proposed: { key: id, when: epoch(to), node: status, moved: !!to && epoch(from) !== epoch(to) },
+    };
+  }).filter(dose => !dose.recorded || Number.isFinite(dose.current.when));
+  const bands = events.flatMap(event => [...event.current, ...event.proposed]);
+  const slots = doses.flatMap(dose => [dose.current.when, dose.proposed.when]).filter(Number.isFinite);
+  const axis = {
+    start: Math.min(...slots, ...bands.map(event => event.when)),
+    end: Math.max(...slots, ...bands.map(event => event.when + event.duration * 60000)),
+  };
+  rows.sort((a, b) => a.when - b.when);
+  const timed = doses.filter(({ proposed, recorded }) => !recorded && Number.isFinite(proposed.when));
+  const earlier = timed.filter(({ current, proposed }) => Number.isFinite(current.when) && proposed.when < current.when).length;
+  const later = timed.filter(({ current, proposed }) => proposed.when > current.when).length;
+  const added = timed.filter(({ current }) => !Number.isFinite(current.when)).length;
+  const unchanged = timed.length - earlier - later - added;
+  const summary = [
+    earlier && earlier + ' earlier', later && later + ' later', added && added + ' newly scheduled',
+    unchanged && unchanged + ' unchanged', unresolved.size && unresolved.size + ' unresolved',
+  ].filter(Boolean).join(' · ');
+
+  return <div className="schedule-comparison">
+    <h3>Schedule comparison</h3>
+    {summary && <p className="muted">Doses · {summary}</p>}
+    {(['current', 'proposed'] as const).map(side => <div className="comparison-track" key={side} data-side={side}>
+      <span>{side === 'current' ? 'Current' : 'Proposed'}</span>
+      <DaySpread date={date} timezone={timezone} window={medicationWindow} axis={axis}
+        labelPrefix={side === 'current' ? 'Current' : 'Proposed'}
+        doses={doses.map(dose => dose[side])} events={events.flatMap(event => event[side])} />
+    </div>)}
+    <table>
+      <caption className="sr-only">Schedule comparison</caption>
+      <thead><tr><th scope="col">Item</th><th scope="col">Current</th><th scope="col">Proposed</th><th scope="col">Change</th></tr></thead>
+      <tbody>{rows.map(({ key, label, current, proposed, change, recorded }) =>
+        <tr key={key} data-change={recorded || change === 'No change' ? 'same' : proposed === '—' ? 'missing' : 'moved'}>
+          <th scope="row">{label}</th>
+          <td>{current}</td>
+          <td><span aria-hidden="true">→ </span>{proposed}</td>
+          <td><span className={recorded ? 'status-tag' : undefined} data-status={recorded}>{change}</span></td>
         </tr>)}</tbody>
-      </table>
-    </div>}
-    <ScheduleProblems day={day} result={result} />
+    </table>
+    <div className="schedule-result" data-complete={complete} role="status">
+      <ScheduleProblems day={day} result={result} />
+    </div>
   </div>;
 }
 
@@ -107,39 +168,46 @@ export function WhatIfSchedule({ day, trigger, initialResume, close, refresh, up
   }
 
   return <DayDialog title="Preview schedule changes" trigger={trigger} close={close} busy={write.busy}>
-    <p className="muted text-xs">{base.date} · {base.timezone}</p>
-    <form className="dialog-form" onSubmit={(event) => void generate(event)} onChange={() => { setPreview(undefined); setInvalid(false); }}>
-      <fieldset disabled={write.busy || stale}>
-        <label className="flex min-h-11 cursor-pointer flex-row items-center gap-2">
-          <input type="checkbox" className="size-4 min-h-0 shrink-0 p-0 accent-blue-700"
-            checked={resume} onChange={(event) => setResume(event.target.checked)} /> Set a resume time
-        </label>
-        {resume && <ClinicTimeField label="Resume medications at" name="scheduleFrom" timezone={base.timezone}
-          date={base.date} initial={initialResume} step={60} />}
-        {base.meetings.length > 0 && <label>Move event
-          <select value={meetingId} onChange={(event) => setMeetingId(event.target.value)}>
-            <option value="">Keep event times</option>
-            {base.meetings.map(({ id, rules }) => <option key={id} value={id}>{rules.name} · {formatTime(rules.startTime)}</option>)}
-          </select>
-        </label>}
-        {selectedMeeting && <TimeField key={meetingId} label="New event start" name="startTime" defaultValue={selectedMeeting.rules.startTime} required />}
-        {doses.length > 0 && <label>Pin dose
-          <select value={doseId} onChange={(event) => setDoseId(event.target.value)}>
-            <option value="">Keep dose pins</option>
-            {doses.map((dose) => <option key={dose.id} value={dose.id}>{doseName(dose)}</option>)}
-          </select>
-        </label>}
-        {selectedDose && <ClinicTimeField key={doseId} label="Pinned dose time" name="pinnedAt" timezone={base.timezone} date={base.date} initial={initialPin} />}
-      </fieldset>
-      {invalid && <p className="error" role="alert">Enter a valid local time and select an offset when required.</p>}
-      <button type="submit" disabled={write.busy || stale || (!resume && !meetingId && !doseId)}>Preview schedule</button>
-    </form>
-    {write.busy && <p role="status">{preview ? 'Applying schedule…' : 'Generating preview…'}</p>}
-    {stale && <p role="alert" className="error">This day changed. Close and reopen the preview to review the refreshed schedule.</p>}
-    {write.failure && <p role="alert" className="error">{write.failure}</p>}
-    {preview && !stale && write.error?.status !== 409 && <>
-      <Comparison day={base} preview={preview} />
-      {canApply && <button className="primary mt-3" type="button" disabled={write.busy} onClick={() => void apply()}>Apply changes</button>}
-    </>}
+    <div className="schedule-preview">
+      <p className="muted">{base.date} · {base.timezone}</p>
+      <form className="dialog-form" onSubmit={(event) => void generate(event)} onChange={() => { setPreview(undefined); setInvalid(false); }}>
+        <fieldset disabled={write.busy || stale}>
+          <div>
+            <label className="resume-option">
+              <input type="checkbox" className="size-4 min-h-0 shrink-0 p-0"
+                checked={resume} onChange={(event) => setResume(event.target.checked)} /> Set a resume time
+            </label>
+            {resume && <ClinicTimeField label="Resume medications at" name="scheduleFrom" timezone={base.timezone}
+              date={base.date} initial={initialResume} step={60} />}
+          </div>
+          {base.meetings.length > 0 && <label>Move event
+            <select value={meetingId} onChange={(event) => setMeetingId(event.target.value)}>
+              <option value="">Keep event times</option>
+              {base.meetings.map(({ id, rules }) => <option key={id} value={id}>{rules.name} · {formatTime(rules.startTime)}</option>)}
+            </select>
+          </label>}
+          {selectedMeeting && <TimeField key={meetingId} label="New event start" name="startTime" defaultValue={selectedMeeting.rules.startTime} required />}
+          {doses.length > 0 && <label>Pin dose
+            <select value={doseId} onChange={(event) => setDoseId(event.target.value)}>
+              <option value="">Keep dose pins</option>
+              {doses.map((dose) => <option key={dose.id} value={dose.id}>{doseName(dose)}</option>)}
+            </select>
+          </label>}
+          {selectedDose && <div><ClinicTimeField key={doseId} label="Pinned dose time" name="pinnedAt" timezone={base.timezone} date={base.date} initial={initialPin} /></div>}
+          <button type="submit" className={canApply ? undefined : 'primary'} disabled={!resume && !meetingId && !doseId}>Preview schedule</button>
+        </fieldset>
+        {invalid && <p className="error" role="alert">Enter a valid local time and select an offset when required.</p>}
+      </form>
+      {write.busy && <p role="status">{preview ? 'Applying schedule…' : 'Generating preview…'}</p>}
+      {stale && <p role="alert" className="error">This day changed. Close and reopen the preview to review the refreshed schedule.</p>}
+      {write.failure && <p role="alert" className="error">{write.failure}</p>}
+      {preview && !stale && write.error?.status !== 409 && <>
+        <Comparison day={base} preview={preview} complete={!!canApply} />
+        <div className="actions">
+          <button type="button" className="ghost" disabled={write.busy} onClick={close}>Cancel</button>
+          {canApply && <button className="primary" type="button" disabled={write.busy} onClick={() => void apply()}>Apply changes</button>}
+        </div>
+      </>}
+    </div>
   </DayDialog>;
 }
