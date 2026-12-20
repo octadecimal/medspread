@@ -7,7 +7,7 @@ type Band = { key: string; when: number; duration: number };
 
 export function DaySpread({ date, timezone, window, doses, events = [], now, stacked = false }: {
   date: string; timezone: string; window: { start: string; end: string };
-  doses: Dot[]; events?: Band[]; now?: number; stacked?: boolean;
+  doses: Dot[]; events?: Band[]; now?: number | undefined; stacked?: boolean;
 }) {
   const timed = doses.filter(({ when }) => Number.isFinite(when));
   const bands = events.filter(({ when }) => Number.isFinite(when));

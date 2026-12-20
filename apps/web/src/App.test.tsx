@@ -1,8 +1,9 @@
 import { MemoryRouter } from 'react-router';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { Capacitor } from '@capacitor/core';
+import { useStaffClinic } from './clinic-resource';
 import { App } from './App';
 import { apiRequest } from './api';
 import { stubSignedInFetch } from './staff-test-fetch';
@@ -643,6 +644,8 @@ it('signs directly into the seeded demo staff and patient accounts from the Sign
 });
 
 it('shares the assigned stream, hides failed indicators and discards them on an account switch', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-11-24T18:12:00Z'));
   const streams: Stream[] = [];
   class Stream extends EventTarget {
     static CLOSED = 2;
@@ -654,8 +657,12 @@ it('shares the assigned stream, hides failed indicators and discards them on an 
   let account: typeof staff | typeof patient = staff;
   let count = 5;
   let failed = false;
+  let held: Promise<void> | undefined;
+  let release!: () => void;
+  const hold = () => { held = new Promise<void>((resolve) => { release = resolve; }); };
   const request = vi.fn<typeof fetch>(async (path) => {
     if (path === '/api/auth/session') return Response.json(account);
+    if (held && (path === '/api/clinic-settings' || path === '/api/staff/requests')) await held;
     if (path === '/api/clinic-settings') return failed ? new Response(null, { status: 503 }) : Response.json({ timezone: 'UTC' });
     if (path === '/api/staff/requests') return failed ? new Response(null, { status: 503 }) : Response.json(
       Array.from({ length: count + 1 }, (_, i) => ({ id: String(i), patientName: 'A', message: 'message',
@@ -671,13 +678,20 @@ it('shares the assigned stream, hides failed indicators and discards them on an 
   expect(streams.map(({ url }) => url)).toEqual(['/api/staff/requests/events']);
   await act(async () => { streams[0]!.dispatchEvent(new Event('open')); });
   expect(description()).toContain('5 requests');
-  expect(screen.getByLabelText('Clinic time · UTC')).toBeTruthy();
+  expect(screen.getByLabelText('Clinic time · 6:12 PM · UTC')).toBeTruthy();
   for (const url of ['/api/staff/requests', '/api/clinic-settings']) {
     expect(request.mock.calls.filter(([path]) => path === url)).toHaveLength(1);
   }
+  hold();
+  await act(async () => { streams[0]!.dispatchEvent(new Event('changed')); });
+  expect(description()).toContain('5 requests');
   await act(async () => { streams[0]!.dispatchEvent(new Event('error')); });
+  await act(async () => { release(); });
   expect(description()).toBeUndefined();
+  hold();
   await act(async () => { streams[0]!.dispatchEvent(new Event('open')); });
+  expect(description()).toBeUndefined();
+  await act(async () => { release(); });
   expect(description()).toContain('5 requests');
   count = 1;
   await act(async () => { streams[0]!.dispatchEvent(new Event('changed')); });
@@ -686,25 +700,38 @@ it('shares the assigned stream, hides failed indicators and discards them on an 
   expect(streams).toHaveLength(1);
   await act(async () => { window.dispatchEvent(new Event('offline')); });
   expect(description()).toBeUndefined();
-  expect(screen.queryByLabelText('Clinic time · UTC')).toBeNull();
-  failed = true;
+  expect(screen.queryByLabelText(/^Clinic time/)).toBeNull();
+  hold();
   await act(async () => { window.dispatchEvent(new Event('online')); });
   expect(description()).toBeUndefined();
-  expect(screen.queryByLabelText('Clinic time · UTC')).toBeNull();
-  failed = false;
-  await act(async () => { window.dispatchEvent(new Event('online')); });
+  expect(screen.queryByLabelText(/^Clinic time/)).toBeNull();
+  await act(async () => { release(); });
   expect(description()).toContain('1 request');
-  expect(screen.getByLabelText('Clinic time · UTC')).toBeTruthy();
+  expect(screen.getByLabelText('Clinic time · 6:12 PM · UTC')).toBeTruthy();
+  failed = true;
+  await act(async () => { window.dispatchEvent(new Event('focus')); });
+  expect(description()).toBeUndefined();
+  expect(screen.queryByLabelText(/^Clinic time/)).toBeNull();
+  failed = false;
+  hold();
+  await act(async () => { window.dispatchEvent(new Event('focus')); });
+  expect(description()).toBeUndefined();
+  expect(screen.queryByLabelText(/^Clinic time/)).toBeNull();
+  await act(async () => { release(); });
+  expect(description()).toContain('1 request');
+  expect(screen.getByLabelText('Clinic time · 6:12 PM · UTC')).toBeTruthy();
   account = patient;
   await act(async () => { window.dispatchEvent(new StorageEvent('storage', { key: 'medspread:session-changed', newValue: 'changed' })); });
   expect(streams[0]!.close).toHaveBeenCalledOnce();
-  expect(screen.queryByLabelText('Clinic time · UTC')).toBeNull();
+  expect(screen.queryByLabelText(/^Clinic time/)).toBeNull();
   request.mockClear();
   await act(async () => { window.dispatchEvent(new Event('online')); });
   expect(request.mock.calls.some(([path]) => /staff|clinic-settings/.test(String(path)))).toBe(false);
 });
 
 it('reflects a saved timezone even when an older header refresh resolves last', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-11-24T18:12:00Z'));
   const settings = { timezone: 'UTC', medicationWindow: { start: '07:00', end: '19:00' } };
   let resolve!: (response: Response) => void;
   const stale = new Promise<Response>((done) => { resolve = done; });
@@ -717,13 +744,13 @@ it('reflects a saved timezone even when an older header refresh resolves last', 
   render(<MemoryRouter initialEntries={['/settings']}><App /></MemoryRouter>);
   const input = await screen.findByLabelText('IANA timezone');
   expect(reads).toBe(1);
-  expect(screen.getByLabelText('Clinic time · UTC')).toBeTruthy();
+  expect(screen.getByLabelText('Clinic time · 6:12 PM · UTC')).toBeTruthy();
   await act(async () => { window.dispatchEvent(new Event('online')); });
   expect(reads).toBe(2);
   fireEvent.change(input, { target: { value: 'America/Phoenix' } });
   await userEvent.setup().click(screen.getByRole('button', { name: 'Save clinic settings' }));
   await act(async () => { resolve(Response.json(settings)); });
-  expect(screen.getByLabelText('Clinic time · America/Phoenix')).toBeTruthy();
+  expect(screen.getByLabelText('Clinic time · 11:12 AM · America/Phoenix')).toBeTruthy();
 });
 
 it('preserves Today’s 90-second read deadline when the clinic clock refreshes on focus', async () => {
@@ -743,9 +770,70 @@ it('preserves Today’s 90-second read deadline when the clinic clock refreshes 
   slow = true;
   await act(async () => { window.dispatchEvent(new Event('focus')); });
   expect(reads).toBe(2);
+  expect(screen.getByLabelText(/^Clinic time/)).toBeTruthy();
   await act(() => vi.advanceTimersByTimeAsync(10_000));
+  expect(screen.queryByLabelText(/^Clinic time/)).toBeNull();
   expect(signal?.aborted).toBe(false);
   await act(() => vi.advanceTimersByTimeAsync(80_000));
   expect(signal?.aborted).toBe(true);
   expect(screen.getByRole('alert').textContent).toContain('Use Refresh to retry.');
+});
+
+it('keeps successful indicators visible during Today refresh and navigation without duplicate reads', async () => {
+  let release!: () => void;
+  let held: Promise<void> | undefined;
+  const request = vi.fn<typeof fetch>(async (path) => {
+    if (held && (path === '/api/clinic-settings' || path === '/api/staff/requests')) await held;
+    if (path === '/api/clinic-settings') return Response.json({ timezone: 'UTC' });
+    if (path === '/api/staff/requests') return Response.json([{ id: '1', patientName: 'A', message: 'message',
+      recipient: { name: 'Staff' }, createdAt: '2026-11-24T12:00:00Z', status: 'sent' }]);
+    return Response.json([]);
+  });
+  stubSignedInFetch(request);
+  render(<MemoryRouter><App /></MemoryRouter>);
+  const nav = within(await screen.findByRole('navigation', { name: 'Main navigation' }));
+  const requests = nav.getByRole('link', { name: 'Requests' });
+  const count = () => document.getElementById(requests.getAttribute('aria-describedby') ?? '')?.textContent;
+  await screen.findByText('No active patients.');
+  expect(count()).toContain('1 request');
+  request.mockClear();
+  held = new Promise<void>((resolve) => { release = resolve; });
+  await act(async () => { window.dispatchEvent(new Event('focus')); });
+  expect(count()).toContain('1 request');
+  expect(screen.getByLabelText(/^Clinic time/)).toBeTruthy();
+  for (const url of ['/api/staff/requests', '/api/clinic-settings']) {
+    expect(request.mock.calls.filter(([path]) => path === url)).toHaveLength(1);
+  }
+  await act(async () => { release(); });
+  held = new Promise<void>((resolve) => { release = resolve; });
+  await userEvent.setup().click(nav.getByRole('link', { name: 'Medications' }));
+  expect(screen.getByLabelText(/^Clinic time/)).toBeTruthy();
+  expect(request.mock.calls.filter(([path]) => path === '/api/clinic-settings')).toHaveLength(2);
+  await act(async () => { release(); });
+
+  held = new Promise<void>((resolve) => { release = resolve; });
+  await act(async () => { window.dispatchEvent(new Event('focus')); });
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+  fireEvent(document, new Event('visibilitychange'));
+  await act(async () => { release(); });
+  held = new Promise<void>((resolve) => { release = resolve; });
+  hidden.mockReturnValue(false);
+  fireEvent(document, new Event('visibilitychange'));
+  expect(count()).toBeUndefined();
+  expect(screen.queryByLabelText(/^Clinic time/)).toBeNull();
+  await act(async () => { release(); });
+  expect(count()).toContain('1 request');
+  expect(screen.getByLabelText(/^Clinic time/)).toBeTruthy();
+});
+
+it('rejects an already cancelled clinic reader without starting a request', async () => {
+  const request = vi.fn<typeof fetch>(async () => Response.json({ timezone: 'UTC' }));
+  stubSignedInFetch(request);
+  const refresh = vi.fn();
+  const invalidate = vi.fn();
+  const { result } = renderHook(() => useStaffClinic(true, refresh, invalidate), { wrapper: MemoryRouter });
+  await act(async () => {});
+  const signal = AbortSignal.abort();
+  await expect(result.current.session.read(signal)).rejects.toBe(signal.reason);
+  expect(request).toHaveBeenCalledOnce();
 });

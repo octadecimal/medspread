@@ -39,9 +39,9 @@ export const Timeline = memo(function Timeline({ day, highlighted }: { day: Immu
         <span className="timeline-dose-number muted">Dose {dose.ordinal}</span>
         {conflict && <span className="timing-conflict-marker" aria-hidden="true">Timing conflict</span>}
         {dose.status === 'pending'
-          ? <span className="sr-only">Not recorded yet</span>
+          ? <span className={node === 'overdue' && !today ? 'rail-late' : 'sr-only'}>Not recorded yet</span>
           : <DoseStatusTag day={day} dose={dose} />}
-        {node === 'overdue' && <p className="rail-late">{elapsed || '<1'} min past planned time</p>}
+        {today && node === 'overdue' && <p className="rail-late">{elapsed || '<1'} min past planned time</p>}
       </div>,
     };
   });

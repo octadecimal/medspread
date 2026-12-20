@@ -48,12 +48,12 @@ function MealPrep({ requests }: { requests: readonly CareRequest[] }) {
 
 type Inbox = ReturnType<typeof useRequests>;
 
-export function StaffRequests({ dashboard = false, assigned, enabled }: { dashboard?: boolean; assigned?: Inbox; enabled?: boolean }) {
+export function StaffRequests({ dashboard = false, assigned, enabled = true }: { dashboard?: boolean; assigned?: Inbox; enabled?: boolean }) {
   return dashboard && assigned ? <RequestPanel dashboard inbox={assigned} />
     : <StandaloneRequests dashboard={dashboard} enabled={enabled} />;
 }
 
-function StandaloneRequests({ dashboard, enabled }: { dashboard: boolean; enabled?: boolean }) {
+function StandaloneRequests({ dashboard, enabled }: { dashboard: boolean; enabled: boolean }) {
   const inbox = useRequests(dashboard ? '/staff/requests' : '/staff/requests/all', enabled);
   return <RequestPanel dashboard={dashboard} inbox={inbox} />;
 }

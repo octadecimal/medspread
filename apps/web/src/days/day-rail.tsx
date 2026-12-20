@@ -17,7 +17,7 @@ export interface RailEntry {
 }
 
 export function DayRail({ entries, now, nowLabel }: {
-  entries: RailEntry[]; now: number; nowLabel?: string;
+  entries: RailEntry[]; now: number; nowLabel?: string | undefined;
 }) {
   const rows = [...entries].sort((a, b) => a.when - b.when);
   const items = rows.map(({ key, when, time, node, body, actions }) =>

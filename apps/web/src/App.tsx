@@ -262,8 +262,9 @@ function PatientApp({ accountControls, error, username, dayTap, clearDayTap, onN
 
 function ClinicClock({ timezone }: { timezone: string }) {
   const now = useDisplayClock(timezone);
-  return <time className="clinic-clock" aria-label={'Clinic time · ' + timezone} dateTime={new Date(now).toISOString()}>
-    {new Intl.DateTimeFormat('en-US', { timeZone: timezone, hour: 'numeric', minute: '2-digit' }).format(now)}
+  const time = new Intl.DateTimeFormat('en-US', { timeZone: timezone, hour: 'numeric', minute: '2-digit' }).format(now);
+  return <time className="clinic-clock" aria-label={'Clinic time · ' + time + ' · ' + timezone} dateTime={new Date(now).toISOString()}>
+    {time}
   </time>;
 }
 
@@ -277,9 +278,9 @@ function RequestCount({ count, id }: { count: number; id: string }) {
 function StaffApp({ active, admin, username, accountControls, error, onNotificationTap, onDatabaseReset }: AppShellProps & { active: boolean; admin: boolean; onDatabaseReset: () => void }) {
   const config = useResource<RuntimeConfig | null>('/runtime-config', null);
   const assigned = useRequests('/staff/requests', active);
-  const clinic = useStaffClinic(active, assigned.refresh);
+  const clinic = useStaffClinic(active, assigned.refresh, assigned.invalidate);
   const rows = assigned.data.get({ noproxy: true });
-  const count = clinic.visible && !assigned.stale && !assigned.loading.get() && !assigned.failure.get() && Array.isArray(rows)
+  const count = clinic.visible && !assigned.stale && !assigned.failure.get() && Array.isArray(rows)
     ? rows.filter(({ status }) => status === 'sent').length : 0;
   const runtime = config.data.get({ noproxy: true });
   const showDebug = runtime?.debugTools === true && (import.meta.env.DEV || runtime.hostedDebug === true);

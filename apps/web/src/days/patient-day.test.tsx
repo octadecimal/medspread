@@ -1054,6 +1054,9 @@ it('moves Now past simultaneous due doses, catches up on resume and clears at cl
   expect(screen.getByText('Now · 11:59 PM')).toBeTruthy();
   act(() => { vi.advanceTimersByTime(1000); });
   expect(screen.queryByText(/^Now ·/)).toBeNull();
+  expect(screen.queryByText(/past planned time/)).toBeNull();
+  expect(screen.getAllByText('Not recorded yet', { selector: '.rail-late' })).toHaveLength(2);
+  expect(screen.queryByText(/missed/i)).toBeNull();
   view.unmount();
   expect(vi.getTimerCount()).toBe(0);
 });
