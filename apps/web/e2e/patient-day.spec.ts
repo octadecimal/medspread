@@ -737,3 +737,56 @@ test('generates a full-day schedule around an unrelated recorded dose', async ({
     expect(times[index]! - times[index - 1]!).toBeGreaterThanOrEqual(4 * 60 * 60_000);
   }
 });
+
+test('compares a delayed start on a narrow schedule before applying it', async ({ page, trackPatient }) => {
+  const date = utcDate(-1);
+  await expect(await page.request.put('/api/clinic-settings', {
+    data: { timezone: 'UTC', medicationWindow: { start: '08:00', end: '18:00' } },
+  })).toBeOK();
+  const patient = await create(page, '/patients', { password: 'test', ...key(), name: 'Preview Example', medicationWindow: null });
+  trackPatient(patient.id);
+  const path = '/patients/' + patient.id;
+  const medication = await create(page, '/medications', {
+    name: 'Preview example with a long medication name', strengthForm: '', doseInstructions: '', requiredCount: 2, dailyMaximum: 2,
+    minIntervalMinutes: null, maxIntervalMinutes: null, allowedWindows: [], fixedTimes: [], separations: [],
+  });
+  await expect(await page.request.put('/api' + path + '/regimen/' + date, {
+    data: { ...key(), medicationId: medication.id, expectedVersion: 1 },
+  })).toBeOK();
+  await create(page, path + '/days/' + date, key());
+  await page.goto(path + '/schedule?date=' + date);
+  const generate = page.getByRole('button', { name: 'Generate schedule' });
+  await expect(generate).toHaveClass(/primary/);
+  await generate.click();
+  await expect(page.getByText('Schedule ready')).toBeVisible();
+  await expect(generate).not.toHaveClass(/primary/);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => { document.documentElement.dataset.textSize = 'large'; });
+  const trigger = page.getByRole('button', { name: 'Preview changes' });
+  const dialog = page.getByRole('dialog', { name: 'Preview schedule changes' });
+  await trigger.press('Enter');
+  await expect(dialog.getByRole('heading', { name: 'Preview schedule changes' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+  await trigger.click();
+  await dialog.getByRole('checkbox').check();
+  await enterTime(dialog, 'Resume medications at', '9', '0', 'AM');
+  await dialog.getByRole('button', { name: 'Preview schedule' }).click();
+  await expect(dialog.getByRole('img')).toHaveCount(2);
+  await expect(dialog.getByRole('row', { name: /Dose 1.*8:00 AM.*9:00 AM.*\+1 h/ })).toBeVisible();
+  await expect(dialog.getByRole('row', { name: /Dose 2.*No change/ })).toBeVisible();
+  expect(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  await dialog.getByRole('button', { name: 'Apply changes' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText('Schedule from 9:00 AM')).toBeVisible();
+  await expect(trigger).toBeFocused();
+
+  await page.getByRole('button', { name: 'Adjust remaining day' }).click();
+  const adjustment = page.getByRole('dialog', { name: 'Adjust remaining day' });
+  await enterTime(adjustment, 'Resume medications at', '11', '0', 'PM');
+  await adjustment.getByRole('button', { name: 'Update remaining schedule' }).click();
+  await expect(adjustment.getByText('Previous scheduled times are still shown.')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.getByRole('link', { name: 'View timing conflicts' }).press('Enter');
+  await expect(page.getByRole('heading', { name: 'Timing conflicts', exact: true })).toBeFocused();
+});
