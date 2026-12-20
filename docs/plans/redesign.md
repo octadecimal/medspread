@@ -133,30 +133,20 @@ Rules:
 
 ### Slice 2: Sign-in and account settings
 
-- **Status:** in progress
+- **Status:** merged in #14
 - **Merge:** on green
 - **Depends on:** Slice 1
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/medspread/pull/3 (9dbba9c6bcb5bbd851978680b728680d138b8aca) on Dec 19, 2026.
+The sign-in form sits beside a pine brand panel at 1000px and above, and
+uses one column below that width. Clinic, password, notification and directory
+settings group related fields and actions in cards.
 
-Mockup: [Sign in and Patterns · Form](mockups/redesign/2.html)
+Rules:
 
-**Outcome** The entry screen and settings use the shared brand, spread and forms.
-
-**Changes for members** The desktop sign-in form sits beside a pine brand panel.
-Phones show one column. Settings group related fields in cards.
-
-Own `SignIn.tsx`, `AndroidServer.tsx`, `ClinicSettings.tsx`, `PasswordSettings.tsx`,
-`NotificationPreferences.tsx`, `DebugNotifications.tsx` and `requests/StaffDirectory.tsx`.
-At 1000px and up use a decorative spread and “Every dose, in its place.”
-Keep “Try the demo”, “Login as Demo Staff” and “Login as Demo Patient” as
-currently gated tiles. Preserve hosted and local sign-in, server choice,
-device settings, admin/debug visibility and confirmation flows.
-
-**Verify** Run `sign-in`, `text-size` and `debug-scenarios`. Check both sides of
-1000px, account loading and failure, demo visibility, role changes, password
-errors and notification states with test doubles.
-Save a timezone and verify the header updates immediately across navigation.
+- Keep the sign-in spread decorative and populate it with fictional data.
+- Keep the existing hosted and local sign-in fields, demo visibility, Android
+  server choice, and admin and debug gates with their accessible control names.
+- Use shared field controls and a single primary action per settings form.
 
 ### Slice 3: Staff Today
 
@@ -194,29 +184,24 @@ carryovers, both link destinations and request updates in the right rail.
 
 ### Slice 4: Patients list, patient header and navigation
 
-- **Status:** in progress
+- **Status:** merged in #15
 - **Merge:** on green
 - **Depends on:** Slice 1
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/medspread/pull/3 (9dbba9c6bcb5bbd851978680b728680d138b8aca) on Dec 19, 2026.
+The staff directory shows mini day spreads, given counts and exceptions.
+Patient details show the loaded window or a labelled default, a compact date
+stepper, and responsive underline tabs.
 
-Mockup: [Patterns · List of people and Staff · Patient day](mockups/redesign/4.html)
+Rules:
 
-**Outcome** Patient rows use the shared mini spread, forms and underline tabs.
-
-**Changes for members** Staff can scan progress and exceptions, then change the
-selected day from one compact date control.
-
-Own `patients/Patients.tsx` and `patients/patient-tabs.tsx`. Keep row links,
-given counts, archived and unavailable states, targeted refresh, add/edit
-defaults and archive confirmation. Show initials, name, username and accurate
-window metadata. Label a patient or clinic default as such when a daily override
-is unknown. Keep the native input, previous/next day or week, Today jump,
-Activity exception, URL history and keyboard tab semantics.
-
-**Verify** Run `routing`, `patient-day` and `staff-mobile`. Check row return focus,
-direct loads, missing summaries, archival, week boundaries, history navigation
-and draft preservation across all six tabs.
+- Keep directory progress on the existing batched summaries and patient-scoped
+  retry. Preserve the scheduled placement of a dose when an effective outcome
+  arrived from another day, and retain the count when placement is unavailable.
+  Scale the directory spread to known placements when the daily window is absent.
+- Use the workspace's loaded window when known. Label the patient or clinic
+  default when the selected day has no loaded window.
+- Keep date and tab selection in the URL, and preserve editor drafts across
+  all six tabs. Activity has no date control.
 
 ### Slice 5: One actionable staff day and outcome dialogs
 
@@ -342,30 +327,20 @@ Rules:
 
 ### Slice 9: Patient and staff requests
 
-- **Status:** in progress
+- **Status:** merged in #11
 - **Merge:** on green
 - **Depends on:** Slice 1
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/medspread/pull/3 (9dbba9c6bcb5bbd851978680b728680d138b8aca) on Dec 19, 2026.
+Patients choose a tile, compose one request and follow its progress in a status
+feed. Staff review request cards on Today and in the tabbed inbox.
 
-Mockup: [Patient · Requests, Staff · Today and Patterns](mockups/redesign/9.html)
+Rules:
 
-**Outcome** Both roles use the shared form and card styles with the assigned
-feed established in Slice 1.
-
-**Changes for members** Patients choose a tile, compose one request and follow
-its progress. Staff review cards in the dashboard and tabbed inbox.
-
-Own `requests/PatientRequests.tsx`, `requests/RequestList.tsx` and the card,
-tabs and inbox UI in `requests/StaffRequests.tsx`. Keep meal defaults, prep
-summary, real recipient selection, per-visitor decisions, batch ordering,
-filtering, request IDs, hashes and focus restoration. Never invent a staff
-recipient or mark a visitation batch “Approved” from the sample. Keep the
-actual visitor statuses and summary.
-
-**Verify** Run `requests` and `staff-mobile`. Check all composers, no recipients,
-mixed visitor decisions, keyboard tabs, completed filters and links, assigned
-versus all-staff counts and live updates across sessions.
+- Keep one composer open at a time and restore focus to its tile when it closes.
+- Use the actual recipient and each visitor's decision. Summarize the batch
+  from those decisions and keep visitor order within it.
+- Keep the assigned dashboard feed separate from the all-requests inbox.
+  Preserve the inbox filters, request links and keyboard navigation.
 
 ### Slice 10: Rounds, Groups and Shift handoff
 
