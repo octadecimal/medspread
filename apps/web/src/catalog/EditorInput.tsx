@@ -20,17 +20,17 @@ export function EditorTimeField({ messages, ...props }: ComponentPropsWithoutRef
   messages: readonly string[];
 }) {
   const { description, content } = useFieldFeedback(messages);
-  return <div role={description ? 'group' : undefined} aria-label={description ? props.label : undefined}
+  return <div role={description ? 'group' : undefined} aria-label={description ? props.label + ' validation' : undefined}
     aria-describedby={description} className={description ? 'invalid-time-field' : undefined}>
     <TimeField {...props} />
     {content}
   </div>;
 }
 
-export function EditorInput({ label, name, errors, errorPath = name, className, 'aria-describedby': description, ...props }:
-  ComponentPropsWithoutRef<'input'> & { label: string; name: string; errors?: readonly FieldError[]; errorPath?: string }) {
+export function EditorInput({ label, name, errors, messages = fieldMessages(errors, name), className, 'aria-describedby': description, ...props }:
+  ComponentPropsWithoutRef<'input'> & { label: string; name: string; errors?: readonly FieldError[]; messages?: readonly string[] }) {
   const id = useId();
-  const { description: errorId, content } = useFieldFeedback(fieldMessages(errors, errorPath));
+  const { description: errorId, content } = useFieldFeedback(messages);
 
   return <div className={className}>
     <label htmlFor={id}>{label}</label>

@@ -51,7 +51,7 @@
     padding: .75rem;
     border: 1px solid var(--line);
     border-radius: var(--r-md);
-    background: var(--form-group-surface, #fbfaf6);
+    background: #fbfaf6;
   }
   .editor-surface .rule-group legend { font-size: .875rem; }
   .editor-surface .scope .fields label { display: grid; }

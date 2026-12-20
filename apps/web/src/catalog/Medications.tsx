@@ -35,30 +35,41 @@ export function readMedication(form: FormData): MedicationInput {
   };
 }
 
+type RuleMessages = (field?: string) => readonly string[];
+
 function RuleRows<T>({ title, noun, initial, blank, children, errors, path, canAdd = true }: {
   title: string;
   noun: string;
   initial: readonly T[];
   blank: T;
-  children: (rule: Immutable<T>, index: number) => ReactNode;
+  children: (rule: Immutable<T>, messages: RuleMessages) => ReactNode;
   errors?: readonly FieldError[];
   path: string;
   canAdd?: boolean;
 }) {
   const rows = useHookstate(() => initial.map((value) => ({ key: crypto.randomUUID(), value })));
+  const current = rows.get();
+  const [validation, setValidation] = useState<{ errors: readonly FieldError[]; indexes: ReadonlyMap<string, number> }>();
+  // Server paths use submitted positions. Keep those positions attached to the draft row keys for this response.
+  if (validation?.errors !== errors) {
+    setValidation(errors && { errors, indexes: new Map(current.map(({ key }, index) => [key, index])) });
+  }
   const { description, content } = useFieldFeedback(fieldMessages(errors, path));
   return (
     <fieldset className="rule-group" aria-describedby={description}>
       <legend>{title}</legend>
       {content}
-      {rows.get().map(({ key, value }, index) => (
-        <div className="rule-row" key={key}>
-          {children(value, index)}
+      {current.map(({ key, value }, index) => {
+        const validatedIndex = validation?.indexes.get(key);
+        const messages: RuleMessages = (field) => validatedIndex === undefined
+          ? [] : fieldMessages(errors, [path, validatedIndex, field].filter((part) => part !== undefined).join('.'));
+        return <div className="rule-row" key={key}>
+          {children(value, messages)}
           <button type="button" aria-label={`Remove ${noun} ${index + 1}`} onClick={() => {
             rows.set((previous) => previous.filter((row) => row.key !== key));
           }}>Remove</button>
-        </div>
-      ))}
+        </div>;
+      })}
       <button type="button" disabled={!canAdd} onClick={() => {
         rows.set((previous) => [...previous, { key: crypto.randomUUID(), value: blank }]);
       }}>Add {noun}</button>
@@ -113,21 +124,20 @@ const SeparationFields = memo(function SeparationFields({ row, rows, errors }: P
       canAdd={targets.length > 0}
       path="separations" errors={errors}
     >
-      {(pair, index) => {
+      {(pair, messages) => {
         const archivedTarget = archivedTargets.get(pair.medicationId);
-        return <SeparationRule pair={pair} targetName={archivedTarget?.name} options={options} errors={errors} index={index} />;
+        return <SeparationRule pair={pair} targetName={archivedTarget?.name} options={options} messages={messages} />;
       }}
     </RuleRows>
     {targets.length === 0 && <p className="muted">Add another active medication to create a separation rule.</p>}
   </>;
 });
 
-function SeparationRule({ pair, targetName, options, errors, index }: {
-  pair: Readonly<MedicationSeparation>; targetName?: string; options: ReactNode; errors?: readonly FieldError[]; index: number;
+function SeparationRule({ pair, targetName, options, messages }: {
+  pair: Readonly<MedicationSeparation>; targetName?: string; options: ReactNode; messages: RuleMessages;
 }) {
   const id = useId();
-  const path = 'separations.' + index;
-  const { description, content } = useFieldFeedback(fieldMessages(errors, path + '.medicationId'));
+  const { description, content } = useFieldFeedback(messages('medicationId'));
   return <>
     <div className="separation-target">
       <label htmlFor={id}>Separate from</label>
@@ -140,7 +150,7 @@ function SeparationRule({ pair, targetName, options, errors, index }: {
       {content}
     </div>
     <EditorInput label="Minimum separation (minutes)" name="minimumMinutes" type="number" min="0"
-      defaultValue={pair.medicationId ? pair.minimumMinutes : ''} required errors={errors} errorPath={path + '.minimumMinutes'} />
+      defaultValue={pair.medicationId ? pair.minimumMinutes : ''} required messages={messages('minimumMinutes')} />
   </>;
 }
 
@@ -195,12 +205,12 @@ function MedicationFields({ row, rows, errors, windowTimingOverride, active, set
         </div>
         <RuleRows<LocalWindow> title="Allowed windows" noun="window" path="allowedWindows" errors={errors}
           initial={row?.allowedWindows ?? []} blank={{ start: '', end: '' }}>
-          {(window, index) => (
+          {(window, messages) => (
             <>
               <EditorTimeField label="Window start" name="windowStart" defaultValue={window.start} required
-                messages={fieldMessages(errors, 'allowedWindows.' + index + '.start')} />
+                messages={messages('start')} />
               <EditorTimeField label="Window end" name="windowEnd" defaultValue={window.end} required
-                messages={fieldMessages(errors, 'allowedWindows.' + index + '.end')} />
+                messages={messages('end')} />
             </>
           )}
         </RuleRows>
@@ -219,8 +229,8 @@ function MedicationFields({ row, rows, errors, windowTimingOverride, active, set
           </small>}
         </div>
         <RuleRows<string> title="Fixed times" noun="fixed time" path="fixedTimes" errors={errors} initial={row?.fixedTimes ?? []} blank="">
-          {(time, index) => <EditorTimeField label="Fixed time" name="fixedTime" defaultValue={time} step={1800} required
-            messages={fieldMessages(errors, 'fixedTimes.' + index)} />}
+          {(time, messages) => <EditorTimeField label="Fixed time" name="fixedTime" defaultValue={time} step={1800} required
+            messages={messages()} />}
         </RuleRows>
       </>
     ),
