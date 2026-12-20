@@ -10,10 +10,12 @@ function revealCurrentTab(bar: HTMLElement) {
   if (tab.right > strip.right) tabs.scrollLeft += Math.ceil(tab.right - strip.right);
 }
 
-export function PatientContext({ children }: { children: ReactNode }) {
+export function PatientContext({ children, workspaceKey }: { children: ReactNode; workspaceKey: string }) {
   const start = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLElement>(null);
   const reserve = useRef<HTMLDivElement>(null);
+  const previousWorkspace = useRef(workspaceKey);
+  const alignWorkspace = useRef<(() => void) | null>(null);
 
   useLayoutEffect(() => {
     const marker = start.current;
@@ -34,7 +36,7 @@ export function PatientContext({ children }: { children: ReactNode }) {
     const update = () => {
       // Shrink once the compact band can cover the remaining expanded header space.
       const collapseAt = marker.getBoundingClientRect().top + expandedHeight - compactHeight;
-      const pinned = canPin && collapseAt <= compactTop;
+      const pinned = canPin && collapseAt <= compactTop + 1;
       if (pinned === compact) return;
       compact = pinned;
       header.toggleAttribute('data-compact', compact);
@@ -44,6 +46,7 @@ export function PatientContext({ children }: { children: ReactNode }) {
 
     const measure = () => {
       // Measure both layouts on resize so the workspace keeps its document position.
+      const scrollTop = window.scrollY;
       header.removeAttribute('data-compact');
       expandedHeight = header.getBoundingClientRect().height;
       header.setAttribute('data-compact', '');
@@ -56,8 +59,17 @@ export function PatientContext({ children }: { children: ReactNode }) {
       if (canPin) root.style.setProperty('--patient-context-height', compactHeight + 'px');
       else root.style.removeProperty('--patient-context-height');
       syncSpacing();
+      if (window.scrollY < scrollTop) window.scrollTo(window.scrollX, scrollTop);
       update();
       if (compact) revealCurrentTab(header);
+    };
+
+    alignWorkspace.current = () => {
+      if (!compact) return;
+      measure();
+      const clearance = compactTop + (canPin ? compactHeight : 0);
+      const workspaceTop = spacer.getBoundingClientRect().bottom + window.scrollY;
+      window.scrollTo(window.scrollX, Math.floor(workspaceTop - clearance));
     };
 
     measure();
@@ -71,11 +83,18 @@ export function PatientContext({ children }: { children: ReactNode }) {
       observer?.disconnect();
       window.removeEventListener('scroll', update);
       window.removeEventListener('resize', measure);
+      alignWorkspace.current = null;
       root.style.removeProperty('--patient-context-height');
       header.removeAttribute('data-compact');
       spacer.style.height = '';
     };
   }, []);
+
+  useLayoutEffect(() => {
+    if (previousWorkspace.current === workspaceKey) return;
+    previousWorkspace.current = workspaceKey;
+    alignWorkspace.current?.();
+  }, [workspaceKey]);
 
   return <>
     <div ref={start} aria-hidden="true" />

@@ -15,7 +15,7 @@ for (const viewport of [{ width: 1280, height: 480 }, { width: 390, height: 520 
         data: { name, password: 'test', medicationWindow: { start: '09:00', end: '18:00' }, idempotencyKey: randomUUID() },
       });
       await expect(response).toBeOK();
-      const { id }: Patient = await response.json();
+      const { id, username }: Patient = await response.json();
       trackPatient(id);
       await page.goto('/patients/' + id + '/week?date=' + weekStart);
       const heading = page.getByRole('heading', { name, exact: true });
@@ -33,7 +33,10 @@ for (const viewport of [{ width: 1280, height: 480 }, { width: 390, height: 520 
       await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
       await expect.poll(async () => (await heading.boundingBox())!.y).toBeGreaterThanOrEqual((await masthead.boundingBox())!.height - 1);
       expect(await heading.evaluate(element => parseFloat(getComputedStyle(element).fontSize))).toBeLessThan(parseFloat(expandedTitle));
-      await expect(windowLabel).toBeHidden();
+      await expect(windowLabel).toHaveCSS('clip', 'rect(0px, 0px, 0px, 0px)');
+      const accessibilityTree = await page.getByRole('main').ariaSnapshot();
+      expect(accessibilityTree).toContain('Patient default window');
+      expect(accessibilityTree).toContain('Username ' + username);
       expect(await heading.evaluate(element => element.scrollHeight - element.clientHeight)).toBeLessThan(3);
       await expect(active).toBeInViewport({ ratio: 1 });
       await expect(date).toBeInViewport({ ratio: 1 });
@@ -53,15 +56,24 @@ for (const viewport of [{ width: 1280, height: 480 }, { width: 390, height: 520 
       await expect(heading).toHaveCSS('font-size', expandedTitle);
       const entry = page.getByRole('button', { name: /Saturday, December 5/ });
       await entry.evaluate(element => element.scrollIntoView({ block: 'start' }));
-      await expect(windowLabel).toBeHidden();
+      await expect(windowLabel).toHaveCSS('clip', 'rect(0px, 0px, 0px, 0px)');
       const tabBox = (await tabs.boundingBox())!;
       expect((await entry.boundingBox())!.y).toBeGreaterThanOrEqual(tabBox.y + tabBox.height);
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
       await next.click();
       await expect(date).toHaveValue('2026-12-08');
+      await expect(page.getByRole('tabpanel')).toContainText('Dec 14');
+      await expect.poll(async () => {
+        const currentTabs = (await tabs.boundingBox())!;
+        const panel = (await page.getByRole('tabpanel').boundingBox())!;
+        return panel.y - (currentTabs.y + currentTabs.height);
+      }).toBeGreaterThanOrEqual(0);
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
       await active.press('ArrowRight');
       await expect(tabs.getByRole('tab', { name: 'Activity' })).toBeFocused();
       await expect(page).toHaveURL(/\/activity\?date=2026-12-08$/);
       await expect(date).toHaveCount(0);
+      await expect(page.getByRole('heading', { name: 'Patient activity', exact: true })).toBeInViewport();
     });
   });
 }

@@ -302,7 +302,7 @@ function PatientDetails({ patient, active, routeDate, missingTab, reload, onSave
   </>;
   return <>
     {(missingTab || (date && routeDate === null)) && <Navigate to={patientUrl(patient.id, active, date)} replace />}
-    <PatientContext>
+    <PatientContext workspaceKey={active + '/' + date}>
       <div className="patient-day-header">
         <div className="patient-profile">
           <PatientInitials name={patient.name} />
