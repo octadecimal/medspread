@@ -54,7 +54,7 @@ export function DoseActions({ day, dose, overdue, archived, busy, open }: DoseCo
 }) {
   const outstanding = dose.status === 'pending' || dose.status === 'delayed';
   const openDose = (trigger: HTMLElement, mode: DoseDialogSelection['mode'], status?: DoseDialogSelection['status']) =>
-    open({ trigger, mode, id: dose.id, ownerDayId: day.id, status });
+    open({ trigger, mode, id: dose.id, ownerDayId: day.id, ...(status && { status }) });
   const timeAction = dose.pinnedAt ? 'Edit dose time' : 'Set dose time';
   return <div className="dose-actions">
     {!archived && outstanding && <div className="outcome-options">

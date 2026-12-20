@@ -1,0 +1,7 @@
+x width (px)
+banner: 0 390 | 16px | rgb(24, 33, 31) on rgba(0, 0, 0, 0) | radius 0px
+heading: 23 343 | 36px | rgb(24, 33, 31) on rgba(0, 0, 0, 0) | radius 0px
+account: 23 343 | 16px | rgb(24, 33, 31) on rgb(255, 255, 255) | radius 12px
+submit: 23 343 | 14px | rgb(255, 255, 255) on rgb(15, 95, 83) | radius 8px
+staff: 23 167 | 14px | rgb(24, 33, 31) on rgb(255, 255, 255) | radius 12px
+patient: 200 167 | 14px | rgb(24, 33, 31) on rgb(255, 255, 255) | radius 12px

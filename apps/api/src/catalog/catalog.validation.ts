@@ -16,7 +16,7 @@ export const medicationInput = z.strictObject({
   requiredCount: z.int().nonnegative(),
   dailyMaximum: z.int().positive(),
   allowedWindows: z.array(localWindow),
-  windowTimingPreference: z.enum(['any', 'prefer-start']).optional(),
+  windowTimingPreference: z.enum(['any', 'prefer-start']).exactOptional(),
   fixedTimes: z.array(fixedTime),
   minIntervalMinutes: z.int().nonnegative().nullable(),
   maxIntervalMinutes: z.int().nonnegative().nullable(),
@@ -65,5 +65,5 @@ export const meetingInput = z.strictObject({
   name: text,
   startTime: localTime,
   durationMinutes: z.int().positive(),
-  weekdays: weekdaysInput.optional(),
+  weekdays: weekdaysInput.exactOptional(),
 }) satisfies z.ZodType<MeetingInput>;

@@ -1,5 +1,6 @@
+import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { createServer, request, type ServerResponse } from 'node:http';
+import { createServer, request, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { DayPlan } from '@medspread/contracts';
 import { expect } from '@playwright/test';
@@ -10,6 +11,7 @@ const write = (expectedVersion: number) => ({ ...key(), expectedVersion });
 const eventsPath = '/api/me/day/events';
 
 test('keeps the unscheduled label intact with large text on narrow screens', async ({ page, browser, baseURL, trackPatient }) => {
+  assert(baseURL);
   await expect(await page.request.post('/api/auth/login', { data: { username: 'test.doctor', password: 'test' } })).toBeOK();
   const created = await page.request.post('/api/patients', { data: {
     ...key(), name: 'Example reader', password: 'test', medicationWindow: null,
@@ -46,10 +48,11 @@ test('keeps the unscheduled label intact with large text on narrow screens', asy
 });
 
 test('updates a separate patient browser after staff commits and after a dropped connection', async ({ browser, page: staff, baseURL, trackPatient }) => {
-  const unproxied = new URL(baseURL!);
+  assert(baseURL);
+  const unproxied = new URL(baseURL);
   let activeStream: ServerResponse | undefined;
   let pauseEvents: Promise<void> | undefined;
-  const proxy = createServer(async (incoming, outgoing) => {
+  async function forward(incoming: IncomingMessage, outgoing: ServerResponse) {
     const isStream = incoming.url === eventsPath;
     if (isStream) await pauseEvents;
     if (outgoing.destroyed) return;
@@ -64,6 +67,9 @@ test('updates a separate patient browser after staff commits and after a dropped
     outgoing.once('close', () => upstream.destroy());
     upstream.on('error', () => outgoing.destroy());
     incoming.pipe(upstream);
+  }
+  const proxy = createServer((incoming, outgoing) => {
+    void forward(incoming, outgoing).catch(() => outgoing.destroy());
   });
   await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve));
   const patientContext = await browser.newContext({ baseURL: 'http://127.0.0.1:' + (proxy.address() as AddressInfo).port });

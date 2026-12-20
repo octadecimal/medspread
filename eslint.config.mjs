@@ -3,10 +3,20 @@ import hooks from 'eslint-plugin-react-hooks';
 import tseslint from 'typescript-eslint';
 
 export default defineConfig([
-  globalIgnores(['**/dist/', '**/coverage/', 'android/']),
+  globalIgnores(['**/dist/', '**/coverage/', 'test-results/', 'android/']),
   {
     files: ['**/*.{ts,tsx}'],
     extends: [tseslint.configs.recommended],
+    languageOptions: {
+      parserOptions: {
+        projectService: { allowDefaultProject: ['capacitor.config.ts'] },
+        tsconfigRootDir: import.meta.dirname,
+      },
+    },
+    rules: {
+      '@typescript-eslint/no-floating-promises': 'error',
+      '@typescript-eslint/no-misused-promises': 'error',
+    },
   },
   {
     files: ['apps/web/src/**/*.{ts,tsx}'],

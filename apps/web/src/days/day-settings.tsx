@@ -19,7 +19,7 @@ import { timingConflictsHeadingId, useScheduleReview, type ReviewTarget } from '
 import { useScheduleUpdates } from './schedule-updates';
 
 export function WindowFields({ window, required, errors, path = 'value' }: {
-  window: Readonly<LocalWindow> | null; required: boolean; errors?: readonly FieldError[]; path?: string;
+  window: Readonly<LocalWindow> | null; required: boolean; errors?: readonly FieldError[] | undefined; path?: string;
 }) {
   return (
     <>
@@ -58,7 +58,7 @@ function MedicationFields({ editor, rows, choices, errors }: {
   editor: Extract<Editor, { kind: 'medication' }>;
   rows: Immutable<Medication[]>;
   choices: Immutable<Medication[]>;
-  errors?: readonly FieldError[];
+  errors: readonly FieldError[] | undefined;
 }) {
   const [id, setId] = useState(editor.entry?.medicationId ?? '');
   const initial = editor.entry;
@@ -83,7 +83,7 @@ function MedicationFields({ editor, rows, choices, errors }: {
 function MeetingFields({ editor, choices, errors }: {
   editor: Extract<Editor, { kind: 'meeting' }>;
   choices: Immutable<Meeting[]>;
-  errors?: readonly FieldError[];
+  errors: readonly FieldError[] | undefined;
 }) {
   const [id, setId] = useState(editor.entry?.meetingId ?? '');
   const initial = editor.entry;
@@ -286,8 +286,8 @@ export function DaySettings({ section, day, revision, medications, meetings, arc
   archived: boolean;
   reload: () => void;
   save: Parameters<typeof EditForm>[0]['save'];
-  review?: Editor | 'meetings';
-  customEventHref?: string;
+  review?: Editor | 'meetings' | undefined;
+  customEventHref?: string | undefined;
 }) {
   const [editor, setEditor] = useState<Editor | null>(null);
   const meetingHeading = useRef<HTMLHeadingElement>(null);
@@ -497,6 +497,16 @@ export function DayWorkspace({ patient, date, canCreate, active, patientSettings
   const selectDate = <p className="card muted">Select a date to view the patient day.</p>;
   const scheduleBusy = loading || Boolean(failure) || schedule.busy;
 
+  async function createDay() {
+    const created = await write.submit<DayPlan>(path, 'POST', {});
+    if (created) {
+      resource.failure.set('');
+      resource.status.set(0);
+      resource.data.set(created);
+      onDayChanged?.();
+    }
+  }
+
   function reviewSettings(target: ReviewTarget) {
     if (target === 'checklist' || (typeof target === 'object' && 'doseId' in target)) {
       const heading = target === 'checklist' ? 'dose-checklist-heading' : doseHeadingId(target.doseId);
@@ -537,15 +547,7 @@ export function DayWorkspace({ patient, date, canCreate, active, patientSettings
       {missing && !day && <div className="card day-editor-feedback">
         <p>No plan exists for this date.</p>
         {archived && <p className="muted">Archived patients cannot have new days created.</p>}
-        {!archived && canCreate && <button type="button" className="primary" disabled={write.busy} onClick={async () => {
-          const created = await write.submit<DayPlan>(path, 'POST', {});
-          if (created) {
-            resource.failure.set('');
-            resource.status.set(0);
-            resource.data.set(created);
-            onDayChanged?.();
-          }
-        }}>Create patient day</button>}
+        {!archived && canCreate && <button type="button" className="primary" disabled={write.busy} onClick={() => void createDay()}>Create patient day</button>}
         {write.failure && <p className="error" role="alert">{write.failure}</p>}
       </div>}
       {visited.has('Schedule') && day && <PatientDay day={day} patientName={patient.name} archived={archived}

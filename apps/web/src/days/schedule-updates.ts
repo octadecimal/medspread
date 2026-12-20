@@ -8,7 +8,7 @@ import { saveSchedule } from './day-store';
 type Recalculation = {
   day: Immutable<DayPlan>;
   administration?: { eventId: string; version: number };
-  savedChange?: string;
+  savedChange: string | undefined;
 };
 
 function scheduleChange(before: Immutable<DayPlan>, after: DayPlan) {
@@ -35,7 +35,7 @@ export function useScheduleUpdates(day: Immutable<DayPlan> | null, path: string,
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ message: string }>();
   const [failure, setFailure] = useState<{
-    version: number; savedChange?: string; administrationScoped?: boolean;
+    version: number; savedChange: string | undefined; administrationScoped: boolean;
     result?: ScheduleResult; message?: string; fullDayRetry?: boolean;
   }>();
 
@@ -101,7 +101,7 @@ export function useScheduleUpdates(day: Immutable<DayPlan> | null, path: string,
       input.id, input.version, administrationEventId ? { administrationEventId } : { remainingOnly: true }, expected);
       if (!expected()) return;
       if (!schedule?.updated) {
-        setFailure({ ...details, version: input.version, result: schedule?.result });
+        setFailure({ ...details, version: input.version, ...(schedule && { result: schedule.result }) });
         return;
       }
       if (!publish(schedule.updated)) return;

@@ -165,7 +165,7 @@ export function Catalog<T extends NamedRecord, Input extends object>({
       {editing !== null && renderEditor({
         row: current, rows, errors: ui.fieldErrors.get({ noproxy: true }), busy, backToList,
         header: editorScreen ? header : null,
-        renderForm: (fields) => <form key={editing} className="card editor" onSubmit={save}>
+        renderForm: (fields) => <form key={editing} className="card editor" onSubmit={(event) => void save(event)}>
           <fieldset disabled={busy}>
             <legend className={editorScreen ? 'sr-only' : undefined}>{editTitle}</legend>
             {fields}

@@ -105,8 +105,9 @@ the web UI and `/api/health`. Run `npm run lint`, `npm run typecheck`,
 head's aggregate `ci` and other required checks, including the platform checks
 in [ci.yml](../../.github/workflows/ci.yml).
 
-CI omits Playwright. Install Chromium with `npx playwright install chromium`
-and run the named journeys locally, e.g. `npm run test:e2e -- routing.spec.ts staff-mobile.spec.ts`.
+CI runs the full Playwright suite, including accessibility and visual regression.
+Install Chromium with `npx playwright install chromium` and run the named journeys
+locally, e.g. `npm run test:e2e -- routing.spec.ts staff-mobile.spec.ts`.
 Names below omit `.spec.ts`. Add assertions to the matching component tests
 and browser specs for changed behavior. Cover loading, empty, error, retry,
 long text, keyboard and touch where applicable.

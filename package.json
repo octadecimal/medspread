@@ -16,6 +16,7 @@
     "dev:web": "npm run dev --workspace @medspread/web"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
     "@capacitor/cli": "8.6.3",
     "@playwright/test": "1.65.1",
     "@types/node": "24.19.2",

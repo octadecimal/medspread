@@ -54,7 +54,7 @@ function PasswordForm({ accounts }: { accounts?: ReadonlyArray<AuthAccount> }) {
 
   return <section className="card account-card" aria-labelledby={heading}>
     <h2 id={heading}>{reset ? 'Reset an account password' : 'Change password'}</h2>
-    <form className="editor" onSubmit={submit} onChange={() => { setSuccess(false); setFailure(''); }}>
+    <form className="editor" onSubmit={(event) => void submit(event)} onChange={() => { setSuccess(false); setFailure(''); }}>
       <fieldset className="grid gap-3" disabled={busy}>
         <div className="fields account-fields">
           {accounts ? <label className="wide max-w-[28rem]">Account

@@ -16,9 +16,12 @@ const root = resolve(import.meta.dirname, '../../..');
 export default defineConfig({
   testDir: '.',
   outputDir: resolve(root, 'test-results'),
+  forbidOnly: !!process.env.CI,
+  updateSnapshots: 'none',
+  snapshotPathTemplate: '{testDir}/baselines/{arg}{ext}',
   workers: 1,
   timeout: 60_000,
-  use: { baseURL, browserName: 'chromium', trace: 'retain-on-failure' },
+  use: { baseURL, browserName: 'chromium', trace: 'retain-on-failure', screenshot: 'only-on-failure' },
   webServer: [
     {
       command: 'node e2e/start-api.cjs', cwd: resolve(root, 'apps/web'), env: { ...env, NODE_ENV: 'development' },

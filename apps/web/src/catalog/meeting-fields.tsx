@@ -31,8 +31,8 @@ export function readMeeting(form: FormData): MeetingInput {
 }
 
 export function EventDetailFields({ details, errors }: {
-  details?: Readonly<EventDetails>;
-  errors?: readonly FieldError[];
+  details: Readonly<EventDetails> | undefined;
+  errors: readonly FieldError[] | undefined;
 }) {
   return <div className="fields event-detail-fields">
     <EditorInput className="wide" label="Name" name="name" defaultValue={details?.name} required errors={errors} />
@@ -44,8 +44,8 @@ export function EventDetailFields({ details, errors }: {
 }
 
 export function MeetingWeekdayFields({ weekdays, errors }: {
-  weekdays?: readonly Weekday[];
-  errors?: readonly FieldError[];
+  weekdays: readonly Weekday[] | undefined;
+  errors: readonly FieldError[] | undefined;
 }) {
   const [selected, setSelected] = useState(() => weekdays ?? everyDay);
   const errorId = useId();

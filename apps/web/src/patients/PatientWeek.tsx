@@ -185,7 +185,7 @@ function SavedDay({ day, outcomes }: { day: Immutable<DayPlan>; outcomes: WeekOu
 
 function WeekDay({ date, path, patientId, current, previous, retry, expanded, toggle }: {
   date: string; path: string; patientId: string;
-  current?: EffectivePlan | null; previous?: EffectivePlan | null; retry: () => void;
+  current: EffectivePlan | null | undefined; previous: EffectivePlan | null | undefined; retry: () => void;
   expanded: boolean; toggle: () => void;
 }) {
   const resource = useDay(path + '/days/' + date, true);

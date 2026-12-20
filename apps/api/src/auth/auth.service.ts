@@ -46,7 +46,7 @@ export function readHostedPasswordHash(file: string | undefined, setting = 'MEDS
 type Session = { patientId: string | null; staffId: string | null; expiresAt: number; lifetime: AbortController; deviceSessionKey: string };
 type Identity = Pick<Session, 'patientId' | 'staffId'> & { account: AuthAccount; session: Session };
 export type AuthRequest = IncomingMessage & { identity?: Identity };
-type Credential = { account: AuthAccount; id: string; passwordHash?: string | null };
+type Credential = { account: AuthAccount; id: string; passwordHash: string | null | undefined };
 const patientCredentials = { id: true, username: true, name: true, passwordHash: true } as const;
 const staffCredentials = { ...patientCredentials, jobTitle: true } as const;
 

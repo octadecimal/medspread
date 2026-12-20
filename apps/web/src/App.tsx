@@ -96,12 +96,12 @@ export function App() {
     if (!account && !owner) return;
     setNotificationTap(undefined);
     if (!account || (owner && (owner.username !== account.username || owner.role !== account.role))) return;
-    if (account.role === 'staff' && data.route === 'staff-requests') navigate('/staff/requests');
+    if (account.role === 'staff' && data.route === 'staff-requests') void navigate('/staff/requests');
     if (account.role !== 'patient') return;
-    if (data.route === 'patient-requests') navigate('/requests');
+    if (data.route === 'patient-requests') void navigate('/requests');
     if (data.route === 'my-day') {
       setDayTap(dayNotificationTap(data));
-      navigate('/');
+      void navigate('/');
     }
   }, [account, checking, navigate, notificationTap, signingOut]);
 
@@ -137,7 +137,7 @@ export function App() {
   </>;
 
   if (!account) return checking ? sessionStatus : <SignIn onSignedIn={(signedIn) => {
-    if (signedIn.role === 'patient') navigate('/', { replace: true });
+    if (signedIn.role === 'patient') void navigate('/', { replace: true });
     session.replace(signedIn);
     notifySessionChange();
   }} />;
@@ -193,7 +193,7 @@ type AppShellProps = {
 };
 
 function PatientApp({ accountControls, error, username, dayTap, clearDayTap, onNotificationTap }: AppShellProps & {
-  dayTap?: DayNotificationTap; clearDayTap(): void;
+  dayTap: DayNotificationTap | undefined; clearDayTap(): void;
 }) {
   const main = useRef<HTMLElement>(null);
   const navigation = useRef<HTMLElement>(null);

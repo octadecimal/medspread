@@ -283,7 +283,7 @@ it('associates a rejected patient selection and start time with their groups', a
   fillDetails();
   await user.click(screen.getByRole('button', { name: 'Schedule event' }));
   await screen.findByRole('alert');
-  for (const [label, message] of [['Patients', 'Choose at least one patient.'], ['Start time validation', 'Check the start time.']]) {
+  for (const [label, message] of [['Patients', 'Choose at least one patient.'], ['Start time validation', 'Check the start time.']] as const) {
     const groups = screen.getAllByRole('group', { name: label });
     expect(groups.some((group) => document.getElementById(group.getAttribute('aria-describedby') ?? '')?.textContent === message)).toBe(true);
   }

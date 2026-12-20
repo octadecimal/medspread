@@ -280,7 +280,8 @@ function optimize(
   for (const [index, variable] of variables.entries()) {
     const { dose, day: owner, previous, domain } = variable;
     const key = JSON.stringify([owner.id, dose.medication.medicationId, previous, domain.map(({ time }) => time)]);
-    variable.equivalent = equivalent.get(key);
+    const prior = equivalent.get(key);
+    if (prior !== undefined) variable.equivalent = prior;
     equivalent.set(key, dose.id);
     const target = desired.get(dose.id)!;
     variable.domain.sort((a, b) => a.delay - b.delay || Math.abs(coordinate(a.time) - target) - Math.abs(coordinate(b.time) - target)

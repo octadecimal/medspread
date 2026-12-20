@@ -82,8 +82,8 @@ export function useScheduleReview({ day: currentDay, archived, busy, onScheduleT
 }) {
   const [completed, setCompleted] = useState<{ result: ScheduleResult; version: number } | null>(null);
   const [generating, setGenerating] = useState(false);
-  const [adjusting, setAdjusting] = useState<{ trigger: HTMLElement; initial?: string; attempted?: boolean } | null>(null);
-  const [attempt, setAttempt] = useState<{ version: number; scheduleFrom?: string }>();
+  const [adjusting, setAdjusting] = useState<{ trigger: HTMLElement; initial: string | undefined; attempted?: boolean } | null>(null);
+  const [attempt, setAttempt] = useState<{ version: number; scheduleFrom: string | undefined }>();
   const [invalid, setInvalid] = useState(false);
   const [whatIf, setWhatIf] = useState<HTMLElement>();
   const write = useRecordWrite(refresh);
@@ -100,7 +100,8 @@ export function useScheduleReview({ day: currentDay, archived, busy, onScheduleT
     setCompleted(null);
     setGenerating(true);
     try {
-      const proposal = await saveSchedule(write.submit, day.id, day.version, { scheduleFrom }, () => schedule.isCurrent(day.id, day.version));
+      const proposal = await saveSchedule(write.submit, day.id, day.version,
+        scheduleFrom === undefined ? {} : { scheduleFrom }, () => schedule.isCurrent(day.id, day.version));
       if (!proposal) return;
       const { result, updated, attemptedApply } = proposal;
       if (updated) {

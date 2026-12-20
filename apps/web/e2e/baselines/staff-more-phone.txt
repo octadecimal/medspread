@@ -1,0 +1,6 @@
+x y width height (px)
+heading: 16 84 358 33 | 30px | rgb(24, 33, 31) on rgba(0, 0, 0, 0) | radius 0px
+medications: 17 130 356 56 | 16px | rgb(24, 33, 31) on rgba(0, 0, 0, 0) | radius 0px
+events: 17 187 356 56 | 16px | rgb(24, 33, 31) on rgba(0, 0, 0, 0) | radius 0px
+settings: 17 244 356 56 | 16px | rgb(24, 33, 31) on rgba(0, 0, 0, 0) | radius 0px
+navigation: 0 771 390 73 | 16px | rgb(24, 33, 31) on rgb(255, 255, 255) | radius 0px

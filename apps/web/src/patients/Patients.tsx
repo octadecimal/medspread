@@ -89,7 +89,7 @@ function DoseProgress({ day, now, scale }: {
 const PatientRow = memo(function PatientRow({ patient, today, clinicStatus, revision, summary, batchLoading, now, scale }: {
   patient: Patient; today: string; clinicStatus: string; revision: number;
   scale: ReturnType<typeof useDirectoryScale>;
-  summary?: Immutable<PatientDaySummary>; batchLoading: boolean; now: number;
+  summary: Immutable<PatientDaySummary> | undefined; batchLoading: boolean; now: number;
 }) {
   const archived = Boolean(patient.archivedAt);
   const [targetedDate, setTargetedDate] = useState('');
@@ -184,10 +184,11 @@ function PatientForm({ patient, reload, onSaved, onCancel }: {
     }
     setMissingBoundary(false);
     const body = { name, medicationWindow: window.start ? window : null };
+    const username = customUsername?.trim();
     const saved = original
       ? await write.submit<Patient>('/patients/' + original.id, 'PUT', { ...body, expectedVersion: original.version })
       : await write.submit<Patient>('/patients', 'POST', {
-        ...body, username: customUsername?.trim() || undefined, password: String(data.get('password')),
+        ...body, ...(username && { username }), password: String(data.get('password')),
       } satisfies NewPatientInput);
     if (saved && (original || form.isConnected)) onSaved(saved);
   }
@@ -272,6 +273,11 @@ function PatientDetails({ patient, active, routeDate, missingTab, reload, onSave
       : Temporal.PlainDate.compare(target, limit) > 0 ? limit : target;
     void navigate(patientUrl(patient.id, active, next.toString()));
   }
+  async function archive() {
+    const saved = await write.submit<Patient>('/patients/' + patient.id + '/archive', 'POST', { expectedVersion: patient.version });
+    if (saved) { onSaved(saved); setArchiving(false); }
+  }
+
   const defaults = <>
     <section className="card">
       <h3>Patient defaults</h3>
@@ -286,10 +292,7 @@ function PatientDetails({ patient, active, routeDate, missingTab, reload, onSave
         <div className="card">
           <p>Archive {patient.name}? Existing days will remain available.</p>
           <div className="actions">
-            <button type="button" disabled={write.busy} onClick={async () => {
-              const saved = await write.submit<Patient>('/patients/' + patient.id + '/archive', 'POST', { expectedVersion: patient.version });
-              if (saved) { onSaved(saved); setArchiving(false); }
-            }}>Confirm archive</button>
+            <button type="button" disabled={write.busy} onClick={() => void archive()}>Confirm archive</button>
             <button type="button" disabled={write.busy} onClick={() => setArchiving(false)}>Cancel</button>
           </div>
           {write.failure && <p role="alert" className="error">{write.failure}</p>}

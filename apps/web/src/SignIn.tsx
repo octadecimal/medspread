@@ -100,24 +100,27 @@ export function SignIn({ onSignedIn }: { onSignedIn: (account: AuthAccount) => v
                 <div className="demo-signin">
                   <p className="demo-signin-label">Try the demo</p>
                   <div className="demo-signin-actions">
-                    <button className="demo-button" type="button" disabled={busy}
-                      aria-labelledby="demo-staff-label" aria-describedby="demo-staff-description"
-                      onClick={() => void submitCredentials('demo', 'demo')}>
+                    {/* Explicit references name and describe each button without a second reading of the tile text. */}
+                    <div className="demo-tile">
+                      <button className="demo-button" type="button" disabled={busy}
+                        aria-labelledby="demo-staff-label" aria-describedby="demo-staff-description"
+                        onClick={() => void submitCredentials('demo', 'demo')} />
                       <span className="demo-icon" aria-hidden="true">
                         <svg viewBox="0 0 24 24"><path d="M9 3h6v4H9zM7 5H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1h-2M9 14l2 2 4-4" /></svg>
                       </span>
-                      <span id="demo-staff-label">Login as Demo Staff</span>
-                      <span className="demo-description" id="demo-staff-description">Run the clinic’s day</span>
-                    </button>
-                    <button className="demo-button" type="button" disabled={busy}
-                      aria-labelledby="demo-patient-label" aria-describedby="demo-patient-description"
-                      onClick={() => void submitCredentials('demo.patient', 'demo')}>
+                      <span aria-hidden="true" id="demo-staff-label">Login as Demo Staff</span>
+                      <span aria-hidden="true" className="demo-description" id="demo-staff-description">Run the clinic’s day</span>
+                    </div>
+                    <div className="demo-tile">
+                      <button className="demo-button" type="button" disabled={busy}
+                        aria-labelledby="demo-patient-label" aria-describedby="demo-patient-description"
+                        onClick={() => void submitCredentials('demo.patient', 'demo')} />
                       <span className="demo-icon" aria-hidden="true">
                         <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></svg>
                       </span>
-                      <span id="demo-patient-label">Login as Demo Patient</span>
-                      <span className="demo-description" id="demo-patient-description">See your own day</span>
-                    </button>
+                      <span aria-hidden="true" id="demo-patient-label">Login as Demo Patient</span>
+                      <span aria-hidden="true" className="demo-description" id="demo-patient-description">See your own day</span>
+                    </div>
                   </div>
                 </div>
               </>}

@@ -12,7 +12,9 @@ export class MutationReceiptEntity {
 }
 
 export function versionConflict(currentVersion: number, message: string, code?: RevisionConflict['code']): never {
-  throw new ConflictException({ statusCode: 409, message, currentVersion, code } satisfies RevisionConflict);
+  throw new ConflictException({
+    statusCode: 409, message, currentVersion, ...(code !== undefined && { code }),
+  } satisfies RevisionConflict);
 }
 
 export function checkVersion(currentVersion: number, expectedVersion: number) {
@@ -47,7 +49,7 @@ export function idempotentWrite<T>(
       });
       return response;
     });
-    for (const [patientId, revoked] of changes) myDayChanges(database).next({ patientId, revoked });
+    for (const [patientId, revoked] of changes) myDayChanges(database).next({ patientId, ...(revoked && { revoked }) });
     return result;
   });
 }

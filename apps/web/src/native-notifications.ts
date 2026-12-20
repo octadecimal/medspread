@@ -10,7 +10,7 @@ const devicePath = '/me/notifications/device';
 const lastDeviceTokenKey = 'medspread:notification-device';
 const permissionRequestedKey = 'medspread:notification-permission-requested';
 export type DeviceStatus = 'checking' | 'registering' | 'enabled' | 'blocked' | 'unavailable' | 'failed';
-export type DayNotificationTap = { target?: MyDayReminderTarget };
+export type DayNotificationTap = { target: MyDayReminderTarget | undefined };
 export type NotificationTapData = Record<string, unknown>;
 
 export function dayNotificationTap(data: NotificationTapData): DayNotificationTap {

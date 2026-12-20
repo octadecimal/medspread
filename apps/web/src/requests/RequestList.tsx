@@ -54,7 +54,7 @@ function isOpen(request: ReturnType<typeof groupRequests>[number]) {
   return 'visitors' in request ? request.visitors.some(({ status }) => status === 'sent') : request.status !== 'completed';
 }
 
-function VisitationRow({ batch, action }: { batch: VisitationRequest; action?: RequestAction }) {
+function VisitationRow({ batch, action }: { batch: VisitationRequest; action: RequestAction | undefined }) {
   return <li className="request-row" id={action ? visitationRowId(batch.id) : undefined} tabIndex={action ? -1 : undefined}>
     <header className="request-row-heading">
       <strong>{action ? batch.patientName : 'Visitation request'}</strong>

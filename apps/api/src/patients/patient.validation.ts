@@ -9,25 +9,25 @@ const receipt = { idempotencyKey: z.string().trim().min(1).max(200) };
 const versioned = { ...receipt, expectedVersion: z.int().positive() };
 const regimenFields = {
   medicationId: idSchema,
-  value: medicationInput.nullable().optional(),
-  windowTimingOverride: z.enum(['any', 'prefer-start']).nullable().optional(),
-  regimenStartAt: utcInstant.nullable().optional(),
+  value: medicationInput.nullable().exactOptional(),
+  windowTimingOverride: z.enum(['any', 'prefer-start']).nullable().exactOptional(),
+  regimenStartAt: utcInstant.nullable().exactOptional(),
 };
-const assignmentFields = { meetingId: idSchema, value: meetingInput.nullable().optional() };
+const assignmentFields = { meetingId: idSchema, value: meetingInput.nullable().exactOptional() };
 const scope = {
   scope: z.enum(['today', 'future']).default('today'),
-  expectedPatientVersion: z.int().positive().optional(),
+  expectedPatientVersion: z.int().positive().exactOptional(),
 };
-const pinned = { confirmPinnedCancellation: z.boolean().optional() };
+const pinned = { confirmPinnedCancellation: z.boolean().exactOptional() };
 
 export const createInput = z.strictObject(receipt);
 export const versionedInput = z.strictObject(versioned);
 export const newPatientInput = z.strictObject({
   ...receipt, ...patientFields,
   username: z.string().trim().normalize('NFKC').toLowerCase().min(1)
-    .regex(/^[\p{L}\p{N}][\p{L}\p{N}\p{M}._-]*$/u, 'Use letters, numbers, periods, underscores, or hyphens.').optional(),
+    .regex(/^[\p{L}\p{N}][\p{L}\p{N}\p{M}._-]*$/u, 'Use letters, numbers, periods, underscores, or hyphens.').exactOptional(),
   // Existing patient-create receipts predate passwords and can still be replayed.
-  password: z.string().min(1).max(1024).optional(),
+  password: z.string().min(1).max(1024).exactOptional(),
 });
 export const updatePatientInput = z.strictObject({ ...versioned, ...patientFields });
 export const regimenInput = z.strictObject({ ...versioned, ...regimenFields });

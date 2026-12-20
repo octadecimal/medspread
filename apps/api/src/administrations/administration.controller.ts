@@ -15,7 +15,7 @@ const base = versionedInput.extend({
   acknowledgeCancellation: z.boolean().default(false),
   confirmPinnedCancellation: z.boolean().default(false),
 });
-const nonGiven = { occurredAt: z.null().optional(), reason };
+const nonGiven = { occurredAt: z.null().exactOptional(), reason };
 const given = { status: z.literal('given'), occurredAt: exactInstant };
 const outcomes = base.extend({ ...nonGiven, status: z.enum(['delayed', 'missed', 'refused']) });
 const recordInput = z.discriminatedUnion('status', [

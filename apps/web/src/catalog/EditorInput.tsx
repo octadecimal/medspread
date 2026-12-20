@@ -28,7 +28,7 @@ export function EditorTimeField({ messages, ...props }: ComponentPropsWithoutRef
 }
 
 export function EditorInput({ label, name, errors, messages = fieldMessages(errors, name), className, 'aria-describedby': description, ...props }:
-  ComponentPropsWithoutRef<'input'> & { label: string; name: string; errors?: readonly FieldError[]; messages?: readonly string[] }) {
+  ComponentPropsWithoutRef<'input'> & { label: string; name: string; errors?: readonly FieldError[] | undefined; messages?: readonly string[] }) {
   const id = useId();
   const { description: errorId, content } = useFieldFeedback(messages);
 

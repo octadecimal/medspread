@@ -36,7 +36,7 @@ export function plannedTime(instant: string, date: string, timezone: string) {
 }
 
 export function ClinicTimeField({ label, timezone, initial, date, dateLabel = 'Given date', step = date ? 1800 : 0.001, name = 'clinicTimestamp' }: {
-  label: string; timezone: string; initial?: string | null; date?: string; dateLabel?: string; step?: number; name?: string;
+  label: string; timezone: string; initial: string | null | undefined; date?: string | undefined; dateLabel?: string; step?: number; name?: string;
 }) {
   const start = initial ? zonedAt(initial, timezone) : null;
   const [value, setValue] = useState(() => start?.toPlainTime().toString(step < 60

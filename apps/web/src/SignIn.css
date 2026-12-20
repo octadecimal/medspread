@@ -34,17 +34,28 @@
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr));
     gap: .625rem;
   }
-  .sign-in-inner .demo-button {
+  .demo-tile {
+    position: relative;
     display: grid;
     align-content: start;
     justify-items: start;
     gap: .125rem;
     min-height: 44px;
-    padding: .875rem;
-    border-radius: var(--r-md);
-    text-align: start;
+    padding: calc(.875rem + 1px);
+    font-size: .875rem;
+    font-weight: 600;
     overflow-wrap: anywhere;
   }
+  /* Keep label and description distinct, with one native button under the entire tile. */
+  .demo-tile .demo-button {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border-radius: var(--r-md);
+  }
+  .demo-tile > span { position: relative; pointer-events: none; }
+  .demo-button:disabled ~ span { opacity: .55; }
   .sign-in-inner .demo-button:hover:enabled { background: var(--pine-50); border-color: var(--pine-500); }
   .sign-in-inner .demo-icon {
     display: grid;

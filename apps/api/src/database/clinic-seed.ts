@@ -300,12 +300,14 @@ function regimenEntry(
 function meetingEntry(
   meetings: Map<string, MeetingEntity>,
   name: string,
-  overrides: Partial<MeetingInput> = {},
+  // Omit weekdays to inherit the template, or pass undefined to clear the restriction.
+  overrides: Partial<Omit<MeetingInput, 'weekdays'>> & { weekdays?: MeetingInput['weekdays'] } = {},
 ): AssignedMeeting {
   const entry = requireActiveMeeting(meetings, name);
-  const base = meetingRules(entry);
-  const rules: MeetingInput = { ...base, ...overrides };
-  if ('weekdays' in overrides && overrides.weekdays === undefined) delete rules.weekdays;
+  const { weekdays, ...values } = overrides;
+  const rules = { ...meetingRules(entry), ...values };
+  if (weekdays) rules.weekdays = weekdays;
+  else if ('weekdays' in overrides) delete rules.weekdays;
   return { meetingId: entry.id, rules };
 }
 

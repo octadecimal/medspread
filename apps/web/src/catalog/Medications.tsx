@@ -43,7 +43,7 @@ function RuleRows<T>({ title, noun, initial, blank, children, errors, path, canA
   initial: readonly T[];
   blank: T;
   children: (rule: Immutable<T>, messages: RuleMessages) => ReactNode;
-  errors?: readonly FieldError[];
+  errors: readonly FieldError[] | undefined;
   path: string;
   canAdd?: boolean;
 }) {
@@ -89,8 +89,8 @@ const tabs = Object.keys(tabFields) as MedicationTab[];
 interface MedicationRuleFieldsProps {
   row: Immutable<Medication> | undefined;
   rows: Immutable<Medication[]>;
-  errors?: readonly FieldError[];
-  windowTimingOverride?: WindowTimingPreference;
+  errors: readonly FieldError[] | undefined;
+  windowTimingOverride?: WindowTimingPreference | undefined;
 }
 
 const windowTimingLabels = {
@@ -105,7 +105,7 @@ export function patientWindowTimingLabel(override: WindowTimingPreference | unde
     : 'Follow clinic default';
 }
 
-export function MedicationRuleFields({ timingReview, ...props }: MedicationRuleFieldsProps & { timingReview?: object }) {
+export function MedicationRuleFields({ timingReview, ...props }: MedicationRuleFieldsProps & { timingReview: object | undefined }) {
   const [active, setActive] = useState<MedicationTab>(timingReview ? 'Timing' : 'Basics');
   useLayoutEffect(() => { if (timingReview) setActive('Timing'); }, [timingReview]);
   return <MedicationFields {...props} active={active} setActive={setActive} />;
@@ -134,7 +134,7 @@ const SeparationFields = memo(function SeparationFields({ row, rows, errors }: P
 });
 
 function SeparationRule({ pair, targetName, options, messages }: {
-  pair: Readonly<MedicationSeparation>; targetName?: string; options: ReactNode; messages: RuleMessages;
+  pair: Readonly<MedicationSeparation>; targetName: string | undefined; options: ReactNode; messages: RuleMessages;
 }) {
   const id = useId();
   const { description, content } = useFieldFeedback(messages('medicationId'));
