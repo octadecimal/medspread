@@ -79,13 +79,17 @@ it('sets Today from the clinic timezone when clicked', async () => {
 it.each([
   ['/patients/first/schedule?date=0001-01-01', 'Previous day', '0001-01-01'],
   ['/patients/first/schedule?date=9999-12-31', 'Next day', '9999-12-31'],
+  ['/patients/first/week?date=0001-01-01', 'Previous week', '0001-01-01'],
+  ['/patients/first/week?date=9999-12-31', 'Next week', '9999-12-31'],
 ])('disables %s at the supported date edge without navigating beyond it', async (path, button, date) => {
   const user = userEvent.setup();
   renderPatientRoute(path);
   await screen.findByRole('heading', { name: 'First Example' });
   const edge = screen.getByLabelText<HTMLInputElement>('Patient day');
   expect(edge.value).toBe(date);
-  await user.click(screen.getByRole('button', { name: button }));
+  const step = screen.getByRole<HTMLButtonElement>('button', { name: button });
+  expect(step.disabled).toBe(true);
+  await user.click(step);
   expect(screen.getByLabelText('Current URL').textContent).toBe(path);
 });
 
@@ -202,6 +206,39 @@ const todayPlan: DayPlan = {
   scheduleStatus: 'draft', scheduleFrom: null,
 };
 
+it('focuses the name field when Add patient is activated from a populated list', async () => {
+  const user = userEvent.setup();
+  renderPatientRoute('/patients');
+  await screen.findByRole('link', { name: 'First Example' });
+  screen.getByRole('button', { name: 'Add patient' }).focus();
+  await user.keyboard('{Enter}');
+  expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Patient name' }));
+  await user.keyboard('{Tab}');
+  expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Username' }));
+});
+
+it.each([
+  ['Clinic', null, '8:00 AM – 7:00 PM'],
+  ['Patient', { start: '09:00', end: '17:00' }, '9:00 AM – 5:00 PM'],
+])('shows the %s default after stepping away from a loaded daily override', async (source, medicationWindow, hours) => {
+  const user = userEvent.setup();
+  stubSignedInFetch(vi.fn<typeof fetch>(async (input) => {
+    switch (String(input)) {
+      case '/api/patients': return Response.json([{ ...examplePatient, medicationWindow }]);
+      case '/api/clinic-settings': return Response.json(clinic);
+      case '/api/patients/patient/days/2026-11-24': return Response.json({
+        ...todayPlan, windowSource: 'day', medicationWindow: { start: '10:00', end: '16:00' },
+      });
+      default: return new Response(null, { status: 404 });
+    }
+  }));
+  render(<MemoryRouter initialEntries={['/patients/patient/schedule?date=2026-11-24']}><App /></MemoryRouter>);
+  await screen.findByText('Daily window 10:00 AM – 4:00 PM');
+  await user.click(screen.getByRole('button', { name: 'Next day' }));
+  expect(await screen.findByText(source + ' default window ' + hours)).toBeTruthy();
+  expect(screen.queryByText('Daily window 10:00 AM – 4:00 PM')).toBeNull();
+});
+
 it('summarizes the clinic date, effective outcomes and overlapping carryovers', async () => {
   vi.setSystemTime(new Date('2026-11-25T02:00:00Z'));
   const requests = vi.fn<typeof fetch>(async (input) => {
@@ -210,9 +247,13 @@ it('summarizes the clinic date, effective outcomes and overlapping carryovers', 
       { ...examplePatient, id: 'archived', name: 'Archived example', archivedAt: '2026-11-20T00:00:00Z' }]);
     if (path === '/api/clinic-settings') return Response.json(clinic);
     if (path === '/api/patient-day-summaries?date=2026-11-24') return Response.json([{ patientId: 'patient', day: { ...todayPlan, scheduleStatus: 'needs-review',
-      obligations: [obligation('given', 'given'), obligation('delayed', 'delayed'), obligation('missed', 'missed'),
+      obligations: [{ ...obligation('given', 'given'), currentPlannedAt: '2026-11-24T16:00:00Z' },
+        { ...obligation('pending', 'pending'), currentPlannedAt: '2026-11-24T20:00:00Z' },
+        obligation('delayed', 'delayed'), obligation('missed', 'missed'),
         obligation('refused', 'refused'), obligation('cancelled', 'cancelled')],
-      scheduledCarryovers: [{ ownerDayId: 'prior', obligation: obligation('carried', 'delayed') }],
+      scheduledCarryovers: [{ ownerDayId: 'prior', obligation: {
+        ...obligation('carried', 'delayed'), currentPlannedAt: '2026-11-24T15:00:00Z',
+      } }],
       receivedAdministrations: [{ ownerDayId: 'prior', obligationId: 'carried', eventId: 'event', medication,
         occurredAt: '2026-11-24T15:00:00Z' }],
     } satisfies DayPlan }]);
@@ -222,9 +263,11 @@ it('summarizes the clinic date, effective outcomes and overlapping carryovers', 
   render(<MemoryRouter initialEntries={['/patients']}><App /></MemoryRouter>);
   await screen.findByRole('heading', { name: 'Today, November 24, 2026' });
   const row = within(screen.getByRole('link', { name: 'Example patient' }));
-  expect(await row.findByText('2 of 5 given')).toBeTruthy();
-  expect(row.getByText('8:00 AM – 7:00 PM')).toBeTruthy();
-  expect(row.getByText('1 delayed · 1 missed · 1 refused · Schedule needs updating')).toBeTruthy();
+  expect(await row.findByText('2 of 6 given')).toBeTruthy();
+  expect(row.getByRole('img', { name: /Planned placements 7:00 AM to 12:00 PM.*3 timed doses.*2 given.*1 past planned time.*3 without a planned slot/ })).toBeTruthy();
+  for (const exception of ['1 past planned time', '1 delayed', '1 missed', '1 refused', 'Schedule needs updating']) {
+    expect(row.getByText(exception)).toBeTruthy();
+  }
   expect(within(screen.getByRole('link', { name: 'Archived example' })).getByText('Archived')).toBeTruthy();
   expect(requests.mock.calls.filter(([url]) => String(url).includes('/patient-day-summaries'))).toHaveLength(1);
   expect(requests.mock.calls.some(([url]) => String(url).includes('/days/'))).toBe(false);
@@ -360,8 +403,11 @@ it('preserves an ongoing meeting draft when the conflict reload fails', async ()
   await user.type(screen.getByLabelText('Name'), 'Draft therapy');
   await user.click(screen.getByRole('button', { name: 'Save event' }));
   await screen.findByText('Reload unavailable.');
-  await user.click(screen.getByRole('tab', { name: 'Schedule' }));
-  expect(screen.queryByRole('button', { name: 'Save event' })).toBeNull();
+  for (const name of ['Schedule', 'Medications', 'Settings', 'Week', 'Activity']) {
+    await user.click(screen.getByRole('tab', { name }));
+    expect(screen.getByRole('tab', { name, selected: true })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Save event' })).toBeNull();
+  }
   await user.click(screen.getByRole('tab', { name: 'Events' }));
   expect(screen.getByText('Reload unavailable.')).toBeTruthy();
   expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Draft therapy');
