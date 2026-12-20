@@ -1,12 +1,14 @@
-@layer theme, base, components, utilities;
+@layer properties, theme, base, components, utilities;
 
 @layer components {
   .account-card.card {
     display: grid;
     gap: 1rem;
-    padding: 1.125rem 1.25rem;
+    padding: 1.125rem var(--card-pad);
     overflow-wrap: anywhere;
   }
+
+  details.account-card.card { display: block; }
 
   .account-card .account-fields { gap: 1rem; }
   .account-card .account-actions {

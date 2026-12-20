@@ -78,7 +78,7 @@ export function SignIn({ onSignedIn }: { onSignedIn: (account: AuthAccount) => v
           : !hosted && accounts.status.get() === 404 ? <p className="muted">Sign-in is unavailable.</p>
             : !hosted && accounts.failure.get() ? <LoadError message={accounts.failure.get()} retry={accounts.retry} />
               : <>
-                <form className="grid gap-3" onSubmit={signIn}>
+                <form className="grid" onSubmit={signIn}>
                   {error && <p className="error" role="alert">{error}</p>}
                   {hosted ? <label>Username
                       <input name="username" autoComplete="username" autoCapitalize="none" spellCheck={false}

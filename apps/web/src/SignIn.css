@@ -8,6 +8,7 @@
   .sign-in-inner h1 { margin-bottom: .5rem; font-size: 2.25rem; }
   .sign-in-lede { margin-bottom: 1.75rem; color: var(--ink-2); }
   .sign-in-inner form { gap: 1rem; }
+  .sign-in-inner form .primary { margin-top: .375rem; }
   .sign-in-inner form :is(input, select, button) { min-height: max(44px, 2.875rem); }
   .sign-in-inner form :is(input, select) { border-radius: var(--r-md); box-shadow: inset var(--shadow-1); }
 
@@ -75,6 +76,13 @@
       background: radial-gradient(16rem at 2rem 100%, rgb(255 255 255 / .1), transparent), var(--pine-700);
     }
     .sign-in-brand .brand:focus-visible { outline-color: var(--pine-200); }
+    .sign-in-brand .brand::before {
+      background:
+        radial-gradient(circle at 7px 50%, var(--pine-700) 2px, transparent 2.6px),
+        radial-gradient(circle at 13px 50%, var(--pine-700) 2px, transparent 2.6px),
+        radial-gradient(circle at 19.5px 50%, var(--surface) 1.5px, var(--pine-700) 2px 3px, transparent 3.5px),
+        var(--surface);
+    }
     .sign-in-message, .sign-in-spread { display: block; }
     .sign-in-message > :last-child { max-width: 38ch; margin-top: 1.125rem; color: var(--pine-100); font-size: 1.0625rem; }
     .sign-in-tagline {
