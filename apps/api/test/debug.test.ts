@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type {
-  CareRequest, DayPlan, GroupSession, Medication, Patient, ScheduleProposal, ScheduledEvent, StaffMember,
+  AdministrationHistory, CareRequest, DayPlan, GroupSession, Medication, Patient, ScheduleProposal, ScheduledEvent, StaffMember,
 } from '@medspread/contracts';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
@@ -190,13 +190,22 @@ it('seeds a realistic clinic dataset covering all entities and preserves changes
     expect(body.meetings.some(({ rules }: { rules: { name: string } }) => rules.name === 'Discharge Planning Conference')).toBe(true);
   });
 
-  // Caleb Washington: draft schedule that generates cleanly
+  // Caleb Washington: draft intake whose doses can't fit until staff lower one count
   const { body: calebDay }: { body: DayPlan } = await api.get(`/api/patients/${caleb.id}/days/${localDate}`).expect(200);
   expect(calebDay.scheduleStatus).toBe('draft');
   const { body: calebProposal }: { body: ScheduleProposal } = await api.post(`/api/days/${calebDay.id}/schedule-preview`)
     .send({ ...key(), expectedVersion: calebDay.version }).expect(201);
-  expect(['optimal', 'feasible']).toContain(calebProposal.result.status);
-  expect(calebProposal.result.assignments).toHaveLength(6);
+  expect(calebProposal.result.status).toBe('infeasible');
+  const hydroxyzine = calebDay.medications.find(({ rules }) => rules?.name === 'Hydroxyzine')!;
+  await api.put(`/api/patients/${caleb.id}/days/${localDate}`).send({
+    ...key(), expectedVersion: calebDay.version, kind: 'medication', medicationId: hydroxyzine.medicationId,
+    value: { ...hydroxyzine.rules!, requiredCount: 3 },
+  }).expect(200);
+  const { body: loweredDay }: { body: DayPlan } = await api.get(`/api/patients/${caleb.id}/days/${localDate}`).expect(200);
+  const { body: fitted }: { body: ScheduleProposal } = await api.post(`/api/days/${calebDay.id}/schedule-preview`)
+    .send({ ...key(), expectedVersion: loweredDay.version }).expect(201);
+  expect(['optimal', 'feasible']).toContain(fitted.result.status);
+  expect(fitted.result.assignments).toHaveLength(5);
 
   // Grace Osei: pending baseline refresh for newly added Trazodone
   const { body: graceDay }: { body: DayPlan } = await api.get(`/api/patients/${grace.id}/days/${localDate}`).expect(200);
@@ -231,6 +240,56 @@ it('seeds a realistic clinic dataset covering all entities and preserves changes
   await api.get(`/api/patients/${elena.id}/days/${localDate}`).expect(200).expect(({ body }) => expect(body.version).toBe(elenaDay.version));
   await api.get(`/api/doses/${overnightDose.id}/events`).expect(200, overnightHistory);
   expect(await app!.get(DataSource).query('PRAGMA foreign_key_check')).toEqual([]);
+});
+
+it.each([
+  ['12:30 AM', '2026-11-26T08:30:00Z', []],
+  ['8 AM', '2026-11-26T16:00:00Z', ['missed', 'refused']],
+  ['2 PM', '2026-11-26T22:00:00Z', ['delayed', 'missed', 'refused']],
+  ['9:30 PM', '2026-11-27T05:30:00Z', ['delayed', 'missed', 'refused']],
+] as const)('records only what is already due when seeded at %s clinic time', async (label, timestamp, exceptions) => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(timestamp));
+  const api = await open(true);
+  await api.post('/api/debug/seed-clinic').expect(204);
+  const { body: patients }: { body: Patient[] } = await api.get('/api/patients').expect(200);
+  const now = Date.parse(timestamp);
+  const unrecorded = new Set<string>();
+  const todayExceptions: string[] = [];
+
+  for (const patient of patients) {
+    for (const date of ['2026-11-25', localDate, '2026-11-27']) {
+      const response = await api.get(`/api/patients/${patient.id}/days/${date}`);
+      if (response.status === 404) continue;
+      const day: DayPlan = response.body;
+      for (const { id, status, currentPlannedAt } of day.obligations) {
+        const due = currentPlannedAt !== null && Date.parse(currentPlannedAt) <= now;
+        if (due && status === 'pending') unrecorded.add(patient.name);
+        if (!due) expect(status, `${patient.name} ${date} ${currentPlannedAt}`).toBe('pending');
+        if (date === localDate && status !== 'pending' && status !== 'given') todayExceptions.push(status);
+        const { body: history }: { body: AdministrationHistory } = await api.get(`/api/doses/${id}/events`).expect(200);
+        for (const { occurredAt } of history.events) {
+          if (occurredAt) expect(Date.parse(occurredAt)).toBeLessThanOrEqual(now);
+        }
+      }
+      if (patient.name === 'Caleb Washington') {
+        expect(day.obligations.every(({ currentPlannedAt }) => currentPlannedAt === null)).toBe(true);
+      }
+    }
+  }
+  expect([...unrecorded].filter((name) => name !== 'Devon Ramirez' && name !== 'Hannah Brooks')).toEqual([]);
+  // At 8 AM the scheduler can place Sofia Kowalski's morning Metformin, the delayed dose, on either side of now.
+  const recorded = label === '8 AM' ? todayExceptions.filter((status) => status !== 'delayed') : todayExceptions;
+  expect(recorded.toSorted()).toEqual(exceptions);
+
+  for (const date of ['2026-11-25', localDate, '2026-11-27']) {
+    const { body: groups }: { body: GroupSession[] } = await api.get('/api/staff/groups').query({ date }).expect(200);
+    for (const { participants, startTime } of groups) {
+      // The clinic is on Pacific Standard Time for all three dates.
+      if (Date.parse(`${date}T${startTime}:00-08:00`) <= now) continue;
+      expect(participants.filter(({ attendance }) => attendance)).toEqual([]);
+    }
+  }
 });
 
 it.each([
