@@ -1,6 +1,6 @@
 import { Temporal } from '@js-temporal/polyfill';
 import type { ClinicSettings, DaySummary, Patient, PatientDaySummary } from '@medspread/contracts';
-import { type ReactNode, useContext, useEffect, useMemo, useState } from 'react';
+import { type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { apiRequest } from './api';
 import { errorMessage } from './catalog/resource';
@@ -11,6 +11,7 @@ import { doseNode, type DayNode } from './days/day-rail';
 import { DaySpread } from './days/day-spread';
 import { useDisplayClock } from './days/display-clock';
 import { clinicDate } from './days/day-store';
+import { RecordOutcome, type OutcomeSelection } from './days/record-outcome';
 import { doseHeadingId } from './days/dose-checklist';
 import { summarizeDoses } from './days/dose-summary';
 import { patientUrl } from './patients/patient-tabs';
@@ -84,11 +85,8 @@ function useToday() {
 
   const currentDate = snapshot?.request === request || !snapshot?.clinic?.timezone
     || clinicDate(snapshot.clinic.timezone, snapshot.now) === clinicDate(snapshot.clinic.timezone, request);
-  return {
-    snapshot: currentDate ? snapshot : undefined,
-    pending,
-    refresh: () => setRequest(new Date()),
-  };
+  const refresh = useCallback(() => setRequest(new Date()), []);
+  return { snapshot: currentDate ? snapshot : undefined, pending, refresh };
 }
 
 const upcomingLimit = 10;
@@ -246,7 +244,13 @@ function ClinicDay({ review, clinic, date, now }: {
   </section>;
 }
 
-function Attention({ row, date, timezone, now }: { row: AttentionRow; date: string; timezone: string; now: number }) {
+const attentionHeadingId = 'today-attention';
+
+type RecordDose = (patient: Patient, doseId: string, trigger: HTMLButtonElement) => void;
+
+function Attention({ row, date, timezone, now, locked, record }: {
+  row: AttentionRow; date: string; timezone: string; now: number; locked: boolean; record: RecordDose;
+}) {
   const { patient, issues, past } = row;
   const outcomes = issues.filter(issue => /^\d+ (delayed|missed|refused)$/.test(issue));
   const schedules = issues.filter(issue => !outcomes.includes(issue));
@@ -272,8 +276,9 @@ function Attention({ row, date, timezone, now }: { row: AttentionRow; date: stri
         return <li key={dose.id}>
           <span>{title} · planned <time dateTime={dose.at}>{time}</time></span>
           <span className="status-tag" data-status="delayed">{Math.floor((now - dose.when) / 60000) || '<1'} min</span>
-          <Link className="nav-link today-record" to={scheduleUrl(patient, date, dose)}
-            aria-label={'Record · ' + patient.name + ' · ' + title + ' · ' + time}>Record</Link>
+          <button type="button" className="nav-link today-record" data-record={dose.id} disabled={locked}
+            aria-label={'Record · ' + patient.name + ' · ' + title + ' · ' + time}
+            onClick={(event) => record(patient, dose.id, event.currentTarget)}>Record</button>
         </li>;
       })}</ul>
     </details>}
@@ -293,6 +298,32 @@ export function Today({ children }: { children: ReactNode }) {
     ? reviewDays(days, date, timezone, now) : null, [days, date, timezone, now]);
   const complete = review && !review.incomplete;
   const rounds = '/staff/rounds?date=' + date;
+  const [selected, setSelected] = useState<OutcomeSelection & { date: string }>();
+  const [locked, setLocked] = useState(false);
+  const following = useRef<string[]>([]);
+  const focusAfterSave = useRef(false);
+  const list = useRef<HTMLUListElement>(null);
+
+  const record: RecordDose = (patient, doseId, trigger) => {
+    const buttons = [...list.current!.querySelectorAll<HTMLElement>('[data-record]')];
+    const index = buttons.indexOf(trigger);
+    following.current = [...buttons.slice(index + 1), ...buttons.slice(0, index)].map((button) => button.dataset.record!);
+    focusAfterSave.current = false;
+    setSelected({ patient, doseId, trigger, date, attempt: (selected?.attempt ?? 0) + 1 });
+  };
+  const afterSave = () => { focusAfterSave.current = true; };
+
+  // Wait until the schedule update and the refresh have redrawn the list, unless staff have moved on.
+  useEffect(() => {
+    if (!focusAfterSave.current || locked || pending) return;
+    focusAfterSave.current = false;
+    const heading = document.getElementById(attentionHeadingId);
+    if (document.activeElement !== heading && document.activeElement !== document.body) return;
+    const buttons = [...list.current!.querySelectorAll<HTMLButtonElement>('[data-record]')]
+      .filter((button) => button.closest('details')!.open && button.dataset.record !== selected?.doseId);
+    const next = following.current.map((id) => buttons.find((button) => button.dataset.record === id)).find(Boolean);
+    (next ?? buttons[0] ?? heading)?.focus();
+  }, [locked, pending, selected]);
 
   return <div className="staff-today">
     <div className="page-heading today-heading">
@@ -321,13 +352,17 @@ export function Today({ children }: { children: ReactNode }) {
     {pending && !days && !error && <p className="card muted" role="status">Loading today’s schedules…</p>}
     {error && <p className="error" role="alert">Today’s schedules could not be loaded. {error} Use Refresh to retry.</p>}
     {review?.unavailable && <p className="error" role="alert">Today’s schedules are incomplete. Use Refresh to retry.</p>}
+    {selected && <RecordOutcome key={selected.attempt} selected={selected} date={selected.date} refresh={refresh}
+      setLocked={setLocked} lockWhileOpen={false} returnFocusId={attentionHeadingId} afterSave={afterSave}
+      refreshHint="Refresh to see changes." />}
     {patientCount === 0 && <p className="card muted">No active patients. <Link className="today-link" to="/patients">Patients</Link></p>}
     {review && review.available > 0 && clinic && <ClinicDay review={review} clinic={clinic} date={date} now={now} />}
     <div className="today-columns">
       <div>
-        <section className="card today-list" aria-labelledby="today-attention">
-          <header><h2 id="today-attention">Needs attention</h2>{review && <span>· {review.attention.length}</span>}</header>
-          <ul>{review?.attention.map(row => <Attention key={row.patient.id} row={row} date={date} timezone={timezone!} now={now} />)}</ul>
+        <section className="card today-list" aria-labelledby={attentionHeadingId}>
+          <header><h2 id={attentionHeadingId} tabIndex={-1}>Needs attention</h2>{review && <span>· {review.attention.length}</span>}</header>
+          <ul ref={list}>{review?.attention.map(row => <Attention key={row.patient.id} row={row} date={date} timezone={timezone!}
+            now={now} locked={locked} record={record} />)}</ul>
           {complete && !review.attention.length && <p className="today-note">Nothing needs attention.</p>}
           {complete && review.clear.length > 0 && <footer>
             <div>{review.clear.slice(0, 5).map(patient => <Avatar patient={patient} key={patient.id} />)}</div>

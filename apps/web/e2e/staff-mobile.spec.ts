@@ -1,5 +1,91 @@
 import { randomUUID } from 'node:crypto';
-import { expect, test } from '@playwright/test';
+import { expect, type APIResponse, type Page } from '@playwright/test';
+import { test } from './patient-fixtures';
+
+async function created(response: Promise<APIResponse>) {
+  const result = await response;
+  await expect(result).toBeOK();
+  return await result.json() as { id: string };
+}
+
+// Yesterday's doses are past their planned time on any clock, so both show a Record button on that day.
+async function patientWithPastDoses(page: Page) {
+  const date = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+  const name = 'Record From Today ' + randomUUID().slice(0, 8);
+  const patient = await created(page.request.post('/api/patients', {
+    data: { name, password: 'test', medicationWindow: null, idempotencyKey: randomUUID() },
+  }));
+  const medication = await created(page.request.post('/api/medications', {
+    data: {
+      name: name + ' medication', strengthForm: '', doseInstructions: '', requiredCount: 2, dailyMaximum: 2,
+      minIntervalMinutes: null, maxIntervalMinutes: null, allowedWindows: [], fixedTimes: [], separations: [],
+    },
+  }));
+  await expect(await page.request.put('/api/patients/' + patient.id + '/regimen/' + date, {
+    data: { medicationId: medication.id, expectedVersion: 1, idempotencyKey: randomUUID() },
+  })).toBeOK();
+  const day = await created(page.request.post('/api/patients/' + patient.id + '/days/' + date, {
+    data: { idempotencyKey: randomUUID() },
+  }));
+  const proposal = await page.request.post('/api/days/' + day.id + '/schedule-preview', {
+    data: { expectedVersion: 1, idempotencyKey: randomUUID() },
+  });
+  await expect(proposal).toBeOK();
+  const { id: proposalId, result } = await proposal.json() as { id: string; result: { inputVersion: number } };
+  await expect(await page.request.post('/api/days/' + day.id + '/schedule-apply', {
+    data: { proposalId, expectedVersion: result.inputVersion, idempotencyKey: randomUUID() },
+  })).toBeOK();
+  return { id: patient.id, name, date };
+}
+
+test('records outcomes from Today at phone width with the keyboard', async ({ page, trackPatient }, testInfo) => {
+  await expect(await page.request.post('/api/auth/login', {
+    data: { username: 'test.doctor', password: 'test' },
+  })).toBeOK();
+  await expect(await page.request.put('/api/clinic-settings', {
+    data: { timezone: 'UTC', medicationWindow: { start: '08:00', end: '19:00' } },
+  })).toBeOK();
+  const { id, name, date } = await patientWithPastDoses(page);
+  trackPatient(id);
+  // Today shows one clinic day, so read it from the next morning's point of view of yesterday.
+  await page.clock.setFixedTime(new Date(date + 'T23:30:00Z'));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+
+  const attention = page.getByRole('region', { name: 'Needs attention' });
+  const record = (ordinal: number) => attention.getByRole('button', {
+    name: new RegExp('^Record · ' + name + ' · .* · Dose ' + ordinal + ' · '),
+  });
+  const dialog = page.getByRole('dialog', { name: 'Record outcome' });
+  await expect(record(1)).toBeVisible();
+  const bounds = (await record(1).boundingBox())!;
+  expect(bounds.height).toBeGreaterThanOrEqual(44);
+  await page.screenshot({ path: testInfo.outputPath('today-record-phone.png'), fullPage: true });
+
+  await record(1).press('Enter');
+  await expect(dialog.getByRole('heading', { name: 'Record outcome' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(record(1)).toBeFocused();
+
+  await record(1).press('Enter');
+  await dialog.getByLabel('Outcome').selectOption('missed');
+  await page.screenshot({ path: testInfo.outputPath('today-record-dialog-phone.png') });
+  await dialog.getByRole('button', { name: 'Save outcome' }).press('Enter');
+  await expect(record(1)).toHaveCount(0);
+  await expect(record(2)).toBeFocused();
+  await expect(page).toHaveURL('/');
+
+  await record(2).press('Enter');
+  await dialog.getByLabel('Outcome').selectOption('refused');
+  await dialog.getByRole('button', { name: 'Save outcome' }).press('Enter');
+  await expect(record(2)).toHaveCount(0);
+  await expect(attention.getByRole('link', { name, exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.screenshot({ path: testInfo.outputPath('today-after-record-desktop.png'), fullPage: true });
+});
 
 test('staff navigation groups workflow routes and keeps the More account reachable on a narrow screen', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 360 });
