@@ -399,9 +399,14 @@ export class DaysService {
     });
   }
 
-  create(patientId: string, date: string, input: IdempotentWrite): Promise<DayPlan> {
+  // `precondition` runs in the transaction that writes the day, and throws to refuse the write.
+  create(
+    patientId: string, date: string, input: IdempotentWrite,
+    precondition?: (manager: EntityManager, patient: Patient) => Promise<void>,
+  ): Promise<DayPlan> {
     return idempotentWrite(this.database, ['day:create', patientId, date].join(':'), input, async (manager, changed) => {
       const patient = await findPatient(manager, patientId);
+      await precondition?.(manager, patient);
       changed(patientId);
       return readDay(manager, await ensurePatientDay(manager, patient, date), patient);
     });

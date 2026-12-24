@@ -3,11 +3,13 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { DayPlan, MedicationInput, PatientActivityPage, ScheduleInput } from '@medspread/contracts';
+import { ConflictException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { PatientScheduleActivityEntity } from '../src/activity/schedule-activity';
 import { DayPlanEntity, DoseObligationEntity } from '../src/days/day.entities';
 import { createApp } from '../src/main';
+import { DaysService } from '../src/days/days.service';
 import { AutomaticSchedules } from '../src/scheduling/automatic-schedules';
 import { localTimeAt } from '../src/scheduling/schedule-time';
 import { ScheduleProposalEntity } from '../src/scheduling/schedule-proposal.entity';
@@ -325,7 +327,7 @@ it('keeps scheduling other patients when one cannot fit, and does not retry the 
   expect(solver.calls).toBe(0);
 });
 
-it('does not retry a day with an event that has no start time that day, but ignores trial and resume proofs', async () => {
+it('does not retry a day with an event that has no start time that day, but ignores resume proofs', async () => {
   await open();
   await clinic('America/Los_Angeles', { start: '08:00', end: '20:00' });
   const patient = await admit();
@@ -368,6 +370,139 @@ it.each(['search-limit', 'error'] as const)('retries after %s with 5 minutes, th
   expect(await at(80)).toBe(5);
   expect(await at(139)).toBe(5);
   expect(await at(140)).toBe(6);
+});
+
+it('ignores a stored infeasible trial preview', async () => {
+  await open();
+  await clinic();
+  const patient = await admit();
+  clock('2027-01-15T08:01:00Z');
+  api = await staffSession(app!);
+  const draft = await createDay(patient.path);
+  // 07:00 is a real slot outside the medication window, so only this trial cannot fit.
+  const trial = (await api.post('/api/days/' + draft.id + '/schedule-preview').send({
+    ...key(), expectedVersion: draft.version,
+    overrides: { pin: { obligationId: draft.obligations[0]!.id, pinnedAt: '2027-01-15T15:00:00.000Z' } },
+  }).expect(201)).body;
+  expect(trial.result.status).toBe('infeasible');
+
+  await pass();
+
+  expect(await status(patient.id)).toBe('approved');
+});
+
+it('does not let an HTTP apply claim to be the automatic run', async () => {
+  await open();
+  await clinic();
+  const patient = await admit();
+  const day = await createDay(patient.path);
+  const proposal = (await api.post('/api/days/' + day.id + '/schedule-preview')
+    .send({ ...key(), expectedVersion: day.version }).expect(201)).body;
+  await api.post('/api/days/' + day.id + '/schedule-apply')
+    .send({ ...key(), expectedVersion: day.version, proposalId: proposal.id, origin: 'automatic' }).expect(400);
+  expect(await actions(patient.id)).toEqual([]);
+});
+
+const patientStep = () => app!.get(AutomaticSchedules) as unknown as {
+  schedulePatient: (patientId: string, on: string) => Promise<void>;
+};
+
+it('does not plan a date that stopped being today during the pass', async () => {
+  await open();
+  await clinic('UTC');
+  const patient = await admit();
+  clock('2027-01-15T00:10:00Z');
+  api = await staffSession(app!);
+  const steps = patientStep();
+  const schedulePatient = steps.schedulePatient.bind(steps);
+  vi.spyOn(steps, 'schedulePatient').mockImplementationOnce(async (patientId, on) => {
+    await clinic('America/Los_Angeles');
+    await schedulePatient(patientId, on);
+  });
+
+  await pass();
+
+  expect(await storedDay(patient.id)).toBeNull();
+});
+
+it.each([
+  ['the window opens', () => { clock('2027-01-15T16:00:00Z'); return Promise.resolve(); }],
+  ['the window moves earlier', () => clinic('America/Los_Angeles', { start: '06:00', end: '20:00' })],
+  ['the clinic timezone changes', () => clinic('UTC')],
+])('creates no day when %s just before it is written', async (_case, change) => {
+  await open();
+  await clinic();
+  const patient = await admit();
+  // 07:00 in the clinic, an hour before the window.
+  clock('2027-01-15T15:00:00Z');
+  api = await staffSession(app!);
+  const days = app!.get(DaysService);
+  const create = days.create.bind(days);
+  vi.spyOn(days, 'create').mockImplementationOnce(async (...args) => {
+    await change();
+    return create(...args);
+  });
+
+  await pass();
+
+  expect(await storedDay(patient.id)).toBeNull();
+  expect(await actions(patient.id)).toEqual([]);
+});
+
+it('leaves a draft whose timezone is not the clinic\'s', async () => {
+  await open();
+  await clinic();
+  const patient = await admit();
+  clock('2027-01-15T08:01:00Z');
+  api = await staffSession(app!);
+  const draft = await createDay(patient.path);
+  await database().update(DayPlanEntity, draft.id, { timezone: 'America/New_York' });
+  clock('2027-01-15T08:20:00Z');
+
+  await pass();
+
+  expect(await status(patient.id)).toBe('draft');
+  expect(solver.calls).toBe(0);
+});
+
+async function failingPatient() {
+  await open();
+  await clinic('America/Los_Angeles', { start: '12:00', end: '20:00' });
+  const patient = await admit();
+  solver.intercept = () => Promise.resolve('error');
+  const at = async (minutes: number) => {
+    vi.setSystemTime(Date.parse('2027-01-15T08:01:00Z') + minutes * 60_000);
+    await pass();
+    return solver.calls;
+  };
+  return { patient, at };
+}
+
+it('drops a retry wait when staff change the day', async () => {
+  const { patient, at } = await failingPatient();
+  await at(0);
+  await at(5);
+  expect(await at(20)).toBe(3);
+  api = await staffSession(app!);
+  const day = await readDay(patient.path);
+  await api.put(patient.path + '/days/' + date).send({
+    ...key(), expectedVersion: day.version, kind: 'window', scope: 'today', value: { start: '13:00', end: '19:00' },
+  }).expect(200);
+
+  // Ten minutes after the edit, long before the hourly retry.
+  expect(await at(31)).toBe(4);
+});
+
+it('starts the retry waits again after a conflict', async () => {
+  const { at } = await failingPatient();
+  await at(0);
+  await at(5);
+  solver.intercept = undefined;
+  vi.spyOn(app!.get(SchedulingService), 'apply').mockRejectedValueOnce(new ConflictException('Fictional conflict.'));
+  expect(await at(20)).toBe(3);
+  solver.intercept = () => Promise.resolve('error');
+  expect(await at(21)).toBe(4);
+  expect(await at(26)).toBe(5);
 });
 
 it('lets a staff preview finish before a 13-patient run does', async () => {
