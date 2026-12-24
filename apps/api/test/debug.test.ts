@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type {
   AdministrationHistory, CareRequest, DayPlan, GroupSession, Medication, Patient, ScheduleProposal, ScheduledEvent, StaffMember,
 } from '@medspread/contracts';
+import { Temporal } from '@js-temporal/polyfill';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -244,6 +245,8 @@ it('seeds a realistic clinic dataset covering all entities and preserves changes
 
 it.each([
   ['12:30 AM', '2026-11-26T08:30:00Z', []],
+  ['1:30 PM on the spring-forward day', '2026-03-08T20:30:00Z', ['delayed', 'missed', 'refused']],
+  ['1:30 PM on the fall-back day', '2026-11-01T21:30:00Z', ['delayed', 'missed', 'refused']],
   ['8 AM', '2026-11-26T16:00:00Z', ['missed', 'refused']],
   ['2 PM', '2026-11-26T22:00:00Z', ['delayed', 'missed', 'refused']],
   ['9:30 PM', '2026-11-27T05:30:00Z', ['delayed', 'missed', 'refused']],
@@ -254,11 +257,13 @@ it.each([
   await api.post('/api/debug/seed-clinic').expect(204);
   const { body: patients }: { body: Patient[] } = await api.get('/api/patients').expect(200);
   const now = Date.parse(timestamp);
+  const today = Temporal.Instant.from(timestamp).toZonedDateTimeISO(settings.timezone).toPlainDate();
+  const dates = [-1, 0, 1].map((days) => today.add({ days }).toString());
   const unrecorded = new Set<string>();
   const todayExceptions: string[] = [];
 
   for (const patient of patients) {
-    for (const date of ['2026-11-25', localDate, '2026-11-27']) {
+    for (const date of dates) {
       const response = await api.get(`/api/patients/${patient.id}/days/${date}`);
       if (response.status === 404) continue;
       const day: DayPlan = response.body;
@@ -266,7 +271,7 @@ it.each([
         const due = currentPlannedAt !== null && Date.parse(currentPlannedAt) <= now;
         if (due && status === 'pending') unrecorded.add(patient.name);
         if (!due) expect(status, `${patient.name} ${date} ${currentPlannedAt}`).toBe('pending');
-        if (date === localDate && status !== 'pending' && status !== 'given') todayExceptions.push(status);
+        if (date === today.toString() && status !== 'pending' && status !== 'given') todayExceptions.push(status);
         const { body: history }: { body: AdministrationHistory } = await api.get(`/api/doses/${id}/events`).expect(200);
         for (const { occurredAt } of history.events) {
           if (occurredAt) expect(Date.parse(occurredAt)).toBeLessThanOrEqual(now);
@@ -282,11 +287,11 @@ it.each([
   const recorded = label === '8 AM' ? todayExceptions.filter((status) => status !== 'delayed') : todayExceptions;
   expect(recorded.toSorted()).toEqual(exceptions);
 
-  for (const date of ['2026-11-25', localDate, '2026-11-27']) {
+  for (const date of dates) {
     const { body: groups }: { body: GroupSession[] } = await api.get('/api/staff/groups').query({ date }).expect(200);
     for (const { participants, startTime } of groups) {
-      // The clinic is on Pacific Standard Time for all three dates.
-      if (Date.parse(`${date}T${startTime}:00-08:00`) <= now) continue;
+      const start = Temporal.PlainDateTime.from(`${date}T${startTime}`).toZonedDateTime(settings.timezone);
+      if (start.epochMilliseconds <= now) continue;
       expect(participants.filter(({ attendance }) => attendance)).toEqual([]);
     }
   }
