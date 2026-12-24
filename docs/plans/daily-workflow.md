@@ -128,7 +128,10 @@ must pass on the current head.
 
 ### Slice 1: Schedules at clinic midnight
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** after testing
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/medspread/pull/29 (61c6459854dfad719dd6c302375014d662f89cb2) on Dec 23, 2026.
 
 **Outcome** The API gives every active patient a generated schedule for the new
 clinic day shortly after midnight, and catches up after a restart until the
@@ -200,8 +203,11 @@ check Today, rounds and My Day.
 
 ### Slice 2: Schedules first made during the day
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** after testing
 - **Depends on:** Slice 1
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/medspread/pull/29 (61c6459854dfad719dd6c302375014d662f89cb2) on Dec 23, 2026.
 
 It extends the automatic run and its rules for which days qualify, so it can't
 start before Slice 1 merges.
@@ -255,7 +261,10 @@ existing journeys that generate today, because CI runs at any hour.
 
 ### Slice 3: A demo clinic on first start
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** after testing
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/medspread/pull/29 (61c6459854dfad719dd6c302375014d662f89cb2) on Dec 23, 2026.
 
 **Outcome** Starting the development API on an empty database gives a clinic
 that looks right at any hour, and both demo sign-in buttons work at once.
@@ -296,8 +305,11 @@ the preview, start on a new database file and use both demo buttons.
 
 ### Slice 4: Demo mode that keeps itself current
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** after testing
 - **Depends on:** Slice 2
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/medspread/pull/29 (61c6459854dfad719dd6c302375014d662f89cb2) on Dec 23, 2026.
 
 It adds a step to the automatic run, and a case to Slice 2's choice of when a
 day is planned from its start.
@@ -335,7 +347,10 @@ planned times.
 
 ### Slice 5: Say why a schedule can't be made
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** after testing
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/medspread/pull/29 (61c6459854dfad719dd6c302375014d662f89cb2) on Dec 23, 2026.
 
 **Outcome** When a schedule can't be made or updated, Today and rounds name the
 cause and lead to the place where staff can fix it.
@@ -376,7 +391,10 @@ can't fit, and follow the link. Run the staff Today cases in
 
 ### Slice 6: Record a dose from Today
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** after testing
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/medspread/pull/29 (61c6459854dfad719dd6c302375014d662f89cb2) on Dec 23, 2026.
 
 **Outcome** Staff record an outcome from Today in the same dialog that rounds
 uses, without leaving the page.
@@ -453,7 +471,10 @@ setting. Run the staff Today cases in `visual-accessibility`.
 
 ### Slice 9: Hand over yesterday's unrecorded doses
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** after testing
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/medspread/pull/29 (61c6459854dfad719dd6c302375014d662f89cb2) on Dec 23, 2026.
 
 **Outcome** Doses from the previous clinic day with no outcome stay visible
 until staff record one.
@@ -519,7 +540,10 @@ days for today, past and future dates. Update the schedule journeys in
 
 ### Slice 11: Keep My Day useful during a review
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** after testing
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/medspread/pull/29 (61c6459854dfad719dd6c302375014d662f89cb2) on Dec 23, 2026.
 
 **Outcome** A patient still sees events and recorded doses while staff review
 the schedule.
@@ -556,7 +580,10 @@ separate patient browser, and run the My Day cases in `visual-accessibility`.
 
 ### Slice 12: Times people can read
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** after testing
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/medspread/pull/29 (61c6459854dfad719dd6c302375014d662f89cb2) on Dec 23, 2026.
 
 **Outcome** Durations and timestamps read the same way on every staff and
 patient page.
@@ -614,7 +641,10 @@ add the list to the axe checks in `visual-accessibility`.
 
 ### Slice 14: Small corrections
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** after testing
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/medspread/pull/29 (61c6459854dfad719dd6c302375014d662f89cb2) on Dec 23, 2026.
 
 **Outcome** Three small wrong or noisy results are fixed.
 
@@ -639,8 +669,11 @@ out from a patient's Settings and in as staff, and rerun `routing` and
 
 ### Slice 15: Change the clinic timezone
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** after testing
 - **Depends on:** Slice 2
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/medspread/pull/29 (61c6459854dfad719dd6c302375014d662f89cb2) on Dec 23, 2026.
 
 It needs the automatic action from Slice 1 to tell which schedules nobody has
 touched. It needs Slice 2 so they are planned again when the change is made
