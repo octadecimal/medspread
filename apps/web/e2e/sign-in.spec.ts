@@ -68,6 +68,7 @@ test('switches from named staff to a read-only patient session across tabs', asy
 
   await signOut.click();
   await expect(secondTab.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  await expect(secondTab).toHaveURL('/');
   await picker.selectOption({ label: '[Patient] Example Patient (examplep)', value: username });
   const password = page.getByLabel('Password', { exact: true });
   await password.fill('wrong');

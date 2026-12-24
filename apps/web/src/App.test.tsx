@@ -56,7 +56,7 @@ it('defaults to staff and signs a patient into only their own day', async () => 
     }
   });
   vi.stubGlobal('fetch', fetch);
-  render(<MemoryRouter initialEntries={['/settings']}><App /></MemoryRouter>);
+  render(<MemoryRouter><App /></MemoryRouter>);
   const account = await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Account' });
   expect(document.documentElement.dataset.textSize).toBe('small');
   expect(account.value).toBe(staff.username);
@@ -845,13 +845,14 @@ it('rejects an already cancelled clinic reader without starting a request', asyn
 const ShownPath = () => <output data-testid="path">{useLocation().pathname}</output>;
 const shownPath = () => screen.getByTestId('path').textContent;
 
-function sessionServer(initial: typeof staff | typeof patient | null, logout: () => Promise<Response> = async () => new Response(null, { status: 204 })) {
+function sessionServer(initial: typeof staff | typeof patient | null, logout: () => Promise<Response> = async () => new Response(null, { status: 204 }),
+  signsIn: typeof staff | typeof patient = staff) {
   let account = initial;
   vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (path) => {
     switch (String(path)) {
       case '/api/auth/session': return Response.json(account);
-      case '/api/auth/accounts': return Response.json([staff]);
-      case '/api/auth/login': return Response.json(account = staff);
+      case '/api/auth/accounts': return Response.json([signsIn]);
+      case '/api/auth/login': return Response.json(account = signsIn);
       case '/api/auth/logout': {
         // The server ends the session even when the client never gets the response.
         account = null;
@@ -889,20 +890,28 @@ it('returns to the start page when another tab signs out deliberately', async ()
   expect(shownPath()).toBe('/');
 });
 
-it('keeps the page to return to when a session expires', async () => {
-  const server = sessionServer(patient);
-  renderAt('/requests');
+const returnCases = [
+  ['patient', patient, '/requests', 'Requests'],
+  ['staff', staff, '/staff/handoff', 'Shift handoff'],
+] as const;
+
+it.each(returnCases)('returns a %s to their page after their session expires', async (_, who, path, heading) => {
+  const server = sessionServer(who, undefined, who);
+  renderAt(path);
   await screen.findByRole('button', { name: 'Sign out' });
   server.expire();
   fireEvent(window, new Event('medspread:session-expired'));
   await screen.findByRole('heading', { name: 'Sign in' });
-  expect(shownPath()).toBe('/requests');
+  expect(shownPath()).toBe(path);
+  await userEvent.click(await screen.findByRole('button', { name: 'Sign in' }));
+  await screen.findByRole('heading', { name: heading, level: 1 });
+  expect(shownPath()).toBe(path);
 });
 
-it('keeps a direct link through signing in', async () => {
-  sessionServer(null);
-  renderAt('/staff/handoff');
+it.each(returnCases)('keeps a %s direct link through signing in', async (_, who, path, heading) => {
+  sessionServer(null, undefined, who);
+  renderAt(path);
   await userEvent.click(await screen.findByRole('button', { name: 'Sign in' }));
-  await screen.findByRole('navigation', { name: 'Main navigation' });
-  expect(shownPath()).toBe('/staff/handoff');
+  await screen.findByRole('heading', { name: heading, level: 1 });
+  expect(shownPath()).toBe(path);
 });

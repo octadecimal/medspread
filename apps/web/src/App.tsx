@@ -145,7 +145,6 @@ export function App() {
   </>;
 
   if (!account) return checking ? sessionStatus : <SignIn onSignedIn={(signedIn) => {
-    if (signedIn.role === 'patient') void navigate('/', { replace: true });
     session.replace(signedIn);
     notifySessionChange();
   }} />;
