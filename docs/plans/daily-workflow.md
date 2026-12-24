@@ -391,33 +391,21 @@ can't fit, and follow the link. Run the staff Today cases in
 
 ### Slice 6: Record a dose from Today
 
-- **Status:** in progress
+- **Status:** merged in #34
 - **Merge:** after testing
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/medspread/pull/29 (61c6459854dfad719dd6c302375014d662f89cb2) on Dec 23, 2026.
+**Record** under Needs attention on Today opens the same outcome dialog and
+follow-up schedule update as Medication rounds, without leaving the page. After
+a save, focus moves to the next Record button, or to the Needs attention heading
+when none is left.
 
-**Outcome** Staff record an outcome from Today in the same dialog that rounds
-uses, without leaving the page.
+Rules:
 
-**Changes for members** **Record** under Needs attention opens the outcome
-dialog. The patient's name still opens the schedule.
-
-The slice covers:
-
-- Moving the outcome dialog and its follow-up schedule update out of
-  `MedicationRounds.tsx` into a shared component. Rounds keeps its behavior,
-  including the lock while an update runs.
-- Turning the Record links into buttons with the same accessible names. After a
-  save, move focus to the next Record button, or to the Needs attention heading
-  when none is left.
-- Refreshing Today after the update. Today's minute refresh must not close an
-  open dialog or lose a draft.
-
-**Verify** Component tests cover save, cancel, a version conflict, a failed
-update and a refresh while the dialog is open. Add a keyboard and a phone-width
-journey to `staff-mobile`, and rerun the rounds journeys in `patient-day`.
-Update the staff Today case in `visual-accessibility`, which expects Record to
-be a link.
+- Record an outcome from a worklist with `RecordOutcome` in
+  `apps/web/src/days/record-outcome.tsx`, keyed by each selection and rendered
+  outside the list, so a list refresh can't close it.
+- A page without the daily timeline passes `returnFocusId` to choose where focus
+  goes when the dialog can't return to its trigger.
 
 ### Slice 7: Open rounds where the work is
 
