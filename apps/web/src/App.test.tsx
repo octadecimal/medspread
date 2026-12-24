@@ -1,4 +1,4 @@
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, useLocation } from 'react-router';
 import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -840,4 +840,69 @@ it('rejects an already cancelled clinic reader without starting a request', asyn
   const signal = AbortSignal.abort();
   await expect(result.current.session.read(signal)).rejects.toBe(signal.reason);
   expect(request).toHaveBeenCalledOnce();
+});
+
+const ShownPath = () => <output data-testid="path">{useLocation().pathname}</output>;
+const shownPath = () => screen.getByTestId('path').textContent;
+
+function sessionServer(initial: typeof staff | typeof patient | null, logout: () => Promise<Response> = async () => new Response(null, { status: 204 })) {
+  let account = initial;
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (path) => {
+    switch (String(path)) {
+      case '/api/auth/session': return Response.json(account);
+      case '/api/auth/accounts': return Response.json([staff]);
+      case '/api/auth/login': return Response.json(account = staff);
+      case '/api/auth/logout': {
+        // The server ends the session even when the client never gets the response.
+        account = null;
+        return logout();
+      }
+      default: return new Response(null, { status: 404 });
+    }
+  }));
+  return { expire: () => { account = null; } };
+}
+
+const renderAt = (path: string) => render(<MemoryRouter initialEntries={[path]}><App /><ShownPath /></MemoryRouter>);
+
+it.each([
+  ['a confirmed sign-out', async () => new Response(null, { status: 204 })],
+  ['a sign-out whose response was lost', async () => { throw new TypeError('Lost logout response'); }],
+])('returns to the start page after %s, so the next staff member lands on Today', async (_, logout) => {
+  sessionServer(patient, logout);
+  renderAt('/settings');
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'Sign out' }));
+  await screen.findByRole('heading', { name: 'Sign in' });
+  expect(shownPath()).toBe('/');
+  await user.click(await screen.findByRole('button', { name: 'Sign in' }));
+  await screen.findByRole('heading', { name: 'Today', level: 1 });
+});
+
+it('returns to the start page when another tab signs out deliberately', async () => {
+  const server = sessionServer(patient);
+  renderAt('/requests');
+  await screen.findByRole('button', { name: 'Sign out' });
+  server.expire();
+  fireEvent(window, new StorageEvent('storage', { key: 'medspread:session-changed', newValue: 'signed-out' }));
+  await screen.findByRole('heading', { name: 'Sign in' });
+  expect(shownPath()).toBe('/');
+});
+
+it('keeps the page to return to when a session expires', async () => {
+  const server = sessionServer(patient);
+  renderAt('/requests');
+  await screen.findByRole('button', { name: 'Sign out' });
+  server.expire();
+  fireEvent(window, new Event('medspread:session-expired'));
+  await screen.findByRole('heading', { name: 'Sign in' });
+  expect(shownPath()).toBe('/requests');
+});
+
+it('keeps a direct link through signing in', async () => {
+  sessionServer(null);
+  renderAt('/staff/handoff');
+  await userEvent.click(await screen.findByRole('button', { name: 'Sign in' }));
+  await screen.findByRole('navigation', { name: 'Main navigation' });
+  expect(shownPath()).toBe('/staff/handoff');
 });

@@ -40,10 +40,12 @@ const staffMobileLinks = [
   { label: 'More', to: '/staff/more', paths: ['/staff/more', ...staffMoreLinks.map(({ to }) => to + '/*')], icon: 'M5 12h.01M12 12h.01M19 12h.01' },
 ];
 const sessionChanged = 'medspread:session-changed';
+// Another tab returns to the start page only for a deliberate sign-out, never an expired session.
+const signedOut = 'signed-out';
 
-function notifySessionChange() {
+function notifySessionChange(change = 'changed') {
   try {
-    localStorage.setItem(sessionChanged, 'changed');
+    localStorage.setItem(sessionChanged, change);
     localStorage.removeItem(sessionChanged);
   } catch {
     // Cross-tab notification is unavailable when storage is blocked.
@@ -71,6 +73,7 @@ export function App() {
   const pending = useRef<ReturnType<typeof holdSessionRequests>>();
   const logoutRequest = useRef<AbortController>();
   const verifyLogout = useRef(false);
+  const returnToStart = useRef(false);
   const checking = loading || !!failure;
   const textSize = useTextSize(!checking && account?.role === 'patient');
 
@@ -85,10 +88,13 @@ export function App() {
       setDayTap(undefined);
       void clearDeliveredNotifications().catch(() => {});
       void clearWebNotifications().catch(() => {});
-      if (verifyLogout.current) notifySessionChange();
+      if (verifyLogout.current) notifySessionChange(signedOut);
+      // After a deliberate sign-out the next person starts at the start page, not on this one.
+      if (returnToStart.current) void navigate('/', { replace: true });
     }
     verifyLogout.current = false;
-  }, [account, checking, signingOut]);
+    returnToStart.current = false;
+  }, [account, checking, navigate, signingOut]);
 
   useLayoutEffect(() => {
     if (!notificationTap || checking || signingOut) return;
@@ -114,7 +120,9 @@ export function App() {
     };
     const expired = () => recheck(false);
     const syncTabs = (event: StorageEvent) => {
-      if (event.key === sessionChanged && event.newValue) recheck(true);
+      if (event.key !== sessionChanged || !event.newValue) return;
+      if (event.newValue === signedOut) returnToStart.current = true;
+      recheck(true);
     };
     window.addEventListener(sessionExpired, expired);
     window.addEventListener('storage', syncTabs);
@@ -141,10 +149,10 @@ export function App() {
     session.replace(signedIn);
     notifySessionChange();
   }} />;
-  const clearSession = () => {
+  const clearSession = (change?: string) => {
     pending.current ??= holdSessionRequests();
     session.replace(null);
-    notifySessionChange();
+    notifySessionChange(change);
   };
   const signOut = async () => {
     const controller = new AbortController();
@@ -155,10 +163,12 @@ export function App() {
     try {
       await apiRequest('/auth/logout', { method: 'POST', signal: controller.signal }, 10_000);
       if (controller.signal.aborted) return;
-      clearSession();
+      returnToStart.current = true;
+      clearSession(signedOut);
     } catch (error) {
       if (controller.signal.aborted) return;
       verifyLogout.current = true;
+      returnToStart.current = true;
       setKeepShell(true);
       setSignOutError(errorMessage(error));
       retrySession();
@@ -180,7 +190,7 @@ export function App() {
             accountControls={accountControls} error={error} onNotificationTap={onNotificationTap}
             dayTap={dayTap} clearDayTap={clearDayTap} />
         : <StaffApp active={!checking && !signingOut} key={account.username} username={account.username} admin={account.username === 'admin'}
-            accountControls={accountControls} error={error} onNotificationTap={onNotificationTap} onDatabaseReset={clearSession} />}
+            accountControls={accountControls} error={error} onNotificationTap={onNotificationTap} onDatabaseReset={() => clearSession()} />}
     </div>}
   </TextSize.Provider>;
 }

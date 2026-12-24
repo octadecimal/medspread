@@ -85,7 +85,14 @@ test('switches from named staff to a read-only patient session across tabs', asy
   await page.reload();
   await expect(page.getByRole('heading', { name: 'My Day' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await page.getByRole('navigation', { name: 'Patient navigation' }).getByRole('link', { name: 'Settings' }).click();
+  await expect(page).toHaveURL('/settings');
   await signOut.click();
+  await expect(page).toHaveURL('/');
   await expect(picker.getByRole('option', { name: '[Doctor] Test Doctor' })).toHaveCount(1);
   await expect(secondTab.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  await picker.selectOption({ label: '[Doctor] Test Doctor' });
+  await signIn.click();
+  await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
+  await expect(page).toHaveURL('/');
 });

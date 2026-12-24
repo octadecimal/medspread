@@ -48,7 +48,11 @@ const day: DayPlan = {
   needsRefresh: false, refreshReview: null,
 };
 
-function renderPatient(path: string, extraDays: DayPlan[] = []) {
+function renderPatient(path: string, extraDays: DayPlan[] = [], plans: {
+  medications?: (date: string) => RegimenMedication[]; meetings?: (date: string) => DayPlan['meetings'];
+} = {}) {
+  const medications = plans.medications ?? ((date: string) => date >= '2024-02-29' ? [medication] : []);
+  const meetings = plans.meetings ?? ((date: string) => date < '2024-03-01' ? [day.meetings[0]!] : []);
   const fetch = vi.fn<typeof globalThis.fetch>(async (input) => {
     const url = String(input);
     if (url === '/api/patients') return Response.json([
@@ -56,8 +60,8 @@ function renderPatient(path: string, extraDays: DayPlan[] = []) {
     ]);
     if (url === '/api/clinic-settings') return Response.json(clinic);
     const [, source, date] = url.match(/^\/api\/patients\/example\/(days|regimen|meetings)\/(.+)$/) ?? [];
-    if (source === 'regimen') return Response.json({ version: 1, medications: date! >= '2024-02-29' ? [medication] : [] });
-    if (source === 'meetings') return Response.json({ version: 1, meetings: date! < '2024-03-01' ? [day.meetings[0]] : [] });
+    if (source === 'regimen') return Response.json({ version: 1, medications: medications(date!) });
+    if (source === 'meetings') return Response.json({ version: 1, meetings: meetings(date!) });
     if (source === 'days') {
       if (date === day.date) return Response.json(day);
       const extraDay = extraDays.find((entry) => entry.date === date);
@@ -189,4 +193,22 @@ it('summarizes delayed, cancelled and cross-date doses without misleading plot m
   expect(sunday.getByText('Cancelled')).toBeTruthy();
   expect(sunday.getByText(/Nonexistent local start/)).toBeTruthy();
   expect(sunday.getByText(/2024-03-11 12:15 AM/)).toBeTruthy();
+});
+
+it('summarizes a first plan after an empty day in one line with the number of medications and events', async () => {
+  const user = userEvent.setup();
+  renderPatient('/patients/example/week?date=2024-02-28', [], {
+    medications: (date) => date >= '2024-02-29'
+      ? [medication, { ...medication, medicationId: 'second', rules: { ...medication.rules, name: 'Second medication' } }] : [],
+    meetings: (date) => date >= '2024-02-29' && date < '2024-03-02' ? [day.meetings[0]!] : [],
+  });
+  await screen.findByRole('tabpanel', { name: 'Week' });
+  const thursday = weekDay('Thursday, February 29, 2024');
+  await user.click(thursday.getByRole('button', { name: 'Thursday, February 29, 2024' }));
+  expect(await thursday.findByText('Add 2 medications · 1 event')).toBeTruthy();
+  expect(thursday.queryByText(/^Add medication/)).toBeNull();
+  expect(thursday.queryByText(/^Add event/)).toBeNull();
+  const saturday = weekDay('Saturday, March 2, 2024');
+  await user.click(saturday.getByRole('button', { name: 'Saturday, March 2, 2024' }));
+  expect(await saturday.findByText(/^Remove event · Skills group/)).toBeTruthy();
 });
