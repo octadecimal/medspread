@@ -8,8 +8,11 @@ const rules = {
 };
 const names = ['Alex Example', 'Taylor Example', 'Sam Example', 'Robin Example', 'Jordan Example', 'Casey Example', 'Drew Example'];
 
-/** Opens Today on a fixed clinic afternoon with stubbed records: five patients have two late doses each. */
-export async function openBusyToday(page: Page) {
+/**
+ * Opens Today on a fixed clinic afternoon with stubbed records: five patients have two late doses each.
+ * `crowded` adds a patient with two outcome tags, a schedule link and a cause.
+ */
+export async function openBusyToday(page: Page, { crowded = false } = {}) {
   await expect(await page.request.post('/api/auth/login', { data: { username: 'test.doctor', password: 'test' } })).toBeOK();
   await page.clock.setFixedTime(new Date(date + 'T12:00:00Z'));
   const patients: Patient[] = names.map((name, i) => ({
@@ -24,6 +27,16 @@ export async function openBusyToday(page: Page) {
       })),
     },
   }));
+  if (crowded) {
+    patients.push({ ...patients[0]!, id: '7', username: 'patient7', name: 'Morgan Crowded-Example' });
+    summaries.push({ patientId: '7', day: {
+      date, timezone: 'UTC', scheduleStatus: 'needs-review', needsRefresh: true, receivedAdministrations: [], scheduledCarryovers: [],
+      scheduleCause: 'Example medication needs 6 h between doses. 1 dose can’t fit before 6:00 PM.',
+      obligations: (['missed', 'refused'] as const).map((status, i) => ({
+        id: '7-' + status, ordinal: i + 1, status, currentPlannedAt: date + 'T08:00:00Z', medication: { rules },
+      })),
+    } });
+  }
   const clinic: ClinicSettings = { timezone: 'UTC', medicationWindow: { start: '08:00', end: '18:00' } };
   await page.route('/api/clinic-settings', (route) => route.fulfill({ json: clinic }));
   await page.route('/api/staff/requests', (route) => route.fulfill({ json: [] }));
@@ -34,5 +47,5 @@ export async function openBusyToday(page: Page) {
   }));
   await page.goto('/');
   const region = (name: string) => page.getByRole('region', { name });
-  return { day: region('Clinic day'), attention: region('Needs attention'), upcoming: region('Coming up') };
+  return { day: region('Clinic day'), attention: region('Needs attention'), upcoming: region('Coming up'), summaries };
 }

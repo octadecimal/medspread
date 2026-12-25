@@ -51,6 +51,7 @@
     .today-overdue { background: var(--ember-50); }
     .today-overdue:last-child { border-radius: 0 0 var(--r-lg) var(--r-lg); }
     .today-avatar {
+      flex: none;
       display: inline-grid;
       place-items: center;
       width: 34px;
@@ -108,6 +109,9 @@
     .phone-only { display: none; }
     .today-yesterday { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px; margin-bottom: 1.5rem; padding: 6px var(--card-pad); }
     .today-yesterday .today-link { margin-left: 0; min-height: 36px; }
+    @media (pointer: coarse) {
+      .today-yesterday .today-link { min-height: 44px; }
+    }
     @media (max-width: 40rem) {
       .phone-only { display: flex; }
       .today-progress { min-height: .75rem; }
@@ -123,7 +127,6 @@
       .today-list header { padding-block: 12px; }
       .today-list > ol > li:first-child { padding-top: 14px; }
       .today-list > :is(ul, ol) > li { padding-block: 8px; }
-      .today-list .today-person { flex-wrap: nowrap; }
       .today-list .today-person > :is(.status-tag, .today-link) { flex: none; }
       .today-list .today-who { flex: 1 1 8rem; }
       .today-list details { margin: 0; }
