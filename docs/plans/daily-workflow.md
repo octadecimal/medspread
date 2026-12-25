@@ -261,33 +261,18 @@ Rules:
 
 ### Slice 8: Today on a phone
 
-- **Status:** in progress
+- **Status:** merged in #46
 - **Merge:** on green
 
-Picked for a build by the user on Dec 24, 2026.
+On phones, Needs attention shows the first three patients, late ones first,
+with a button that counts the other patients and their late doses. The day
+chart folds behind a button, and Coming up shows only the next round.
+Yesterday's line sits below the day summary at every width.
 
-The user approved the phone mockup on Dec 24, 2026. Needs attention shows the
-first three patients, late ones first, with a button that counts the rest. The
-day chart folds behind a button, and Coming up shows only the next round.
-Slice 9's line goes below the day summary, on desktop too. That is the only
-desktop change.
+Rules:
 
-**Outcome** Staff can see the next round on a phone without scrolling past the
-whole Needs attention list.
-
-**Changes for members** On phones, Today is shorter and Coming up is easy to
-reach. On desktop, only Slice 9's line moves.
-
-The slice covers:
-
-- The order and density the mockup sets. Today was about 7,100px tall at 412px
-  in the review.
-- Keeping late doses the most prominent item, showing the full count of anything
-  collapsed, and keeping reading order the same as visual order.
-
-**Verify** Component tests cover many late patients, none, and incomplete
-summaries. Extend `staff-mobile` at 412px and `text-size` at the largest text
-setting. Run the staff Today cases in `visual-accessibility`.
+- Today folds in CSS at 40rem, so every row stays in the page. Code that moves
+  focus among its rows must skip the hidden ones.
 
 ### Slice 9: Hand over yesterday's unrecorded doses
 
