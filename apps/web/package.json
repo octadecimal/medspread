@@ -10,11 +10,11 @@
     "build": "vite build"
   },
   "dependencies": {
-    "@firebase/app": "0.16.7",
-    "@firebase/messaging": "0.13.3",
+    "@firebase/app": "0.16.8",
+    "@firebase/messaging": "0.13.4",
     "@fontsource-variable/figtree": "5.3.1",
     "@fontsource-variable/fraunces": "5.3.2",
-    "@hookstate/core": "4.0.2",
+    "@hookstate/core": "4.3.2",
     "@js-temporal/polyfill": "0.5.1",
     "@medspread/contracts": "0.1.0",
     "react": "18.3.1",
@@ -25,11 +25,11 @@
     "@tailwindcss/vite": "4.3.5",
     "@testing-library/dom": "10.4.2",
     "@testing-library/react": "16.3.3",
-    "@testing-library/user-event": "14.6.13",
+    "@testing-library/user-event": "14.6.15",
     "@types/react": "18.3.32",
     "@types/react-dom": "18.3.7",
-    "@vitejs/plugin-react": "6.3.0",
-    "jsdom": "31.0.1",
+    "@vitejs/plugin-react": "6.3.1",
+    "jsdom": "31.3.0",
     "tailwindcss": "4.3.5"
   }
 }
