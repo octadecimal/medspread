@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
+import { openBusyToday } from './today-fixtures';
 
 for (const hasTouch of [true, false]) {
   test.describe(hasTouch ? 'touch' : 'mouse', () => {
@@ -115,6 +116,22 @@ test('text size updates immediately and stays on the device across reloads and a
   await expect(heading).toHaveCSS('font-size', '30px');
   await page.reload();
   await expect(heading).toHaveCSS('font-size', '30px');
+});
+
+test('keeps the folded Today readable at the largest text size', async ({ page }, testInfo) => {
+  await page.addInitScript(() => localStorage.setItem('medspread:text-size', 'large'));
+  for (const width of [412, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    const { day, attention, upcoming } = await openBusyToday(page);
+    await expect(page.locator('html')).toHaveCSS('font-size', '20px');
+    await day.getByRole('button', { name: 'Show day chart' }).click();
+    await attention.getByRole('button', { name: /^Show 4 more patients/ }).click();
+    await expect(upcoming.getByRole('listitem')).toHaveCount(7);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    // Names keep room beside the tags and Record buttons.
+    for (const name of await attention.locator('.today-who').all()) expect((await name.boundingBox())!.width).toBeGreaterThan(90);
+    await page.screenshot({ path: testInfo.outputPath('today-large-text-' + width + '.png'), fullPage: true });
+  }
 });
 
 test('keeps an explicit choice through logout and sign-in when storage is blocked', async ({ page }) => {

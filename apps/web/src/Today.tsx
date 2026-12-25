@@ -91,6 +91,8 @@ function useToday() {
 }
 
 const upcomingLimit = 10;
+// Phones fold the other rows. Today.css hides them.
+const phoneAttentionLimit = 3;
 
 interface ReviewDose {
   id: string;
@@ -222,7 +224,8 @@ function ClinicDay({ review, clinic, date, now }: {
   const [time, ...suffix] = next ? plannedTime(next.at, date, clinic.timezone).split(' ') : [];
   const timed = dots.filter(dot => Number.isFinite(dot.when)).length;
   const omitted = total - timed;
-  return <section className="card today-clinic" aria-label="Clinic day">
+  const [chartOpen, setChartOpen] = useState(false);
+  return <section className="card today-clinic" aria-label="Clinic day" data-chart={chartOpen ? 'open' : undefined}>
     {incomplete && <p className="today-note">Partial totals · available schedules only</p>}
     <div className="today-stats">
       <div><strong className={late ? 'today-late' : undefined}>{late}</strong> past planned time</div>
@@ -243,6 +246,8 @@ function ClinicDay({ review, clinic, date, now }: {
       {excludedElsewhere > 0 && <>{excludedElsewhere} {next && 'other '}upcoming {excludedElsewhere === 1 ? 'dose needs' : 'doses need'} schedule review.</>}
     </p>}
     {omitted > 0 && <p className="today-note">{omitted} {omitted === 1 ? 'dose has' : 'doses have'} no planned time on this clinic day.</p>}
+    {timed > 0 && <button type="button" className="phone-only today-toggle" aria-expanded={chartOpen}
+      onClick={() => setChartOpen(!chartOpen)}>{chartOpen ? 'Hide' : 'Show'} day chart</button>}
   </section>;
 }
 
@@ -250,14 +255,14 @@ const attentionHeadingId = 'today-attention';
 
 type RecordDose = (patient: Patient, doseId: string, trigger: HTMLButtonElement) => void;
 
-function Attention({ row, date, timezone, now, locked, record }: {
-  row: AttentionRow; date: string; timezone: string; now: number; locked: boolean; record: RecordDose;
+function Attention({ row, date, timezone, now, locked, record, extra }: {
+  row: AttentionRow; date: string; timezone: string; now: number; locked: boolean; record: RecordDose; extra: boolean;
 }) {
   const { patient, issues, past, cause } = row;
   const outcomes = issues.filter(issue => /^\d+ (delayed|missed|refused)$/.test(issue));
   const schedules = issues.filter(issue => !outcomes.includes(issue));
   const action = schedules.includes('No schedule yet') ? 'Open schedule' : 'Review schedule';
-  return <li className={past.length ? 'today-overdue' : undefined}>
+  return <li className={[past.length && 'today-overdue', extra && 'today-extra'].filter(Boolean).join(' ') || undefined}>
     <div className="today-person">
       <Avatar patient={patient} />
       <div className="today-who">
@@ -288,6 +293,16 @@ function Attention({ row, date, timezone, now, locked, record }: {
   </li>;
 }
 
+function MorePatients({ rows, open, toggle }: { rows: AttentionRow[]; open: boolean; toggle: () => void }) {
+  const late = rows.reduce((sum, row) => sum + row.past.length, 0);
+  return <button type="button" className="phone-only today-toggle" aria-expanded={open} onClick={toggle}>
+    {open ? 'Show fewer patients' : <>
+      Show {rows.length} more {rows.length === 1 ? 'patient' : 'patients'}{' '}
+      <small data-late={late > 0 || undefined}>{late || 'none'}{late > 0 && ' more'} past planned time</small>
+    </>}
+  </button>;
+}
+
 export function Today({ children }: { children: ReactNode }) {
   const { snapshot, pending, refresh } = useToday();
   const { clinic, patientCount, days, now: readAt, error } = snapshot ?? {};
@@ -303,6 +318,9 @@ export function Today({ children }: { children: ReactNode }) {
   const rounds = '/staff/rounds?date=' + date;
   const [selected, setSelected] = useState<OutcomeSelection & { date: string }>();
   const [locked, setLocked] = useState(false);
+  const [allShown, setAllShown] = useState(false);
+  const folded = review?.attention.slice(phoneAttentionLimit) ?? [];
+  const phoneUpcoming = review?.upcoming.filter((dose) => dose.when === review.next?.when).length ?? 0;
   const following = useRef<string[]>([]);
   const focusAfterSave = useRef(false);
   const list = useRef<HTMLUListElement>(null);
@@ -323,7 +341,8 @@ export function Today({ children }: { children: ReactNode }) {
     const heading = document.getElementById(attentionHeadingId);
     if (document.activeElement !== heading && document.activeElement !== document.body) return;
     const buttons = [...list.current!.querySelectorAll<HTMLButtonElement>('[data-record]')]
-      .filter((button) => button.closest('details')!.open && button.dataset.record !== selected?.doseId);
+      .filter((button) => button.closest('details')!.open && button.dataset.record !== selected?.doseId
+        && getComputedStyle(button.closest('.today-extra') ?? button).display !== 'none');
     const next = following.current.map((id) => buttons.find((button) => button.dataset.record === id)).find(Boolean);
     (next ?? buttons[0] ?? heading)?.focus();
   }, [locked, pending, selected]);
@@ -358,15 +377,16 @@ export function Today({ children }: { children: ReactNode }) {
     {selected && <RecordOutcome key={selected.attempt} selected={selected} date={selected.date} refresh={refresh}
       setLocked={setLocked} lockWhileOpen={false} returnFocusId={attentionHeadingId} afterSave={afterSave}
       refreshHint="Refresh to see changes." />}
-    {!!days?.length && date && <UnrecordedNotice today={date} days={days} />}
     {patientCount === 0 && <p className="card muted">No active patients. <Link className="today-link" to="/patients">Patients</Link></p>}
     {review && review.available > 0 && clinic && <ClinicDay review={review} clinic={clinic} date={date} now={now} />}
+    {!!days?.length && date && <UnrecordedNotice today={date} days={days} />}
     <div className="today-columns">
       <div>
-        <section className="card today-list" aria-labelledby={attentionHeadingId}>
+        <section className="card today-list" aria-labelledby={attentionHeadingId} data-all={allShown ? 'open' : undefined}>
           <header><h2 id={attentionHeadingId} tabIndex={-1}>Needs attention</h2>{review && <span>· {review.attention.length}</span>}</header>
-          <ul ref={list}>{review?.attention.map(row => <Attention key={row.patient.id} row={row} date={date} timezone={timezone!}
-            now={now} locked={locked} record={record} />)}</ul>
+          <ul ref={list}>{review?.attention.map((row, index) => <Attention key={row.patient.id} row={row} date={date} timezone={timezone!}
+            now={now} locked={locked} record={record} extra={index >= phoneAttentionLimit} />)}</ul>
+          {folded.length > 0 && <MorePatients rows={folded} open={allShown} toggle={() => setAllShown(!allShown)} />}
           {complete && !review.attention.length && <p className="today-note">Nothing needs attention.</p>}
           {complete && review.clear.length > 0 && <footer>
             <div>{review.clear.slice(0, 5).map(patient => <Avatar patient={patient} key={patient.id} />)}</div>
@@ -378,7 +398,7 @@ export function Today({ children }: { children: ReactNode }) {
           <ol>{review?.upcoming.map((dose, index) => {
             const { patient, name, strengthForm, at, ordinal, checklistDose, when } = dose;
             const time = plannedTime(at, date, timezone!);
-            return <li key={patient.id + '/' + dose.id}>
+            return <li key={patient.id + '/' + dose.id} className={when === review.next?.when ? undefined : 'today-later'}>
               {review.upcoming[index - 1]?.when !== when && <h3>
                 <time dateTime={at}>{time}</time> <span>{relativeTime(when - now)}</span>
               </h3>}
@@ -397,8 +417,11 @@ export function Today({ children }: { children: ReactNode }) {
           {complete && !review.upcoming.length && <p className="today-note">
             {review.excludedElsewhere ? 'No approved upcoming doses.' : 'No upcoming doses.'}
           </p>}
-          {review && review.upcomingCount > upcomingLimit && <p className="today-note">
+          {review && review.upcomingCount > upcomingLimit && <p className="today-note wide-only">
             Showing {upcomingLimit} of {review.upcomingCount} upcoming doses.
+          </p>}
+          {review && review.upcomingCount > phoneUpcoming && <p className="today-note phone-only">
+            Showing {phoneUpcoming} of {review.upcomingCount} upcoming doses.
           </p>}
         </section>
       </div>

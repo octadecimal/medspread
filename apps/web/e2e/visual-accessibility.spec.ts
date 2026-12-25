@@ -216,7 +216,8 @@ for (const [device, viewport] of [
           name: `Record · ${name} · ${medication.name} · Dose 1 · 8:00 AM`, exact: true,
         })).toBeVisible();
       }
-      await expect(upcoming.getByRole('listitem')).toHaveCount(6);
+      // Phones show only the next round.
+      await expect(upcoming.getByRole('listitem')).toHaveCount(phone ? 3 : 6);
       await expect(page.getByRole('link', { name: 'Open yesterday’s rounds' })).toBeVisible();
       await expect(page.getByText(request.message)).toBeVisible();
       await checkAccessibility(page);
