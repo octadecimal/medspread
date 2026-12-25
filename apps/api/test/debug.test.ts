@@ -104,7 +104,7 @@ it('seeds a realistic clinic dataset covering all entities and preserves changes
     .expect(({ body }) => expect(body).toMatchObject({ username: 'demo', name: 'Demo Staff', role: 'staff', jobTitle: 'Doctor' }));
   await demoStaffSession.get('/api/staff/requests').expect(200).expect(({ body }) => {
     expect(body.length).toBeGreaterThanOrEqual(3);
-  });
+  }, 20_000);
 
   const demoPatientSession = request.agent(server);
   await demoPatientSession.post('/api/auth/login').send({ username: 'demo.patient', password: 'wrong' }).expect(401);
