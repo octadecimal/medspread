@@ -1,10 +1,10 @@
 # Automatic daily schedules and workflow fixes
 
-**Status:** proposed
+**Status:** complete
 
 This plan came out of a functionality, usability and workflow review of the
-development app on Dec 23, 2026. No slice is authorized. Everything outside the
-numbered decisions is a proposal, and merging this plan approves the proposals.
+development app on Dec 23, 2026. The owner approved the plan and its mockups, and
+all 15 slices merged, one pull request per slice.
 
 [Planning index](../plans.md)
 
