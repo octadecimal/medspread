@@ -324,7 +324,9 @@ it('keeps an approved custom event in My Day and reminders until staff refresh i
   }).expect(200);
   expect(refreshed).toMatchObject({ scheduleStatus: 'needs-review', meetings: [{ rules: { startTime: '11:00' } }] });
   await patientApi.get('/api/me/day').expect(200).expect(({ body }) => {
-    expect(body).toMatchObject({ scheduleStatus: 'unavailable', items: [] });
+    expect(body).toMatchObject({
+      scheduleStatus: 'unavailable', unavailableReason: 'staff-updating', items: [{ scheduledAt: at('11:00'), kind: 'meeting' }],
+    });
   });
   expect(await candidates()).toEqual([]);
 });

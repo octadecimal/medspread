@@ -156,6 +156,17 @@ for (const [device, viewport] of [
         expect(Math.abs(doseBox.x + doseBox.width / 2 - viewport.width / 2)).toBeLessThanOrEqual(2);
         expect(Math.abs(eventBox.x - doseBox.x)).toBeLessThanOrEqual(2);
         expect(Math.abs(eventBox.width - doseBox.width)).toBeLessThanOrEqual(2);
+        day.scheduleStatus = 'unavailable';
+        day.unavailableReason = 'staff-updating';
+        day.items = [
+          { ...medication, id: 'dose', kind: 'medication', status: 'delayed', doseInstructions: 'With food',
+            scheduledAt: null, occurredAt: null, windowEndAt: null },
+          day.items[1]!,
+        ];
+        await page.getByRole('button', { name: 'Refresh' }).click();
+        await expect(page.getByText('Staff are updating your medication times.')).toBeVisible();
+        await expect(event).toContainText('Care team meeting');
+        await checkAccessibility(page);
       } finally {
         await login(page, 'test.doctor'); // The fixture archives the patient as staff.
       }
