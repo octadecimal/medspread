@@ -232,6 +232,8 @@ export interface MyDay {
   date: string;
   timezone: string;
   scheduleStatus: 'unavailable' | 'approved';
+  /** Set when events are listed but planned dose times are withheld until staff review them. */
+  unavailableReason?: 'staff-updating';
   items: MyDayItem[];
 }
 

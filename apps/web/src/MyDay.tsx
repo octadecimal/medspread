@@ -22,7 +22,9 @@ function itemContent(item: MyDayItem, day: PatientDay) {
     status: medication?.status,
     details: item.kind === 'meeting' ? `Event · ${item.durationMinutes} min`
       : [item.strengthForm, item.doseInstructions].filter(Boolean).join(' · '),
-    scheduledTime: item.scheduledAt ? plannedTime(item.scheduledAt, day.date, day.timezone) : 'Unscheduled',
+    // A delayed dose has no time while its planned time waits for review, which is not the same as unscheduled.
+    scheduledTime: item.scheduledAt ? plannedTime(item.scheduledAt, day.date, day.timezone)
+      : medication?.status === 'delayed' ? '' : 'Unscheduled',
     givenTime: occurredAt ? plannedTime(occurredAt, medication?.ownerDate ?? day.date, day.timezone) : null,
   };
 }
@@ -58,7 +60,8 @@ function nextItems(day: DisplayDay, now: number) {
   let additional = 0;
   const current: DisplayEvent[] = [];
   let upcoming: DisplayEvent[] = [];
-  if (day.scheduleStatus === 'approved') {
+  const approved = day.scheduleStatus === 'approved';
+  if (approved || day.unavailableReason) {
     for (const item of day.items) {
       if (!item.scheduledAt) continue;
       if (item.kind === 'meeting') {
@@ -67,7 +70,7 @@ function nextItems(day: DisplayDay, now: number) {
           if (now < eventEnd(item)) current.push(item);
         } else if (item.when < (upcoming[0]?.when ?? Infinity)) upcoming = [item];
         else if (item.when === upcoming[0]?.when) upcoming.push(item);
-      } else if (item.when >= now && item.windowEnd >= now && outstanding(item)) {
+      } else if (approved && item.when >= now && item.windowEnd >= now && outstanding(item)) {
         if (item.when < (medication?.when ?? Infinity)) {
           medication = item;
           additional = 0;
@@ -117,7 +120,8 @@ function NextItems({ day, now }: { day: DisplayDay; now: number }) {
   const remaining = day.items.filter(item => item.scheduledAt && outstanding(item));
   const closed = remaining.length > 0 && remaining.every(item => item.windowEnd < now);
   return <>
-    <section className="my-day-hero" aria-labelledby="my-day-next-medication">
+    {day.unavailableReason ? <p className="card muted">Staff are updating your medication times.</p>
+    : <section className="my-day-hero" aria-labelledby="my-day-next-medication">
       <h2 className="my-day-eyebrow" id="my-day-next-medication">Next Medication</h2>
       {medication?.scheduledAt ? <>
         <time dateTime={medication.scheduledAt}>
@@ -129,7 +133,7 @@ function NextItems({ day, now }: { day: DisplayDay; now: number }) {
         <span className="my-day-countdown">{timeUntil(medication.when, now)}</span>
         {medication.content.status === 'delayed' && <span className="status-tag" data-status="delayed">Delayed</span>}
       </> : <p>{closed ? 'Medication window closed.' : 'No upcoming medication today.'}</p>}
-    </section>
+    </section>}
     {current.length > 0 && <EventCard id="my-day-current-event" title="Happening now" events={current} />}
     <EventCard id="my-day-next-meeting" title="Next Event" events={upcoming} empty="No upcoming event today." />
   </>;
@@ -146,7 +150,7 @@ function ItemDetails({ item, day, now }: { item: DisplayItem; day: DisplayDay; n
       {givenTime && item.occurredAt ? <GivenAt instant={item.occurredAt} label={givenTime} /> : statusLabels[item.status]}
     </span>}
     {outstanding(item) && <>
-      <span hidden id={'planned-' + item.id}>Planned time · {item.content.scheduledTime}</span>
+      {item.content.scheduledTime && <span hidden id={'planned-' + item.id}>Planned time · {item.content.scheduledTime}</span>}
       <p id={'unrecorded-' + item.id} className={item.when < now ? 'rail-late' : 'sr-only'}>
         {item.when < now ? 'Not recorded yet — check in with staff' : 'Not recorded yet'}
       </p>
@@ -172,7 +176,8 @@ const Schedule = memo(function Schedule({ day, now, selectedTarget }: {
     const target = selectedTarget?.itemId === item.id ? selectedTarget : undefined;
     const moved = target && item.scheduledAt && item.when !== Date.parse(target.scheduledAt);
     const description = [
-      outstanding(item) && `planned-${item.id} unrecorded-${item.id}`,
+      outstanding(item) && item.content.scheduledTime && `planned-${item.id}`,
+      outstanding(item) && `unrecorded-${item.id}`,
       moved && 'my-day-reminder-time',
     ].filter(Boolean).join(' ');
     return {
@@ -192,6 +197,12 @@ const Schedule = memo(function Schedule({ day, now, selectedTarget }: {
   });
   const doses = day.items.flatMap(item => item.kind === 'medication' && item.status !== 'cancelled'
     ? [{ key: item.id, when: item.when, node: doseNode(item.status, item.when, now) }] : []);
+  // A withheld time isn't a missing one, so the overview leaves that delayed dose out instead of counting it.
+  const overview = day.scheduleStatus === 'approved' ? doses
+    : doses.filter(dose => dose.node !== 'delayed' || Number.isFinite(dose.when));
+  const reviewing = Boolean(day.unavailableReason);
+  // With nothing to list during a review, an empty schedule would read as a day with no medication.
+  if (reviewing && !entries.length) return null;
   const events = day.items.flatMap(item => item.kind === 'meeting'
     ? [{ key: item.id, when: item.when, duration: item.durationMinutes }] : []);
   return <section aria-labelledby="my-day-schedule">
@@ -203,8 +214,10 @@ const Schedule = memo(function Schedule({ day, now, selectedTarget }: {
     <div className="card">
       {entries.length ? <>
         {/* My Day has no clinic window. Use the clinic day as the axis, never a dose's individual deadline. */}
-        <DaySpread date={date} timezone={timezone} window={{ start: '00:00', end: '23:59' }}
-          doses={doses} events={events} now={today ? now : undefined} />
+        {/* During a review the spread would count a day's doses as none, so it needs a dose to count. */}
+        {(!reviewing || overview.length > 0) &&
+          <DaySpread date={date} timezone={timezone} window={{ start: '00:00', end: '23:59' }}
+            doses={overview} events={events} now={today ? now : undefined} />}
         <DayRail entries={entries} now={now} nowLabel={today ? plannedTime(new Date(now).toISOString(), date, timezone) : undefined} />
       </> : <p className="muted">No items to display.</p>}
     </div>
@@ -215,6 +228,7 @@ function visibleSchedule(day: DisplayDay, now: number) {
   const { medication, additional, current, upcoming } = nextItems(day, now);
   return JSON.stringify([
     day.scheduleStatus,
+    day.unavailableReason,
     day.items.map(({ content, windowEnd }) => [content, windowEnd]),
     medication?.content,
     additional,
@@ -329,7 +343,8 @@ export function MyDay({ dayTap, onDayTapHandled }: { dayTap?: DayNotificationTap
     {pending && !day && <p className="card muted" role="status">Loading your day…</p>}
     {!pending && failure && <p className="error" role="alert">Your day could not be loaded. {failure} Use Refresh to retry.</p>}
     {day && <>
-      {day.scheduleStatus === 'unavailable' ? <p className="card muted">Your schedule is not available yet.</p>
+      {day.scheduleStatus === 'unavailable' && !day.unavailableReason
+        ? <p className="card muted">Your schedule is not available yet.</p>
         : <NextItems day={day} now={now} />}
       <Schedule day={day} now={now} selectedTarget={selectedTarget} />
     </>}
