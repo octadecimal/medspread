@@ -12,6 +12,7 @@ import { useDisplayClock } from '../days/display-clock';
 import { doseHeadingId, statusLabels } from '../days/dose-checklist';
 import { RecordOutcome, type OutcomeSelection } from '../days/record-outcome';
 import { patientUrl } from '../patients/patient-tabs';
+import { formatDuration } from '../time';
 import './MedicationRounds.css';
 
 type RoundDose = { patient: Patient; dose: DaySummaryObligation; timezone: string };
@@ -31,8 +32,7 @@ function doseCount(count: number) {
 function roundTiming(time: number, now: number, today: boolean) {
   if (!today) return time < now ? 'Past planned time' : '';
   const minutes = time < now ? Math.floor((now - time) / 60_000) : Math.ceil((time - now) / 60_000);
-  const duration = [minutes >= 60 && Math.floor(minutes / 60) + ' h', minutes % 60 && (minutes % 60) + ' min']
-    .filter(Boolean).join(' ');
+  const duration = minutes ? formatDuration(minutes) : '';
   if (time < now) return duration ? 'Past planned time · ' + duration : 'Past planned time';
   return duration ? 'In ' + duration : 'Due now';
 }
