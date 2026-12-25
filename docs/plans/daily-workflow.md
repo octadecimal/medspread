@@ -128,78 +128,27 @@ must pass on the current head.
 
 ### Slice 1: Schedules at clinic midnight
 
-- **Status:** in progress
+- **Status:** merged in #32
 - **Merge:** after testing
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/medspread/pull/29 (61c6459854dfad719dd6c302375014d662f89cb2) on Dec 23, 2026.
+The running API now generates each active patient's schedule shortly after
+clinic midnight. It checks at startup and every minute, and catches up after a
+restart only until the patient's medication window opens. Activity shows these
+as "Schedule generated automatically".
 
-**Outcome** The API gives every active patient a generated schedule for the new
-clinic day shortly after midnight, and catches up after a restart until the
-patient's medication window opens.
+Rules:
 
-**Changes for members** Staff no longer create and generate each patient's day
-in the morning. Patients see the new day from just after midnight. The patient's
-Activity tab shows "Schedule generated automatically".
-
-The slice covers:
-
-- **A repeated check, not a timer set for midnight** (Decision 1). Once at
-  startup and then every minute, the API looks for active patients with no
-  generated schedule for today's clinic date. One pass runs at a time. This
-  covers restarts and daylight saving changes. Take the date and the start of
-  the day from the helpers in `schedule-time.ts`, since some zones have no
-  12:00 AM on a clock-change day.
-- **Which days qualify.** A patient with no day for today, or a day still in
-  `draft`. Never touch a day that is approved or needs review, a draft with a
-  recorded outcome, or a draft whose ongoing settings have changed since it was
-  created. Today already lists those for staff.
-- **Drafts staff prepared.** Keep their edits and pinned times as inputs to the
-  schedule. Wait until 10 minutes after the last entry for that day in the
-  schedule activity log, so the run doesn't cause a version conflict under an
-  open form. Automatic entries don't start that wait.
-- **Only before the window opens.** Plan the whole window while it is still
-  ahead. The window opens at its first half-hour slot that day, taken from the
-  scheduler's own slot grid. That is the first valid slot after a skipped hour,
-  and the earlier of two repeated times. Treat the first 30 minutes of the
-  clinic day as before the window, so a window that opens at midnight still
-  works. Later starts belong to Slice 2, and until it merges staff generate
-  those by hand as they do now.
-- **The same write path as staff.** Create the day with the existing day
-  service, then use the existing preview and apply steps with their version
-  checks and receipts. Apply only an optimal or feasible result with nothing
-  unresolved. If staff change the day meanwhile, the staff change wins and the
-  next pass looks again. Use a new idempotency key for each attempt.
-- **Failures.** Save no times when there is no complete schedule. The preview
-  already stores its result, so don't retry a day whose current version has a
-  stored result proving that the doses can't fit, or that an event's start time
-  doesn't exist that day. This holds after a restart. Ignore stored results that
-  used a resume time or trial changes. After a search limit or an error, retry
-  after 5 minutes, then 15, then hourly. One patient's failure doesn't stop the
-  others. Log failures without patient details.
-- **Fair use of the solver.** Wait for each patient to finish before queueing
-  the next. A staff request then waits for at most one automatic solve. Solving
-  took about 1 second per patient in the review, and 2 seconds is the limit.
-- **Activity.** Add an automatic action to the schedule activity log, separate
-  from "Schedule applied". The caller inside the API chooses it. HTTP requests
-  can't. The action column is free text, so this needs no migration.
-- **Patients with no medications** also get a day, so their events appear.
-- **Start it from the API launcher** in `main.ts`, not from `createApp`, and
-  stop it on shutdown. The API tests and the Playwright API use `createApp` and
-  create days by hand, so a background run would race with them.
-- **README.** Update **Daily workflow** steps 2 and 3. They should say that
-  schedules appear on their own and when staff still create or generate one.
-
-**Verify** API tests with a controlled clock cover: midnight in
-America/Los_Angeles, both clock changes with a window that opens inside the
-skipped and the repeated hour, a zone that skips midnight, a restart before and
-after the window opens, a window that opens at midnight, and two passes in a row
-producing one schedule. They also cover each kind of day that must be left
-alone, a prepared draft with a pin, a staff edit during the solve, an infeasible
-patient among feasible ones, and the retry limits. Assert that a staff preview
-requested during a 13-patient run completes before the run does. Extend
-`schedule-runtime-smoke.cjs` so the built launcher generates a schedule with no
-request that creates one. In the preview, move the clinic day over midnight and
-check Today, rounds and My Day.
+- Start the run from the API launcher only. `createApp` stays without a
+  background run, so tests create days or call `AutomaticSchedules.pass()`.
+- Write automatic schedules through the day service and the schedule preview and
+  apply steps. Only a caller inside the API can mark an apply as automatic, and
+  that apply refuses a day whose ongoing settings have changed.
+- Keep patients in one sequence, so a staff request waits for at most one
+  automatic solve.
+- Exclude the `schedule-generated` activity action when timing the wait after a
+  staff edit.
+- Work that must finish before the first pass runs before
+  `AutomaticSchedules.start()` in `main.ts`.
 
 ### Slice 2: Schedules first made during the day
 

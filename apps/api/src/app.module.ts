@@ -32,6 +32,7 @@ import { databaseOptions } from './database/data-source';
 import { DebugController } from './database/debug.controller';
 import { PatientRequestsController, StaffController } from './requests/requests.controllers';
 import { RequestsService } from './requests/requests.service';
+import { AutomaticSchedules } from './scheduling/automatic-schedules';
 import { SchedulingModule } from './scheduling/scheduling.module';
 import { ClinicSettingsController, ClinicSettingsService } from './settings/clinic-settings.controller';
 
@@ -83,7 +84,7 @@ class RuntimeConfigController {
     ClinicSettingsService, MedicationsService, MeetingsService, PatientsService, DaysService, AdministrationService,
     AuthService, MyDayService, NotificationsService, RequestsService, { provide: APP_GUARD, useClass: AuthGuard },
     { provide: PUSH_TRANSPORT, useFactory: firebasePushTransport },
-    GroupAttendanceService, EventsService,
+    GroupAttendanceService, EventsService, AutomaticSchedules,
   ],
 })
 export class AppModule {

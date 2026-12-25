@@ -98,6 +98,20 @@ function meetingOverlap(day: Pick<ScheduleDay, 'date' | 'timezone'>, rules: Meet
   if (gap || blocks.length) return { blocks, gap };
 }
 
+// Every half-hour instant on the clinic day, in time order. A repeated time appears twice.
+export function slotGrid(day: Pick<ScheduleDay, 'date' | 'timezone'>) {
+  const grid: Slot[] = [];
+  for (let hour = 0; hour < 24; hour += 1) {
+    for (const half of ['00', '30']) {
+      const localTime = String(hour).padStart(2, '0') + ':' + half;
+      for (const instance of occurrences(day, localTime)) {
+        grid.push({ time: instance.epochMilliseconds, localTime, offset: instance.offset });
+      }
+    }
+  }
+  return grid.sort((a, b) => a.time - b.time);
+}
+
 export function buildCalendar({ day, blockedIntervals = [] }: Pick<ScheduleInput, 'day' | 'blockedIntervals'>, earliest = -Infinity) {
   const [start, end] = dayBounds(day);
   const meetingGaps: string[] = [];
@@ -121,16 +135,7 @@ export function buildCalendar({ day, blockedIntervals = [] }: Pick<ScheduleInput
     else merged.push(block);
   }
   const isBlocked = (time: number) => merged.some((block) => block.start <= time && time < block.end);
-  const grid: Slot[] = [];
-  for (let hour = 0; hour < 24; hour += 1) {
-    for (const half of ['00', '30']) {
-      const localTime = String(hour).padStart(2, '0') + ':' + half;
-      for (const instance of occurrences(day, localTime)) {
-        grid.push({ time: instance.epochMilliseconds, localTime, offset: instance.offset });
-      }
-    }
-  }
-  grid.sort((a, b) => a.time - b.time);
+  const grid = slotGrid(day);
   const available = grid.filter((slot) => slot.time >= earliest && within(slot.localTime, day.medicationWindow) && !isBlocked(slot.time));
   const blockingMeeting = (time: number) => meetingBlocks.find((block) => block.start <= time && time < block.end)?.name;
   return { start, end, grid, available, isBlocked, meetingGaps, blockingMeeting };

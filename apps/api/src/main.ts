@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
+import { AutomaticSchedules } from './scheduling/automatic-schedules';
 
 export async function createApp(database: string) {
   const app = await NestFactory.create(AppModule.forDatabase(database), { logger: ['error', 'warn'] });
@@ -17,6 +18,8 @@ async function main() {
   const app = await createApp(process.env.MEDSPREAD_DATABASE ?? 'medspread.sqlite');
   app.enableShutdownHooks();
   await app.listen(port, '127.0.0.1');
+  // Started here rather than in createApp, so tests that build their own days have no background run.
+  app.get(AutomaticSchedules).start();
 }
 
 if (require.main === module) {

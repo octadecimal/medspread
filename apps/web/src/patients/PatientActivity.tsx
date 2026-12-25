@@ -15,6 +15,7 @@ const scheduleLabels: Record<ScheduleActivityAction, string> = {
   'medication-window-changed': 'Medication window saved',
   'inherited-settings-refreshed': 'Inherited settings refreshed',
   'schedule-applied': 'Schedule applied',
+  'schedule-generated': 'Schedule generated automatically',
   'dose-pinned': 'Dose time pinned',
   'dose-unpinned': 'Dose time unpinned',
 };

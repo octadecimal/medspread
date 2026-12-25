@@ -2,7 +2,7 @@ import type { AdministrationEvent, AdministrationStatus, ReplacementMeal, Reques
 
 export type ScheduleActivityAction =
   | 'medication-changed' | 'group-changed' | 'medication-window-changed' | 'inherited-settings-refreshed'
-  | 'schedule-applied' | 'dose-pinned' | 'dose-unpinned';
+  | 'schedule-applied' | 'schedule-generated' | 'dose-pinned' | 'dose-unpinned';
 
 type ActivityEntry = { id: string; recordedAt: string };
 
