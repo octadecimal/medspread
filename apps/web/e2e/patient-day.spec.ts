@@ -893,10 +893,12 @@ test('hands an unrecorded dose over to the next clinic day and records it in rou
   })).toBeOK();
   await create(page, path + '/days/' + date, key());
 
-  await page.clock.setFixedTime(new Date(date + 'T23:50:00Z'));
+  // Generating today plans from now, so generate before the window opens to get the whole day.
+  await page.clock.setFixedTime(new Date(date + 'T07:00:00Z'));
   await page.goto(path + '/schedule?date=' + date);
   await page.getByRole('button', { name: 'Generate schedule', exact: true }).click();
   await expect(page.getByText('Schedule ready')).toBeVisible();
+  await page.clock.setFixedTime(new Date(date + 'T23:50:00Z'));
   await page.goto('/staff/handoff');
   const unrecorded = page.getByRole('region', { name: 'Yesterday’s unrecorded doses' });
   const dose = unrecorded.getByRole('link', { name: name + ' · Handover example medication · Dose 1' });
