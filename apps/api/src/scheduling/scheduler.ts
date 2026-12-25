@@ -218,7 +218,12 @@ function solve(
       });
       if (domain.length === 0) {
         if (dose.pinnedAt !== null) report(rejected, 'pinned-time', [entry]);
-        for (const [key, issue] of [...rejected].sort((a, b) => rank(a) - rank(b))) conflicts.set(key, issue);
+        // A passed time is not the cause while a later one is open to the medication; the other rule is.
+        const later = calendar.grid.some((slot) => slot.time >= earliestForMedication
+          && within(slot.localTime, day.medicationWindow) && fitsMedication(slot.localTime, receiving));
+        for (const [key, issue] of [...rejected].sort((a, b) => rank(a) - rank(b))) {
+          if (!(later && issue.ruleId === 'past-slot' && rejected.size > 1)) conflicts.set(key, issue);
+        }
         if (rejected.size === 0) report(conflicts, 'clinic-window', [entry]);
       } else {
         firstCandidate = Math.min(firstCandidate, domain[0]!.time);

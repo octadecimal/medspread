@@ -635,6 +635,13 @@ describe('scheduling rule wording', () => {
     expect(solve(fixture).conflicts).toContainEqual(expect.objectContaining({ ruleId, message }));
   });
 
+  it('does not call a passed time the cause while a later one is open', () => {
+    const med = named('g', { requiredCount: 2, minIntervalMinutes: 420 });
+    const fixture = day([med], [dose(med, 1, { status: 'given' }), dose(med, 2)]);
+    fixture.actualAdministrations = [{ obligationId: 'g1', eventId: 'e', occurredAt: at('17:00') }];
+    expect(solve(fixture).conflicts.map(({ ruleId }) => ruleId)).toEqual(['minimum-interval']);
+  });
+
   it('keeps wording that names no medication', () => {
     expect(solve({ ...day(), searchLimit: 0 }).conflicts).toMatchObject([
       { ruleId: 'search-budget', message: 'The search budget expired before the solver could prove the result.' },
