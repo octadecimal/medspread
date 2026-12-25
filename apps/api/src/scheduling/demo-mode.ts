@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Temporal } from '@js-temporal/polyfill';
 import { type DataSource, type EntityManager, IsNull } from 'typeorm';
-import { z } from 'zod';
 import type { AdministrationService } from '../administrations/administration.service';
 import { readSeededClinic } from '../database/clinic-seed';
 import { onConnection } from '../database/connection-queue';
