@@ -895,9 +895,12 @@ it('records a time on the selected clinic date and keeps other days off the time
   await user.click(list.getByRole('button', { name: 'Given' }));
   const dialog = within(await screen.findByRole('dialog'));
   const hour = await dialog.findByLabelText<HTMLInputElement>('Given at hour');
-  expect(hour.value).toBe('8');
-  expect(dialog.getByLabelText<HTMLSelectElement>('Given at AM/PM').value).toBe('PM');
+  expect(hour.value).toBe('');
+  expect(dialog.getByLabelText<HTMLInputElement>('Given at minute').value).toBe('');
+  expect(dialog.getByLabelText<HTMLSelectElement>('Given at AM/PM').value).toBe('');
   fireEvent.change(hour, { target: { value: '11' } });
+  fireEvent.change(dialog.getByLabelText('Given at minute'), { target: { value: '30' } });
+  await user.selectOptions(dialog.getByLabelText('Given at AM/PM'), 'PM');
   await user.click(dialog.getByRole('button', { name: 'Save outcome' }));
   expect(request.mock.calls.some(([url]) => String(url).endsWith('/schedule-preview'))).toBe(false);
   const writes = request.mock.calls.filter(([path, options]) => path === '/api/doses/dose/events' && options?.method === 'POST');
@@ -956,9 +959,15 @@ it.each([
   if (offset) vi.setSystemTime(new Date('2026-11-03T09:30:00.123Z'));
   await user.click(await screen.findByRole('button', { name: 'Given' }));
   const dialog = within(await screen.findByRole('dialog'));
-  if (offset) expect((await dialog.findByLabelText<HTMLSelectElement>('UTC offset for repeated time')).value).toBe('');
-  if (!offset) {
-    fireEvent.change(await dialog.findByLabelText('Given at hour'), { target: { value: '2' } });
+  const hour = await dialog.findByLabelText('Given at hour');
+  if (offset) {
+    // The dose belongs to an earlier clinic day, so staff enter the time.
+    fireEvent.change(hour, { target: { value: '1' } });
+    fireEvent.change(dialog.getByLabelText('Given at minute'), { target: { value: '30' } });
+    await user.selectOptions(dialog.getByLabelText('Given at AM/PM'), 'AM');
+    expect(dialog.getByLabelText<HTMLSelectElement>('UTC offset for repeated time').value).toBe('');
+  } else {
+    fireEvent.change(hour, { target: { value: '2' } });
     fireEvent.change(dialog.getByLabelText('Given at minute'), { target: { value: '30' } });
     expect(dialog.getByText('This local time does not exist in America/Los_Angeles. Enter another time.')).toBeTruthy();
   }
@@ -967,7 +976,7 @@ it.each([
   if (!offset) return;
   await user.selectOptions(dialog.getByLabelText('UTC offset for repeated time'), offset);
   await user.click(dialog.getByRole('button', { name: 'Save outcome' }));
-  expect(writes).toEqual([localDate + 'T01:30:00.123' + offset]);
+  expect(writes).toEqual([localDate + 'T01:30:00' + offset]);
 });
 
 it('requires acknowledgement for retrospective outcomes and for reconciliation of a pinned dose', async () => {

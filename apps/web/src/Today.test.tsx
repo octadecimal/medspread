@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
+import { clinicDate } from './days/day-store';
 import { stubSignedInFetch } from './staff-test-fetch';
 
 const clinic: ClinicSettings = { timezone: 'America/Los_Angeles', medicationWindow: { start: '08:00', end: '19:00' } };
@@ -45,6 +46,10 @@ function setup(
     if (path === '/api/clinic-settings') return settings ? Response.json(settings) : new Response(null, { status: 503 });
     if (path === '/api/patients') return Response.json(patients);
     if (path.startsWith(summaryPath)) {
+      // Earlier days have no schedule unless a test supplies one.
+      if (path.slice(summaryPath.length) < clinicDate(clinic.timezone, new Date())) {
+        return Response.json(patients.map(({ id: patientId }) => ({ patientId, issue: 'No schedule yet' })));
+      }
       const summaries = await Promise.all(patients.filter(({ archivedAt }) => !archivedAt).map(async ({ id: patientId }) => {
         const response = await readDay(patientId, path.slice(summaryPath.length));
         return response.ok ? { patientId, day: await response.json() }
@@ -300,14 +305,19 @@ it('names unavailable patients, flags unready schedules and clears partial data 
       case 'unavailable': return unavailable ? new Response(null, { status: 503 }) : Response.json(day(id));
       case 'review': return Response.json(day(id, { scheduleStatus: 'needs-review', obligations: [planned] }));
       case 'inherited': return Response.json(day(id, { needsRefresh: true, obligations: [planned] }));
-      default: return Response.json(day(id, { scheduleStatus: 'draft', obligations: [planned] }));
+      default: return Response.json({
+        ...day(id, { scheduleStatus: 'draft', obligations: [planned] }), scheduleCause: 'Example medication cannot fit.',
+      });
     }
   });
   await screen.findByRole('heading', { name: 'Today', level: 1 });
   await attention().findByText('No schedule yet');
   expect(attention().getByText('Schedule needs updating')).toBeTruthy();
   expect(attention().getByText('Review inherited settings')).toBeTruthy();
-  expect(attention().getByText('Schedule not generated')).toBeTruthy();
+  const draft = attention().getByRole('link', { name: 'Draft' }).closest('li')!;
+  expect(within(draft).getByText('Schedule not generated')).toBeTruthy();
+  expect(within(draft).getByText('Example medication cannot fit.')).toBeTruthy();
+  expect(attention().getAllByText('Example medication cannot fit.')).toHaveLength(1);
   const unavailableRow = attention().getByRole('link', { name: 'Unavailable' }).closest('li')!;
   expect(within(unavailableRow).getByText('Schedule unavailable')).toBeTruthy();
   expect(screen.getByRole('alert').textContent).toMatch(/incomplete/i);
@@ -499,7 +509,7 @@ describe('recording an outcome from Today', () => {
     });
   });
 
-  function setupRecording({ stale = false, previewFails = false } = {}) {
+  function setupRecording({ stale = false, previewFails = false, cause = '' } = {}) {
     let current = day('alpha', { obligations: [early, later] });
     const writes: string[] = [];
     const requests = setup([patient('Alpha')], () => Response.json(current), clinic, (path, options) => {
@@ -525,6 +535,11 @@ describe('recording an outcome from Today', () => {
         });
       }
       if (path === '/api/days/alpha/schedule-preview') {
+        if (cause) {
+          return Response.json({ id: 'proposal', result: { status: 'infeasible', inputVersion: current.version,
+            unresolved: [later.id], assignments: [], discrepancies: [], carryForward: [],
+            conflicts: [{ ruleId: 'minimum-interval', message: cause, medicationIds: [], obligationIds: [] }] } });
+        }
         return previewFails ? Response.json({ message: 'Solver stopped.' }, { status: 500 }) : undefined;
       }
       return undefined;
@@ -603,6 +618,21 @@ describe('recording an outcome from Today', () => {
     expect(record(2).disabled).toBe(false);
   });
 
+  it('names the cause when the remaining doses cannot fit and links to the patient schedule', async () => {
+    const cause = 'Example medication needs 4 h between doses. 1 dose can’t fit before 7:00 PM.';
+    const { user } = setupRecording({ cause });
+    await screen.findByText('Past planned time — no outcome recorded (2)');
+    await user.click(record(1));
+    const modal = await dialog();
+    await user.click(await modal.findByRole('button', { name: 'Save outcome' }));
+    const notice = within(await screen.findByRole('region', { name: 'Schedule update' }));
+    expect(notice.getByText('Dose record saved.')).toBeTruthy();
+    expect(notice.getByText(cause)).toBeTruthy();
+    expect(notice.queryByRole('button', { name: /Retry|Recalculate/ })).toBeNull();
+    expect(notice.getByRole('link', { name: 'Open patient schedule' }).getAttribute('href'))
+      .toBe('/patients/alpha/schedule?date=' + today);
+  });
+
   it('keeps the dialog and its draft through a refresh that removes the dose', async () => {
     let recorded = false;
     const requests = setup([patient('Alpha')], () => Response.json(day('alpha', {
@@ -619,7 +649,7 @@ describe('recording an outcome from Today', () => {
     recorded = true;
     fireEvent(window, new Event('focus'));
     await vi.waitFor(() => expect(attention().queryByRole('button', { name: /Record/ })).toBeNull());
-    expect(requests.mock.calls.filter(([url]) => String(url).startsWith(summaryPath))).toHaveLength(2);
+    expect(requests.mock.calls.filter(([url]) => String(url) === summaryPath + today)).toHaveLength(2);
     expect(modal.getByLabelText<HTMLTextAreaElement>('Notes (optional)').value).toBe('draft note');
     await user.click(modal.getByRole('button', { name: 'Close' }));
     expect(document.activeElement).toBe(needsAttention());

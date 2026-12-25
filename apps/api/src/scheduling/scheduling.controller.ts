@@ -10,7 +10,8 @@ const previewInput = versionedInput.extend({
   overrides: z.strictObject({
     meeting: z.strictObject({ assignmentId: idSchema, startTime: localTime }).exactOptional(),
     pin: z.strictObject({ obligationId: idSchema, pinnedAt: exactInstant }).exactOptional(),
-  }).refine(({ meeting, pin }) => Boolean(meeting || pin), { message: 'Choose a group move or a dose pin.' }).exactOptional(),
+  // Empty marks a trial that only sets a resume time, so it isn't read as a failed update of the day.
+  }).exactOptional(),
 }).refine((request) => !request.administrationEventId || (request.scheduleFrom === undefined && request.overrides === undefined),
   { message: 'A dose-triggered update uses the saved day settings.' });
 const pinInput = versionedInput.extend({

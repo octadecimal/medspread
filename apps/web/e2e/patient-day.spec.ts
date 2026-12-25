@@ -874,3 +874,86 @@ test('compares a delayed start on a narrow schedule before applying it', async (
   await page.getByRole('link', { name: 'View timing conflicts' }).press('Enter');
   await expect(page.getByRole('heading', { name: 'Timing conflicts', exact: true })).toBeFocused();
 });
+
+test('hands an unrecorded dose over to the next clinic day and records it in rounds', async ({ page, trackPatient }) => {
+  const date = utcDate(-1);
+  await expect(await page.request.put('/api/clinic-settings', {
+    data: { timezone: 'UTC', medicationWindow: { start: '08:00', end: '18:00' } },
+  })).toBeOK();
+  const name = 'Handover Example';
+  const { id: patientId } = await create(page, '/patients', { password: 'test', ...key(), name, medicationWindow: null });
+  trackPatient(patientId);
+  const { id: medicationId } = await create(page, '/medications', {
+    name: 'Handover example medication', strengthForm: '', doseInstructions: '', requiredCount: 1, dailyMaximum: 1,
+    minIntervalMinutes: null, maxIntervalMinutes: null, allowedWindows: [], fixedTimes: [], separations: [],
+  });
+  const path = '/patients/' + patientId;
+  await expect(await page.request.put('/api' + path + '/regimen/' + date, {
+    data: { ...key(), expectedVersion: 1, medicationId },
+  })).toBeOK();
+  await create(page, path + '/days/' + date, key());
+
+  await page.clock.setFixedTime(new Date(date + 'T23:50:00Z'));
+  await page.goto(path + '/schedule?date=' + date);
+  await page.getByRole('button', { name: 'Generate schedule', exact: true }).click();
+  await expect(page.getByText('Schedule ready')).toBeVisible();
+  await page.goto('/staff/handoff');
+  const unrecorded = page.getByRole('region', { name: 'Yesterday’s unrecorded doses' });
+  const dose = unrecorded.getByRole('link', { name: name + ' · Handover example medication · Dose 1' });
+  await expect(unrecorded.getByText(utcDate(-2))).toBeVisible();
+  const loading = unrecorded.getByText('Loading yesterday’s doses…');
+  await expect(loading).toBeHidden();
+  await expect(dose).toHaveCount(0);
+
+  await page.clock.setFixedTime(new Date(utcDate(0) + 'T00:05:00Z'));
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(dose).toBeVisible();
+  await unrecorded.getByRole('link', { name: 'Record in yesterday’s rounds' }).click();
+  await expect(page.getByLabel('Clinic date')).toHaveValue(date);
+  await page.getByRole('button', { name: 'Record outcome for ' + name + ' · Handover example medication · Dose 1' }).click();
+  const record = page.getByRole('dialog', { name: 'Record outcome' });
+  await expect(record.getByRole('spinbutton', { name: 'Given at hour' })).toHaveValue('');
+  await enterTime(record, 'Given at', '8', '15', 'AM');
+  await record.getByRole('button', { name: 'Save outcome' }).click();
+  await expect(record).toHaveCount(0);
+  await page.goto('/staff/handoff');
+  await expect(unrecorded.getByText('Previous clinic day')).toBeVisible();
+  await expect(loading).toBeHidden();
+  await expect(dose).toHaveCount(0);
+});
+
+test('names why a dose recorded in rounds leaves no room and links to the schedule', async ({ page, trackPatient }) => {
+  const date = utcDate(-1);
+  await expect(await page.request.put('/api/clinic-settings', {
+    data: { timezone: 'UTC', medicationWindow: { start: '08:00', end: '12:00' } },
+  })).toBeOK();
+  const { id } = await create(page, '/patients', { ...key(), name: 'Blocked Example', password: 'test', medicationWindow: null });
+  trackPatient(id);
+  const medication = await create(page, '/medications', {
+    name: 'Blocked example medication', strengthForm: '', doseInstructions: '', requiredCount: 2, dailyMaximum: 2,
+    minIntervalMinutes: 240, maxIntervalMinutes: null, allowedWindows: [], fixedTimes: [], separations: [],
+  });
+  await expect(await page.request.put('/api/patients/' + id + '/regimen/' + date, {
+    data: { ...key(), medicationId: medication.id, expectedVersion: 1 },
+  })).toBeOK();
+  const day: DayPlan = await create(page, '/patients/' + id + '/days/' + date, key());
+  const proposal = await create(page, '/days/' + day.id + '/schedule-preview', { ...key(), expectedVersion: day.version });
+  await expect(await page.request.post('/api/days/' + day.id + '/schedule-apply', {
+    data: { ...key(), expectedVersion: day.version, proposalId: proposal.id },
+  })).toBeOK();
+
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.goto('/staff/rounds?date=' + date);
+  await page.getByRole('button', { name: 'Record outcome for Blocked Example · Blocked example medication · Dose 1' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Record outcome' });
+  await enterTime(dialog, 'Given at', '11', '0', 'AM');
+  await dialog.getByRole('button', { name: 'Save outcome' }).click();
+  const notice = page.getByRole('region', { name: 'Schedule update' });
+  await expect(notice.getByText('Dose record saved.')).toBeVisible();
+  await expect(notice.getByText('Blocked example medication needs 4 h between doses. 1 dose can’t fit before 12:00 PM.')).toBeVisible();
+  await expect(notice.getByRole('button', { name: /Retry/ })).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await notice.getByRole('link', { name: 'Open patient schedule' }).click();
+  await expect(page.getByLabel('Patient day', { exact: true })).toHaveValue(date);
+  await expect(page.getByRole('heading', { level: 1, name: 'Blocked Example' })).toBeVisible();
+});

@@ -233,47 +233,22 @@ planned times.
 
 ### Slice 5: Say why a schedule can't be made
 
-- **Status:** in progress
+- **Status:** merged in #38
 - **Merge:** after testing
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/medspread/pull/29 (61c6459854dfad719dd6c302375014d662f89cb2) on Dec 23, 2026.
+When a schedule can't be made or updated, Today shows the first cause under the
+patient, and the notice after recording a dose names the medication and the rule
+and links to the patient's schedule. **Retry schedule update** is offered only
+after a search limit or a failed request. **Preview changes** results never show
+as a cause, except a resume-only preview from an older Android app.
 
-**Outcome** When a schedule can't be made or updated, Today and rounds name the
-cause and lead to the place where staff can fix it.
+Rules:
 
-**Changes for members** Today shows the reason under "Schedule not generated".
-After recording a dose in rounds, a failed update names the medication and the
-rule instead of listing general rules, and links to the patient's schedule.
-
-The slice covers:
-
-- Specific messages for each scheduling rule, written where the scheduler
-  reports the problem. It already knows the medication, the limit and the time
-  left, for example: "Gabapentin needs 4 h between doses. 2 doses can't fit
-  before 10:00 PM." The stored result carries the text, so rounds and the
-  patient schedule show it with no contract change.
-- An optional text field on the staff day summary with the first cause from the
-  last failed attempt at the day's current version, when the day is not
-  generated or needs review. Read it from the stored result, so Today doesn't
-  load any rules.
-- Leaving out previews made with **Preview changes**, which test times staff
-  haven't saved. One that sets only a resume time is stored exactly like
-  **Adjust remaining day**. Have that dialog always send its trial changes,
-  empty when there are none, and let the API accept and store the empty value.
-  The existing `overrides` column then marks every trial, so no migration is
-  needed. An older Android app doesn't send it, so its resume-only trial can
-  still show as a cause until the next change to the day.
-- A link to the patient's schedule from the rounds notice. Offer **Retry
-  schedule update** only after a search limit or a failed request, as the
-  patient schedule already does. Keep saying that the outcome was saved.
-
-**Verify** Scheduler tests cover each rule's wording, with and without a
-medication. API tests cover a current failure, one made stale by an edit, a
-Preview changes result with only a resume time, a failed **Adjust remaining
-day**, and staff-only access. Component tests cover a summary with and without
-the field. Extend `patient-day` with a dose recorded in rounds whose update
-can't fit, and follow the link. Run the staff Today cases in
-`visual-accessibility`.
+- Word a scheduling rule's message in
+  `apps/api/src/scheduling/schedule-explanations.ts`. The result stores the text,
+  and screens show it as it is.
+- A preview that tests unsaved changes sends `overrides`, empty when there are
+  none. A proposal without it counts as an attempt on the day.
 
 ### Slice 6: Record a dose from Today
 
@@ -345,44 +320,18 @@ setting. Run the staff Today cases in `visual-accessibility`.
 
 ### Slice 9: Hand over yesterday's unrecorded doses
 
-- **Status:** in progress
+- **Status:** merged in #36
 - **Merge:** after testing
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/medspread/pull/29 (61c6459854dfad719dd6c302375014d662f89cb2) on Dec 23, 2026.
+Shift handoff lists the previous clinic day's pending and delayed doses, and
+Today shows one line with their count and a link to rounds for that date. Each
+dose links to the patient's schedule, and staff record it there or in rounds.
 
-**Outcome** Doses from the previous clinic day with no outcome stay visible
-until staff record one.
+Rules:
 
-**Changes for members** Shift handoff has a section for yesterday's unrecorded
-doses. Today shows one line with the count and a link to rounds for that date.
-
-The slice covers:
-
-- Reading the previous clinic day from the existing summaries endpoint. List
-  pending and delayed doses by patient (Decision 6), including doses with no
-  planned time on a day that was never generated. Leave out cancelled doses,
-  archived patients, and doses received on another date.
-- Links, not a dialog. Each dose links to its place on the patient's schedule,
-  as corrections do, and the section links to rounds for that date, where staff
-  record outcomes.
-- Only the previous clinic day, whatever shift start is chosen. Older days stay
-  in the patient's Week tab.
-- A separate message when yesterday can't be loaded, or when some patients come
-  back as "Schedule unavailable". Neither may look like nothing was missed, on
-  Shift handoff or on Today.
-- Leaving **Given at** empty when the dose belongs to an earlier clinic day. The
-  dialog now fills in the current time of day on the earlier date, which would
-  save a wrong time if nobody noticed.
-
-Recording a dose from yesterday that was given after midnight is not possible in
-the dialog today, and this slice doesn't add it.
-
-**Verify** Component tests cover each status, a day not generated, an empty
-list, a failed load, one unavailable patient, the days around both clock
-changes, and the empty time field. Add a `patient-day` journey that leaves a
-dose unrecorded, crosses midnight, and follows the Shift handoff link to record
-it in rounds. Run the staff Today case in `visual-accessibility`, and give it a
-response for the previous day.
+- Never show a day that could not be read in full as having nothing missed.
+- When a dose belongs to an earlier clinic day, **Given at** starts empty unless
+  a recorded time exists. Don't fill in the current time of day.
 
 ### Slice 10: Simpler schedule actions
 

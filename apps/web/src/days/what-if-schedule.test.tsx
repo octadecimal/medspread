@@ -164,7 +164,7 @@ it('aligns an earlier event on both spreads and compares unchanged slots by inst
 });
 
 it('keeps partial proposals and warnings visible without offering apply', async () => {
-  const { user } = setup({
+  const { user, requests } = setup({
     ...result, status: 'feasible', unresolved: ['dose'], assignments: [],
     warnings: [{ ruleId: 'meeting', message: 'Check the event.', obligationIds: [], medicationIds: [] }],
   });
@@ -173,6 +173,8 @@ it('keeps partial proposals and warnings visible without offering apply', async 
   await user.click(dialog.getByRole('checkbox', { name: 'Set a resume time' }));
   await user.click(dialog.getByRole('button', { name: 'Preview schedule' }));
   await dialog.findByRole('heading', { name: 'Schedule is incomplete' });
+  // A resume time alone is still marked as a trial.
+  expect(JSON.parse(String(requests.mock.calls[0]?.[1]?.body))).toMatchObject({ overrides: {} });
   expect(dialog.getByRole('list', { name: 'Schedule warnings' }).textContent).toContain('Check the event.');
   expect(dialog.getByRole('row', { name: /Resume medications.*8:00 AM/ })).toBeTruthy();
   expect(dialog.queryByRole('button', { name: 'Apply changes' })).toBeNull();

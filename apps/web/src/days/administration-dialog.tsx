@@ -7,7 +7,7 @@ import { ApiError, apiRequest } from '../api';
 import { errorMessage, LoadError, useResource } from '../catalog/resource';
 import { ClinicTimeField, clinicTimestamp, plannedTime } from './clinic-time';
 import { DayDialog } from './day-dialog';
-import { useRecordWrite } from './day-store';
+import { clinicDate, useRecordWrite } from './day-store';
 import { recordStatuses, statusLabels, type DoseDialogSelection } from './dose-checklist';
 
 type History = Immutable<AdministrationHistory>;
@@ -59,8 +59,11 @@ function OutcomeForm({ history, mode, initialStatus, path, refresh, refreshing, 
     };
   });
   const [status, setStatus] = useState(initial.status);
-  const [givenAtStart, setGivenAtStart] = useState(() =>
-    initial.actual ?? (initial.status === 'given' ? new Date().toISOString() : null));
+  // On an earlier clinic day the current time of day would be a wrong time, so staff enter it.
+  const startGivenAt = () => ({
+    at: initial.actual ?? (ownerDay.date < clinicDate(ownerDay.timezone, new Date()) ? null : new Date().toISOString()),
+  });
+  const [givenAt, setGivenAt] = useState(() => initial.actual || initial.status === 'given' ? startGivenAt() : null);
   const [preparing, setPreparing] = useState(false);
   const [failure, setFailure] = useState('');
   const [stale, setStale] = useState(false);
@@ -131,14 +134,14 @@ function OutcomeForm({ history, mode, initialStatus, path, refresh, refreshing, 
       {correcting && latest && <p>Correct latest entry · {statusLabels[latest.status]} · {clinicTimestamp(latest.recordedAt, ownerDay.timezone, true)}</p>}
       <label>Outcome<select value={status} onChange={(event) => {
         const next = event.target.value as AdministrationStatus;
-        if (next === 'given' && !givenAtStart) setGivenAtStart(new Date().toISOString());
+        if (next === 'given' && !givenAt) setGivenAt(startGivenAt());
         setStatus(next);
       }}>
         {!choices.includes(status) && <option value={status} disabled>{statusLabels[status]}</option>}
         {choices.map((option) => <option key={option} value={option}>{statusLabels[option]}</option>)}
       </select></label>
-      {givenAtStart && <fieldset hidden={status !== 'given'} disabled={status !== 'given'}>
-        <ClinicTimeField label="Given at" timezone={ownerDay.timezone} date={initial.date} initial={givenAtStart} step={0.001} />
+      {givenAt && <fieldset hidden={status !== 'given'} disabled={status !== 'given'}>
+        <ClinicTimeField label="Given at" timezone={ownerDay.timezone} date={initial.date} initial={givenAt.at} step={0.001} />
       </fieldset>}
       <label>Notes (optional)
         <textarea name="reason" maxLength={2000} rows={2} />
