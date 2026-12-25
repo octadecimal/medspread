@@ -144,7 +144,13 @@ if (entry) {
         requiredCount: 1, dailyMaximum: 1, allowedWindows: [], fixedTimes: [], minIntervalMinutes: null,
         maxIntervalMinutes: null, separations: [],
       });
-      await call('/patients/' + patientId + '/regimen/' + date, 'PUT', 200, { ...write(), expectedVersion: 1, medicationId });
+      // A schedule the day before means the launcher doesn't wait for more entries.
+      const yesterday = new Date(Date.parse(date) - 86_400_000).toISOString().slice(0, 10);
+      await call('/patients/' + patientId + '/regimen/' + yesterday, 'PUT', 200, { ...write(), expectedVersion: 1, medicationId });
+      const day = await call('/patients/' + patientId + '/days/' + yesterday, 'POST', 201, write());
+      const version = { expectedVersion: day.version };
+      const proposal = await call('/days/' + day.id + '/schedule-preview', 'POST', 201, { ...write(), ...version });
+      await call('/days/' + day.id + '/schedule-apply', 'POST', 200, { ...write(), ...version, proposalId: proposal.id });
     } finally {
       await app.close();
       if (environment === undefined) delete process.env.NODE_ENV;
