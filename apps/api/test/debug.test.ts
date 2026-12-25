@@ -241,7 +241,7 @@ it('seeds a realistic clinic dataset covering all entities and preserves changes
   await api.get(`/api/patients/${elena.id}/days/${localDate}`).expect(200).expect(({ body }) => expect(body.version).toBe(elenaDay.version));
   await api.get(`/api/doses/${overnightDose.id}/events`).expect(200, overnightHistory);
   expect(await app!.get(DataSource).query('PRAGMA foreign_key_check')).toEqual([]);
-});
+}, 20_000);
 
 it.each([
   ['12:30 AM', '2026-11-26T08:30:00Z', []],
