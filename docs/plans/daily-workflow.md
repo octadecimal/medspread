@@ -270,8 +270,15 @@ Rules:
 
 ### Slice 7: Open rounds where the work is
 
-- **Status:** proposed
-- **Gates:** a phone and desktop mockup of Medication rounds is approved
+- **Status:** in progress
+- **Merge:** on green
+
+Picked for a build by the user on Dec 24, 2026.
+
+The user approved the phone and desktop mockup on Dec 24, 2026. Finished rounds
+fold into one closed row at the top. Finished doses also fold inside a round
+that still has work. A round finished during the visit stays in place until the
+page is next opened.
 
 **Outcome** Medication rounds opens at the first round with work left, and
 finished rounds take little space.
@@ -280,8 +287,9 @@ finished rounds take little space.
 
 The slice covers:
 
-- Starting at the earliest round today that has a dose with no outcome,
-  otherwise at the next round. Other dates start at the top.
+- Starting at the earliest round that has a dose with no outcome, otherwise at
+  the next round today. It sits right below the closed row of finished rounds,
+  on past dates too, so opening the page needs no scrolling.
 - Collapsing or filtering finished rounds, as the mockup decides. They stay
   reachable by keyboard, and so do corrections.
 - Keeping the page still when a dose is recorded or the data refreshes. The
@@ -298,14 +306,22 @@ checks in `visual-accessibility`.
 
 ### Slice 8: Today on a phone
 
-- **Status:** proposed
-- **Gates:** a phone mockup of staff Today is approved, including where Slice 9's line goes
+- **Status:** in progress
+- **Merge:** on green
+
+Picked for a build by the user on Dec 24, 2026.
+
+The user approved the phone mockup on Dec 24, 2026. Needs attention shows the
+first three patients, late ones first, with a button that counts the rest. The
+day chart folds behind a button, and Coming up shows only the next round.
+Slice 9's line goes below the day summary, on desktop too. That is the only
+desktop change.
 
 **Outcome** Staff can see the next round on a phone without scrolling past the
 whole Needs attention list.
 
 **Changes for members** On phones, Today is shorter and Coming up is easy to
-reach. The desktop layout stays the same.
+reach. On desktop, only Slice 9's line moves.
 
 The slice covers:
 
@@ -441,8 +457,14 @@ different, loading and failed clinic settings. Update the others affected. Run
 
 ### Slice 13: Find a patient
 
-- **Status:** proposed
-- **Gates:** a phone and desktop mockup of the Patients list is approved
+- **Status:** in progress
+- **Merge:** on green
+
+Picked for a build by the user on Dec 24, 2026.
+
+The user approved the phone and desktop mockup on Dec 24, 2026. Archived
+patients are in a closed section at the bottom, which opens when a search
+matches one. Add patient sits beside the page title.
 
 **Outcome** Staff can search the Patients list, and archived patients are out of
 the way.
