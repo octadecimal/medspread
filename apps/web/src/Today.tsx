@@ -108,6 +108,7 @@ interface AttentionRow {
   issues: string[];
   past: ReviewDose[];
   outcomes: boolean;
+  cause?: string | undefined;
 }
 
 function reviewDays(days: PatientDay[], date: string, timezone: string, now: number) {
@@ -179,7 +180,7 @@ function reviewDays(days: PatientDay[], date: string, timezone: string, now: num
     if (unplanned && approved) issues.push('No planned time');
     past.sort((a, b) => a.when - b.when);
     late += past.length;
-    if (issues.length || past.length) attention.push({ patient, issues, past, outcomes });
+    if (issues.length || past.length) attention.push({ patient, issues, past, outcomes, cause: day.scheduleCause });
     else clear.push(patient);
   }
   const priority = (row: AttentionRow) => row.past.length ? 0 : row.outcomes ? 1 : 2;
@@ -252,7 +253,7 @@ type RecordDose = (patient: Patient, doseId: string, trigger: HTMLButtonElement)
 function Attention({ row, date, timezone, now, locked, record }: {
   row: AttentionRow; date: string; timezone: string; now: number; locked: boolean; record: RecordDose;
 }) {
-  const { patient, issues, past } = row;
+  const { patient, issues, past, cause } = row;
   const outcomes = issues.filter(issue => /^\d+ (delayed|missed|refused)$/.test(issue));
   const schedules = issues.filter(issue => !outcomes.includes(issue));
   const action = schedules.includes('No schedule yet') ? 'Open schedule' : 'Review schedule';
@@ -263,6 +264,7 @@ function Attention({ row, date, timezone, now, locked, record }: {
         <Link to={scheduleUrl(patient, date)}>{patient.name}</Link>
         {outcomes.some(issue => /missed|refused/.test(issue)) && <p>Outcomes to review today</p>}
         {schedules.map(issue => <p key={issue}>{issue}</p>)}
+        {cause && <p>{cause}</p>}
       </div>
       {outcomes.map(issue => <span key={issue} className="status-tag" data-status={issue.split(' ')[1]}>{issue}</span>)}
       {!!schedules.length && <Link className="today-link" to={scheduleUrl(patient, date)} aria-label={action + ' for ' + patient.name}>

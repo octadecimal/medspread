@@ -890,3 +890,39 @@ test('hands an unrecorded dose over to the next clinic day and records it in rou
   await expect(loading).toBeHidden();
   await expect(dose).toHaveCount(0);
 });
+
+test('names why a dose recorded in rounds leaves no room and links to the schedule', async ({ page, trackPatient }) => {
+  const date = utcDate(-1);
+  await expect(await page.request.put('/api/clinic-settings', {
+    data: { timezone: 'UTC', medicationWindow: { start: '08:00', end: '12:00' } },
+  })).toBeOK();
+  const { id } = await create(page, '/patients', { ...key(), name: 'Blocked Example', password: 'test', medicationWindow: null });
+  trackPatient(id);
+  const medication = await create(page, '/medications', {
+    name: 'Blocked example medication', strengthForm: '', doseInstructions: '', requiredCount: 2, dailyMaximum: 2,
+    minIntervalMinutes: 240, maxIntervalMinutes: null, allowedWindows: [], fixedTimes: [], separations: [],
+  });
+  await expect(await page.request.put('/api/patients/' + id + '/regimen/' + date, {
+    data: { ...key(), medicationId: medication.id, expectedVersion: 1 },
+  })).toBeOK();
+  const day: DayPlan = await create(page, '/patients/' + id + '/days/' + date, key());
+  const proposal = await create(page, '/days/' + day.id + '/schedule-preview', { ...key(), expectedVersion: day.version });
+  await expect(await page.request.post('/api/days/' + day.id + '/schedule-apply', {
+    data: { ...key(), expectedVersion: day.version, proposalId: proposal.id },
+  })).toBeOK();
+
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.goto('/staff/rounds?date=' + date);
+  await page.getByRole('button', { name: 'Record outcome for Blocked Example · Blocked example medication · Dose 1' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Record outcome' });
+  await enterTime(dialog, 'Given at', '11', '0', 'AM');
+  await dialog.getByRole('button', { name: 'Save outcome' }).click();
+  const notice = page.getByRole('region', { name: 'Schedule update' });
+  await expect(notice.getByText('Dose record saved.')).toBeVisible();
+  await expect(notice.getByText('Blocked example medication needs 4 h between doses. 1 dose can’t fit before 12:00 PM.')).toBeVisible();
+  await expect(notice.getByRole('button', { name: /Retry/ })).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await notice.getByRole('link', { name: 'Open patient schedule' }).click();
+  await expect(page.getByLabel('Patient day', { exact: true })).toHaveValue(date);
+  await expect(page.getByRole('heading', { level: 1, name: 'Blocked Example' })).toBeVisible();
+});

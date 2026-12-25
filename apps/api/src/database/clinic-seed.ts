@@ -413,16 +413,21 @@ async function recordGivenIfElapsed(
   return true;
 }
 
-async function recordPastDayAllGiven(
+// Records every listed dose that is already due as given at its planned time.
+async function recordDueGiven(
   manager: EntityManager,
   administration: AdministrationService,
   day: DayPlanEntity,
-  assignments: { obligationId: string; scheduledAt: string }[],
+  assignments: { obligationId: string; medicationId: string; scheduledAt: string }[],
   staffDisplayName: string,
   now: number,
+  { skip, reasons }: { skip?: string; reasons?: ReadonlyMap<string, string> } = {},
 ) {
-  for (const { obligationId, scheduledAt } of assignments) {
-    await recordGivenIfElapsed(manager, administration, day, obligationId, scheduledAt, staffDisplayName, now);
+  for (const { obligationId, medicationId, scheduledAt } of assignments) {
+    if (obligationId === skip) continue;
+    await recordGivenIfElapsed(
+      manager, administration, day, obligationId, scheduledAt, staffDisplayName, now, reasons?.get(medicationId),
+    );
   }
   await restoreApproved(manager, day);
 }
@@ -432,10 +437,13 @@ async function insertAttendance(
   day: DayPlanEntity,
   meetingName: string,
   status: GroupAttendanceStatus,
+  now: number,
 ) {
   const rows = await manager.findBy(DayMeetingEntity, { dayId: day.id });
   const match = rows.find((row) => row.rules && byKey(row.rules.name) === byKey(meetingName));
   if (!match?.rules) return;
+  const start = occurrences(day, match.rules.startTime, true)[0]!.epochMilliseconds;
+  if (start > now) return;
   const sid = groupSessionId(match.meetingId, day, match.rules);
   await manager.save(GroupAttendanceEntity, {
     assignmentId: match.id,
@@ -587,10 +595,10 @@ export async function seedClinicDataset(
     regimenEntry(medCatalog, 'Lisinopril'),
   ], standardEvents);
 
-  // 8. Caleb Washington — New intake with draft schedule awaiting initial generation
+  // 8. Caleb Washington — New intake whose four doses, six hours apart, can't fit the 16-hour window
   const caleb = await createSeedPatient(manager, 'Caleb Washington', today, STANDARD_WINDOW, [
     regimenEntry(medCatalog, 'Bupropion XL'),
-    regimenEntry(medCatalog, 'Hydroxyzine', { requiredCount: 4 }),
+    regimenEntry(medCatalog, 'Hydroxyzine', { requiredCount: 4, minIntervalMinutes: 360 }),
     regimenEntry(medCatalog, 'Trazodone'),
   ], standardEvents);
 
@@ -677,25 +685,27 @@ export async function seedClinicDataset(
 
   // --- Day Plans, Schedules & Dose Administrations ---
 
-  // Demo Patient: yesterday (all given) + today (approved, morning Levothyroxine & Sertraline given if elapsed) + tomorrow (approved)
-  const demoYesterday = await ensurePatientDay(manager, demoPatient, yesterday, clinic);
-  await recordPastDayAllGiven(manager, administration, demoYesterday, await approveSchedule(manager, demoYesterday), nurseCho.name, now);
-  const demoToday = await ensurePatientDay(manager, demoPatient, today, clinic);
-  const demoTodaySlots = await approveSchedule(manager, demoToday);
-  const levoId = requireActiveMed(medCatalog, 'Levothyroxine').id;
+  // Today's doses that are already due are recorded as given, except one missed, one refused and one delayed dose below.
+  // Devon Ramirez and Hannah Brooks keep theirs unrecorded, and nothing is recorded ahead of its time.
   const sertralineId = requireActiveMed(medCatalog, 'Sertraline').id;
-  for (const slot of demoTodaySlots.filter((s) => s.medicationId === levoId || s.medicationId === sertralineId)) {
-    await recordGivenIfElapsed(manager, administration, demoToday, slot.obligationId, slot.scheduledAt, nurseCho.name, now,
-      slot.medicationId === levoId ? 'Taken on an empty stomach before breakfast.' : 'Taken with water after breakfast.');
-  }
-  await restoreApproved(manager, demoToday);
+
+  // Demo Patient: yesterday (all given) + today (approved, due doses given) + tomorrow (approved)
+  const demoYesterday = await ensurePatientDay(manager, demoPatient, yesterday, clinic);
+  await recordDueGiven(manager, administration, demoYesterday, await approveSchedule(manager, demoYesterday), nurseCho.name, now);
+  const demoToday = await ensurePatientDay(manager, demoPatient, today, clinic);
+  await recordDueGiven(manager, administration, demoToday, await approveSchedule(manager, demoToday), nurseCho.name, now, {
+    reasons: new Map([
+      [requireActiveMed(medCatalog, 'Levothyroxine').id, 'Taken on an empty stomach before breakfast.'],
+      [requireActiveMed(medCatalog, 'Sertraline').id, 'Taken with water after breakfast.'],
+    ]),
+  });
   const demoTomorrow = await ensurePatientDay(manager, demoPatient, tomorrow, clinic);
   await approveSchedule(manager, demoTomorrow);
 
-  // Elena Alvarez: yesterday (all given) + today (1st Diazepam missed -> corrected to refused; Sertraline given if elapsed)
+  // Elena Alvarez: yesterday (all given) + today (1st Diazepam missed -> corrected to refused; other due doses given)
   const elenaYesterday = await ensurePatientDay(manager, elena, yesterday, clinic);
   const elenaPrevSlots = await approveSchedule(manager, elenaYesterday);
-  await recordPastDayAllGiven(manager, administration, elenaYesterday, elenaPrevSlots, nurseCho.name, now);
+  await recordDueGiven(manager, administration, elenaYesterday, elenaPrevSlots, nurseCho.name, now);
 
   const elenaToday = await ensurePatientDay(manager, elena, today, clinic);
   const elenaSlots = await approveSchedule(manager, elenaToday);
@@ -703,21 +713,21 @@ export async function seedClinicDataset(
   const elenaFirstDiazepam = elenaSlots
     .filter((s) => s.medicationId === diazepamId)
     .toSorted((a, b) => a.scheduledAt.localeCompare(b.scheduledAt))[0]!;
-  const elenaMissed = await administration.appendInTransaction(manager, elenaFirstDiazepam.obligationId, {
-    idempotencyKey: randomUUID(), expectedVersion: elenaToday.version, status: 'missed',
-    staffDisplayName: nurseCho.name, reason: 'Resident unavailable during morning taper round.',
-  }, ignoreChange);
-  const elenaRefused = await administration.appendInTransaction(manager, elenaFirstDiazepam.obligationId, {
-    idempotencyKey: randomUUID(), expectedVersion: elenaMissed.ownerDayVersion, status: 'refused',
-    staffDisplayName: nurseCho.name, reason: 'Corrected after confirming resident declined morning taper dose.',
-  }, ignoreChange, elenaMissed.event.id);
-  elenaToday.version = elenaRefused.ownerDayVersion;
-  const elenaSertraline = elenaSlots.find((s) => s.medicationId === sertralineId);
-  if (elenaSertraline) {
-    await recordGivenIfElapsed(manager, administration, elenaToday, elenaSertraline.obligationId,
-      elenaSertraline.scheduledAt, nurseCho.name, now, 'Taken with water after breakfast.');
+  if (Date.parse(elenaFirstDiazepam.scheduledAt) <= now) {
+    const elenaMissed = await administration.appendInTransaction(manager, elenaFirstDiazepam.obligationId, {
+      idempotencyKey: randomUUID(), expectedVersion: elenaToday.version, status: 'missed',
+      staffDisplayName: nurseCho.name, reason: 'Resident unavailable during morning taper round.',
+    }, ignoreChange);
+    const elenaRefused = await administration.appendInTransaction(manager, elenaFirstDiazepam.obligationId, {
+      idempotencyKey: randomUUID(), expectedVersion: elenaMissed.ownerDayVersion, status: 'refused',
+      staffDisplayName: nurseCho.name, reason: 'Corrected after confirming resident declined morning taper dose.',
+    }, ignoreChange, elenaMissed.event.id);
+    elenaToday.version = elenaRefused.ownerDayVersion;
   }
-  await restoreApproved(manager, elenaToday);
+  await recordDueGiven(manager, administration, elenaToday, elenaSlots, nurseCho.name, now, {
+    skip: elenaFirstDiazepam.obligationId,
+    reasons: new Map([[sertralineId, 'Taken with water after breakfast.']]),
+  });
 
   // Marcus Chen: yesterday + today with overnight handoff on yesterday's 21:30 Trazodone
   const marcusYesterday = await ensurePatientDay(manager, marcus, yesterday, clinic);
@@ -726,10 +736,9 @@ export async function seedClinicDataset(
   const marcusTodaySlots = await approveSchedule(manager, marcusToday);
   const trazodoneId = requireActiveMed(medCatalog, 'Trazodone').id;
   const bupropionId = requireActiveMed(medCatalog, 'Bupropion XL').id;
-  for (const slot of marcusPrevSlots) {
-    if (slot.medicationId === trazodoneId) continue;
-    await recordGivenIfElapsed(manager, administration, marcusYesterday, slot.obligationId, slot.scheduledAt, nurseVance.name, now);
-  }
+  await recordDueGiven(manager, administration, marcusYesterday, marcusPrevSlots, nurseVance.name, now, {
+    skip: marcusPrevSlots.find((s) => s.medicationId === trazodoneId)!.obligationId,
+  });
   const marcusOvernightDose = marcusPrevSlots.find((s) => s.medicationId === trazodoneId)!;
   const delayed = await administration.appendInTransaction(manager, marcusOvernightDose.obligationId, {
     idempotencyKey: randomUUID(), expectedVersion: marcusYesterday.version, status: 'delayed',
@@ -749,12 +758,9 @@ export async function seedClinicDataset(
     reason: 'Corrected timestamp to match overnight med-cart log.',
   }, ignoreChange, overnightGiven.event.id, iso(now));
   await restoreApproved(manager, marcusYesterday);
-  const marcusMorning = marcusTodaySlots.find((s) => s.medicationId === bupropionId);
-  if (marcusMorning) {
-    await recordGivenIfElapsed(manager, administration, marcusToday, marcusMorning.obligationId,
-      marcusMorning.scheduledAt, nurseCho.name, now, 'Taken with breakfast.');
-  }
-  await restoreApproved(manager, marcusToday);
+  await recordDueGiven(manager, administration, marcusToday, marcusTodaySlots, nurseCho.name, now, {
+    reasons: new Map([[bupropionId, 'Taken with breakfast.']]),
+  });
 
   // Hannah Brooks: schedule conflict (needs-review)
   const hannahToday = await ensurePatientDay(manager, hannah, today, clinic);
@@ -788,119 +794,91 @@ export async function seedClinicDataset(
   const devonToday = await ensurePatientDay(manager, devon, today, clinic);
   await approveSchedule(manager, devonToday);
 
-  // Maya Patel: yesterday (all given) + today (approved, Levothyroxine given if elapsed)
+  // Maya Patel: yesterday (all given) + today (approved, due doses given)
   const mayaYesterday = await ensurePatientDay(manager, maya, yesterday, clinic);
-  await recordPastDayAllGiven(manager, administration, mayaYesterday, await approveSchedule(manager, mayaYesterday), nurseNair.name, now);
+  await recordDueGiven(manager, administration, mayaYesterday, await approveSchedule(manager, mayaYesterday), nurseNair.name, now);
   const mayaToday = await ensurePatientDay(manager, maya, today, clinic);
-  const mayaSlots = await approveSchedule(manager, mayaToday);
-  const mayaLevo = mayaSlots.find((s) => s.medicationId === levoId);
-  if (mayaLevo) {
-    await recordGivenIfElapsed(manager, administration, mayaToday, mayaLevo.obligationId,
-      mayaLevo.scheduledAt, nurseNair.name, now, 'Taken on empty stomach before breakfast.');
-  }
-  await restoreApproved(manager, mayaToday);
+  await recordDueGiven(manager, administration, mayaToday, await approveSchedule(manager, mayaToday), nurseNair.name, now, {
+    reasons: new Map([[requireActiveMed(medCatalog, 'Levothyroxine').id, 'Taken on empty stomach before breakfast.']]),
+  });
 
-  // Noah Lindqvist: yesterday (all given) + today (1st dose given, afternoon dose pinned) + tomorrow (approved)
+  // Noah Lindqvist: yesterday (all given) + today (due doses given, afternoon dose pinned) + tomorrow (approved)
   const noahYesterday = await ensurePatientDay(manager, noah, yesterday, clinic);
-  await recordPastDayAllGiven(manager, administration, noahYesterday, await approveSchedule(manager, noahYesterday), nurseCho.name, now);
+  await recordDueGiven(manager, administration, noahYesterday, await approveSchedule(manager, noahYesterday), nurseCho.name, now);
   const noahToday = await ensurePatientDay(manager, noah, today, clinic);
   const noahSlots = await approveSchedule(manager, noahToday);
-  const sortedNoahSlots = noahSlots.toSorted((a, b) => a.scheduledAt.localeCompare(b.scheduledAt));
-  if (sortedNoahSlots[0]) {
-    await recordGivenIfElapsed(manager, administration, noahToday, sortedNoahSlots[0].obligationId,
-      sortedNoahSlots[0].scheduledAt, nurseCho.name, now);
-  }
-  const pinnedSlot = sortedNoahSlots.find((s) => s.localTime >= '14:00' && s.localTime <= '18:30');
+  const pinnedSlot = noahSlots
+    .toSorted((a, b) => a.scheduledAt.localeCompare(b.scheduledAt))
+    .find((s) => s.localTime >= '14:00' && s.localTime <= '18:30');
   if (pinnedSlot) {
     await manager.update(DoseObligationEntity, pinnedSlot.obligationId, { pinnedAt: pinnedSlot.scheduledAt });
     await appendScheduleActivity(manager, noahToday, 'dose-pinned', pinnedSlot.obligationId);
   }
-  await restoreApproved(manager, noahToday);
+  await recordDueGiven(manager, administration, noahToday, noahSlots, nurseCho.name, now);
   const noahTomorrow = await ensurePatientDay(manager, noah, tomorrow, clinic);
   await approveSchedule(manager, noahTomorrow);
 
-  // Sofia Kowalski: yesterday (all given) + today (Sertraline/Lisinopril given if elapsed; morning Metformin delayed)
+  // Sofia Kowalski: yesterday (all given) + today (morning Metformin delayed, other due doses given)
   const sofiaYesterday = await ensurePatientDay(manager, sofia, yesterday, clinic);
-  await recordPastDayAllGiven(manager, administration, sofiaYesterday, await approveSchedule(manager, sofiaYesterday), nurseNair.name, now);
+  await recordDueGiven(manager, administration, sofiaYesterday, await approveSchedule(manager, sofiaYesterday), nurseNair.name, now);
   const sofiaToday = await ensurePatientDay(manager, sofia, today, clinic);
   const sofiaSlots = await approveSchedule(manager, sofiaToday);
   const metforminId = requireActiveMed(medCatalog, 'Metformin ER').id;
-  for (const slot of sofiaSlots.filter((s) => s.medicationId !== metforminId)) {
-    await recordGivenIfElapsed(manager, administration, sofiaToday, slot.obligationId, slot.scheduledAt, nurseNair.name, now);
-  }
   const morningMetformin = sofiaSlots
     .filter((s) => s.medicationId === metforminId)
     .toSorted((a, b) => a.scheduledAt.localeCompare(b.scheduledAt))[0];
-  if (morningMetformin) {
+  if (morningMetformin && Date.parse(morningMetformin.scheduledAt) <= now) {
     const delayedMet = await administration.appendInTransaction(manager, morningMetformin.obligationId, {
       idempotencyKey: randomUUID(), expectedVersion: sofiaToday.version, status: 'delayed',
       staffDisplayName: nurseNair.name, reason: 'Waiting for late breakfast tray before taking with food.',
     }, ignoreChange);
     sofiaToday.version = delayedMet.ownerDayVersion;
   }
-  await restoreApproved(manager, sofiaToday);
+  await recordDueGiven(manager, administration, sofiaToday, sofiaSlots, nurseNair.name, now,
+    morningMetformin ? { skip: morningMetformin.obligationId } : {});
 
-  // Caleb Washington: draft today (unscheduled intake)
+  // Caleb Washington: intake draft whose doses can't fit until staff lower a count
   await ensurePatientDay(manager, caleb, today, clinic);
 
   // Grace Osei: approved today, then Trazodone added to ongoing regimen -> needsRefresh: true
   const graceToday = await ensurePatientDay(manager, grace, today, clinic);
-  const graceSlots = await approveSchedule(manager, graceToday);
-  const graceMorning = graceSlots.find((s) => s.medicationId === sertralineId);
-  if (graceMorning) {
-    await recordGivenIfElapsed(manager, administration, graceToday, graceMorning.obligationId,
-      graceMorning.scheduledAt, nurseCho.name, now);
-  }
-  await restoreApproved(manager, graceToday);
+  await recordDueGiven(manager, administration, graceToday, await approveSchedule(manager, graceToday), nurseCho.name, now);
   await addRegimenRevision(manager, grace, today, trazodoneId, regimenEntry(medCatalog, 'Trazodone'));
 
   // Owen Gallagher: yesterday (all given) + today (approved, morning doses given) + tomorrow (approved)
   const owenYesterday = await ensurePatientDay(manager, owen, yesterday, clinic);
-  await recordPastDayAllGiven(manager, administration, owenYesterday, await approveSchedule(manager, owenYesterday), nurseVance.name, now);
+  await recordDueGiven(manager, administration, owenYesterday, await approveSchedule(manager, owenYesterday), nurseVance.name, now);
   const owenToday = await ensurePatientDay(manager, owen, today, clinic);
-  const owenSlots = await approveSchedule(manager, owenToday);
-  const lisinoprilId = requireActiveMed(medCatalog, 'Lisinopril').id;
-  const owenLisinopril = owenSlots.find((s) => s.medicationId === lisinoprilId);
-  if (owenLisinopril) {
-    await recordGivenIfElapsed(manager, administration, owenToday, owenLisinopril.obligationId,
-      owenLisinopril.scheduledAt, nurseVance.name, now, 'BP 122/78 prior to dose.');
-  }
-  await restoreApproved(manager, owenToday);
+  await recordDueGiven(manager, administration, owenToday, await approveSchedule(manager, owenToday), nurseVance.name, now, {
+    reasons: new Map([[requireActiveMed(medCatalog, 'Lisinopril').id, 'BP 122/78 prior to dose.']]),
+  });
   const owenTomorrow = await ensurePatientDay(manager, owen, tomorrow, clinic);
   await approveSchedule(manager, owenTomorrow);
 
-  // Priya Subramanian: today approved; Sertraline given if elapsed; 1st Methocarbamol missed
+  // Priya Subramanian: today approved; 1st Methocarbamol missed, other due doses given
   const priyaToday = await ensurePatientDay(manager, priya, today, clinic);
   const priyaSlots = await approveSchedule(manager, priyaToday);
   const methocarbamolId = requireActiveMed(medCatalog, 'Methocarbamol').id;
-  const priyaSertraline = priyaSlots.find((s) => s.medicationId === sertralineId);
-  if (priyaSertraline) {
-    await recordGivenIfElapsed(manager, administration, priyaToday, priyaSertraline.obligationId,
-      priyaSertraline.scheduledAt, nurseNair.name, now);
-  }
   const priyaFirstMetho = priyaSlots
     .filter((s) => s.medicationId === methocarbamolId)
     .toSorted((a, b) => a.scheduledAt.localeCompare(b.scheduledAt))[0];
-  if (priyaFirstMetho) {
+  if (priyaFirstMetho && Date.parse(priyaFirstMetho.scheduledAt) <= now) {
     const missed = await administration.appendInTransaction(manager, priyaFirstMetho.obligationId, {
       idempotencyKey: randomUUID(), expectedVersion: priyaToday.version, status: 'missed',
       staffDisplayName: nurseNair.name, reason: 'Resident stepped out for approved legal call during round.',
     }, ignoreChange);
     priyaToday.version = missed.ownerDayVersion;
   }
-  await restoreApproved(manager, priyaToday);
+  await recordDueGiven(manager, administration, priyaToday, priyaSlots, nurseNair.name, now,
+    priyaFirstMetho ? { skip: priyaFirstMetho.obligationId } : {});
 
   // Lucas Morales: yesterday (all given) + today (approved, morning doses given)
   const lucasYesterday = await ensurePatientDay(manager, lucas, yesterday, clinic);
-  await recordPastDayAllGiven(manager, administration, lucasYesterday, await approveSchedule(manager, lucasYesterday), nurseCho.name, now);
+  await recordDueGiven(manager, administration, lucasYesterday, await approveSchedule(manager, lucasYesterday), nurseCho.name, now);
   const lucasToday = await ensurePatientDay(manager, lucas, today, clinic);
-  const lucasSlots = await approveSchedule(manager, lucasToday);
-  for (const slot of lucasSlots.filter((s) => s.localTime <= '09:00')) {
-    await recordGivenIfElapsed(manager, administration, lucasToday, slot.obligationId, slot.scheduledAt, nurseCho.name, now);
-  }
-  await restoreApproved(manager, lucasToday);
+  await recordDueGiven(manager, administration, lucasToday, await approveSchedule(manager, lucasToday), nurseCho.name, now);
 
-  // --- Group Attendance (yesterday & today's morning sessions) ---
+  // --- Group Attendance (yesterday's sessions, and today's morning sessions that have started) ---
   const yesterdayAttendance: ReadonlyArray<[DayPlanEntity, string, GroupAttendanceStatus]> = [
     [demoYesterday, 'Breakfast', 'attended'],
     [demoYesterday, 'Morning Check-In & Goals', 'attended'],
@@ -922,7 +900,7 @@ export async function seedClinicDataset(
     [lucasYesterday, 'Breakfast', 'attended'],
   ];
   for (const [day, groupName, status] of yesterdayAttendance) {
-    await insertAttendance(manager, day, groupName, status);
+    await insertAttendance(manager, day, groupName, status, now);
   }
   const todayAttendance: ReadonlyArray<[DayPlanEntity, string, GroupAttendanceStatus]> = [
     [demoToday, 'Breakfast', 'attended'],
@@ -938,7 +916,7 @@ export async function seedClinicDataset(
     [lucasToday, 'Breakfast', 'attended'],
   ];
   for (const [day, groupName, status] of todayAttendance) {
-    await insertAttendance(manager, day, groupName, status);
+    await insertAttendance(manager, day, groupName, status, now);
   }
 
   // --- Care Requests (Messages, Meal Replacements, and Batched Visitations across all statuses) ---

@@ -4,6 +4,7 @@ import type {
 import {
   type Anchor, byTime, compareDose, compareId, maximumViolation, minimumViolation, type OwnedDose, selectedDoses,
 } from './schedule-context';
+import { explainConflict, explainRecorded } from './schedule-explanations';
 import { actualWithin, buildCalendar, dayBounds, iso, localTimeAt, minute, type Slot, within } from './schedule-time';
 
 const explanations = {
@@ -42,6 +43,10 @@ function windowDelay(time: string, { rules }: RegimenMedication) {
   const minutes = (label: string) => Number(label.slice(0, 2)) * 60 + Number(label.slice(3));
   return start ? minutes(time) - minutes(start) : 0;
 }
+
+// The first issue is shown as the cause, so a rule that names what blocks the remaining times goes first.
+const reasonRank: Partial<Record<ScheduleIssue['ruleId'], number>> = { 'past-slot': 1, 'medication-window': 2 };
+const rank = ([, { ruleId }]: [string, ScheduleIssue]) => reasonRank[ruleId] ?? 0;
 
 type Candidate = Slot & { delay: number };
 
@@ -119,6 +124,8 @@ function solve(
     ({ dose }) => dose.medication.medicationId);
   const selectedGroups = Map.groupBy(selected, ({ dose }) => dose.medication.medicationId);
   const fixed = new Map<string, Set<string>>();
+  // A full-day retry lets a medication use times before another medication's later recorded dose.
+  const earliestFor = (id: string) => fullDay ? anchorsByMed.get(id)?.at(-1)?.time ?? earliest : earliest;
 
   for (const anchor of anchors) {
     const { dose, time } = anchor;
@@ -185,7 +192,7 @@ function solve(
       continue;
     }
     const immovable = anchorsByMed.get(id) ?? [];
-    const earliestForMedication = fullDay ? immovable.at(-1)?.time ?? earliest : earliest;
+    const earliestForMedication = earliestFor(id);
     if (group.length + immovable.length > receiving.rules.dailyMaximum) report(conflicts, 'daily-maximum', [...group, ...immovable]);
     const requiredTimes = fixed.get(id)!;
     let firstCandidate = Infinity;
@@ -212,9 +219,14 @@ function solve(
         return true;
       });
       if (domain.length === 0) {
-        for (const [key, issue] of rejected) conflicts.set(key, issue);
-        if (dose.pinnedAt !== null) report(conflicts, 'pinned-time', [entry]);
-        else if (rejected.size === 0) report(conflicts, 'clinic-window', [entry]);
+        if (dose.pinnedAt !== null) report(rejected, 'pinned-time', [entry]);
+        // A passed time is not the cause while a later one is open to the medication; the other rule is.
+        const later = calendar.grid.some((slot) => slot.time >= earliestForMedication
+          && within(slot.localTime, day.medicationWindow) && fitsMedication(slot.localTime, receiving));
+        for (const [key, issue] of [...rejected].sort((a, b) => rank(a) - rank(b))) {
+          if (!(later && issue.ruleId === 'past-slot' && rejected.size > 1)) conflicts.set(key, issue);
+        }
+        if (rejected.size === 0) report(conflicts, 'clinic-window', [entry]);
       } else {
         firstCandidate = Math.min(firstCandidate, domain[0]!.time);
         lastCandidate = Math.max(lastCandidate, domain.at(-1)!.time);
@@ -227,10 +239,13 @@ function solve(
       report(conflicts, 'minimum-interval', group);
     }
   }
+  const explanation = { day, calendar, earliestFor, anchors, selectedIds };
   const result = (status: ScheduleResult['status'], issues: Map<string, ScheduleIssue>): ScheduleResult => ({
     status, inputVersion: day.version, optimalityProven: status === 'optimal', assignments: [],
-    unresolved: selected.map(({ dose }) => dose.id), conflicts: [...issues.values()],
-    discrepancies: [...discrepancies.values()], carryForward: [], objective: null,
+    unresolved: selected.map(({ dose }) => dose.id),
+    conflicts: [...issues.values()].map((issue) => ({ ...issue, message: explainConflict(explanation, issue) })),
+    discrepancies: [...discrepancies.values()].map((issue) => ({ ...issue, message: explainRecorded(explanation, issue) })),
+    carryForward: [], objective: null,
   });
   if (context.size) return result('context-required', context);
   if (!conflicts.size && shouldStop()) {
