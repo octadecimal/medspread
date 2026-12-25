@@ -351,9 +351,20 @@ Rules:
 
 ### Slice 10: Simpler schedule actions
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
 - **Depends on:** Slice 2
-- **Gates:** a phone and desktop mockup of the schedule bar is approved
+
+Picked for a build by the user on Dec 24, 2026.
+
+The user approved the phone and desktop mockup on Dec 24, 2026. A day with a
+schedule shows two buttons. **Plan again** replaces "Adjust remaining day", and
+"Generate schedule" on these days. **Try a change** replaces "Preview changes".
+A day with no schedule keeps **Generate schedule** beside **Try a change**, with
+a line saying what generating will plan. A schedule that needs review keeps its
+recovery button and conflicts link, with the two buttons directly below. When
+the doses didn't fit on a day with no schedule, **Generate schedule** stays
+beside the conflicts link, with only **Try a change** below.
 
 Slice 2 decides what the manual button does for today, so the actions can't be
 combined before it merges.
@@ -379,43 +390,16 @@ days for today, past and future dates. Update the schedule journeys in
 
 ### Slice 11: Keep My Day useful during a review
 
-- **Status:** in progress
+- **Status:** merged in #39
 - **Merge:** after testing
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/medspread/pull/29 (61c6459854dfad719dd6c302375014d662f89cb2) on Dec 23, 2026.
+While staff review a change, My Day keeps the day's events and recorded doses and replaces planned medication times with a note that staff are updating them. A delayed dose stays listed without a time.
 
-**Outcome** A patient still sees events and recorded doses while staff review
-the schedule.
+Rules:
 
-**Changes for members** Patients no longer lose their events when staff change
-something. In place of the planned dose times they see a note that staff are
-updating them.
-
-The slice covers:
-
-- Returning events and recorded doses whenever the patient has a day in the
-  clinic's timezone (Decision 5). Return planned dose times only when the
-  schedule is approved and matches the ongoing medications and window, as now.
-  Recorded doses already come through. Events and planned doses don't.
-- Withholding on the API, so an unreviewed time never reaches the patient's
-  device. A delayed dose is still to be given, but it comes through the recorded
-  doses with its planned time today. Keep it with its status and no time until
-  the schedule is approved again, and don't call it "Unscheduled".
-- Keeping `scheduleStatus` as `unavailable` and adding an optional reason. An
-  older Android app would treat a new status as an approved schedule and say "No
-  upcoming medication today."
-- Showing the event card beside the note, without a "0 of 0 given" count or a
-  claim that no medication is due. Slice 14 decides when an event is current.
-- Leaving reminders as they are. They still need an approved schedule.
-
-Recording a dose puts the day in review for a moment until its update is saved.
-Events and recorded doses must stay in place through that.
-
-**Verify** API tests cover a changed medication, a changed window, a pin, a day
-not generated, a different timezone and no day, each with a delayed dose. They
-check that no response contains a withheld time or another patient's data, and
-that reminders don't change. Extend `my-day-live` with a staff change seen in a
-separate patient browser, and run the My Day cases in `visual-accessibility`.
+- A planned dose time leaves the API only for an approved schedule that matches the ongoing medications and window. A delayed dose's recorded time is never sent; only the approved plan supplies it.
+- `scheduleStatus` stays `unavailable` during a review. `unavailableReason` is set when the patient has a day in the clinic's timezone.
+- Reminders need an approved schedule.
 
 ### Slice 12: Times people can read
 

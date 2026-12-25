@@ -105,6 +105,9 @@ test('updates a separate patient browser after staff commits and after a dropped
     const patientDays = '/patients/' + first.id + '/days/' + date;
     const assigned = await staff.request.put('/api/patients/' + first.id + '/regimen/' + date, { data: { ...write(1), medicationId: medication.id } });
     expect(assigned.status()).toBe(200);
+    const meeting = await post('/meetings', { name: 'Live example group', startTime: '16:00', durationMinutes: 30 });
+    const joined = await staff.request.put('/api/patients/' + first.id + '/meetings/' + date, { data: { ...write(2), meetingId: meeting.id } });
+    expect(joined.status()).toBe(200);
     const draft: DayPlan = await post(patientDays, key());
     const day = '/days/' + draft.id;
     const proposal = await post(day + '/schedule-preview', write(draft.version));
@@ -117,7 +120,12 @@ test('updates a separate patient browser after staff commits and after a dropped
     const otherConnected = streamResponse(other);
     await Promise.all([patient.goto('/'), other.goto('/'), connected, otherConnected]);
     const notice = patient.getByRole('status').filter({ hasText: 'Schedule updated at' });
-    await expect(patient.getByText('Your schedule is not available yet.')).toBeVisible();
+    // The day is made but not approved: its event shows and its medication times don't.
+    const updating = patient.getByText('Staff are updating your medication times.');
+    const nextEvent = patient.getByRole('region', { name: 'Next Event' });
+    await expect(updating).toBeVisible();
+    await expect(nextEvent).toContainText('Live example group');
+    await expect(patient.getByRole('listitem', { name: 'Live example medication' })).toHaveCount(0);
     await expect(other.getByText('Your schedule is not available yet.')).toBeVisible();
     await expect(notice).toHaveCount(0);
 
@@ -156,7 +164,10 @@ test('updates a separate patient browser after staff commits and after a dropped
       ...write(replanned.version), kind: 'window', value: { start: '08:30', end: '18:00' },
     } });
     expect(dayEdit.status()).toBe(200);
-    await expect(patient.getByText('Your schedule is not available yet.')).toBeVisible();
+    await expect(updating).toBeVisible();
+    await expect(patient.getByRole('region', { name: 'Next Medication' })).toHaveCount(0);
+    await expect(nextEvent).toContainText('Live example group');
+    await expect(patient.getByRole('listitem', { name: 'Live example group' })).toContainText('4:00 PM');
     await expect(dose.getByText('Missed')).toBeVisible();
     await expect(other.getByRole('listitem', { name: 'Live example medication' })).toHaveCount(0);
     await patient.getByRole('button', { name: 'Sign out' }).click();

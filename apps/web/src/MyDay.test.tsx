@@ -508,3 +508,68 @@ it('measures an event by elapsed time through the hour that repeats when clocks 
   await act(() => vi.advanceTimersByTimeAsync(15 * 60_000));
   expect(eventNames('Happening now')).toEqual(['Second round']);
 });
+
+const inReview = (items: MyDayItem[]): PatientDay => ({
+  date: '2026-11-24', timezone: 'UTC', scheduleStatus: 'unavailable', unavailableReason: 'staff-updating', items,
+});
+const delayedInReview: MyDayItem = {
+  id: 'delayed', kind: 'medication', name: 'Delayed medication', status: 'delayed', scheduledAt: null,
+  occurredAt: null, windowEndAt: null, strengthForm: '', doseInstructions: '',
+};
+
+it('keeps events and recorded doses beside a note while staff review the day', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-11-24T15:00:00Z'));
+  const event = (id: string, name: string, time: string): MyDayItem => ({
+    id, name, kind: 'meeting', durationMinutes: 30, scheduledAt: `2026-11-24T${time}:00Z`,
+  });
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(Response.json(inReview([
+    event('now', 'Current event', '14:45'), event('next', 'Later event', '16:00'), delayedInReview,
+  ]))));
+  await act(async () => { render(<MyDay />); });
+
+  expect(screen.getByText('Staff are updating your medication times.')).toBeTruthy();
+  expect(screen.queryByRole('region', { name: 'Next Medication' })).toBeNull();
+  expect(screen.queryByText(/No upcoming medication|not available yet|window closed|Unscheduled|of \d+ given/i)).toBeNull();
+  expect(within(screen.getByRole('region', { name: 'Happening now' })).getByRole('heading', { name: 'Current event' })).toBeTruthy();
+  expect(within(screen.getByRole('region', { name: 'Next Event' })).getByRole('heading', { name: 'Later event' })).toBeTruthy();
+  const row = screen.getByRole('listitem', { name: 'Delayed medication' });
+  expect(within(row).getByText('Delayed')).toBeTruthy();
+  expect(row.textContent).not.toMatch(/\d:\d\d|Unscheduled|Planned time/);
+  expect(row.getAttribute('aria-describedby')).toBe('unrecorded-delayed');
+  expect(screen.queryByRole('img')).toBeNull();
+});
+
+it('adds no empty schedule or medication claim when a day in review has nothing to list', async () => {
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(Response.json(inReview([]))));
+  render(<MyDay />);
+  expect(await screen.findByText('Staff are updating your medication times.')).toBeTruthy();
+  expect(screen.getByRole('region', { name: 'Next Event' })).toBeTruthy();
+  expect(screen.queryByRole('region', { name: 'Today’s schedule' })).toBeNull();
+  expect(screen.queryByText(/No items to display|medication today/)).toBeNull();
+});
+
+it('leaves a delayed dose’s withheld time out of the day overview', async () => {
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(Response.json(inReview([
+    { ...delayedInReview, id: 'given', name: 'Given medication', status: 'given', scheduledAt: '2026-11-24T08:00:00Z',
+      occurredAt: '2026-11-24T09:00:00Z' },
+    delayedInReview,
+  ]))));
+  render(<MyDay />);
+  const overview = await screen.findByRole('img');
+  expect(overview.getAttribute('aria-label')).toMatch(/1 timed dose, .*0 without a planned slot/);
+});
+
+it('counts only genuinely unscheduled doses as unplanned on a day in another timezone', async () => {
+  const given = { ...delayedInReview, status: 'given', occurredAt: '2026-11-24T09:00:00Z' } as const;
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(Response.json({
+    date: '2026-11-24', timezone: 'UTC', scheduleStatus: 'unavailable', items: [
+      { ...given, id: 'timed', name: 'Timed medication', scheduledAt: '2026-11-24T08:00:00Z' },
+      { ...given, id: 'unscheduled', name: 'Unscheduled medication' },
+      delayedInReview,
+    ],
+  } satisfies PatientDay)));
+  render(<MyDay />);
+  const overview = await screen.findByRole('img');
+  expect(overview.getAttribute('aria-label')).toMatch(/1 timed dose, .*1 without a planned slot/);
+});
