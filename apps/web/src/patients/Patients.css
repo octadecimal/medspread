@@ -28,8 +28,8 @@
   /* Outranks the shared touch-target height, which is shorter. */
   .patients-directory .patient-list .patient-archived > summary { display: flex; align-items: center; gap: .5rem; min-height: 52px; padding-inline: var(--card-pad); cursor: pointer; color: var(--ink-2); font-size: .9375rem; list-style: none; }
   .patient-archived > summary::-webkit-details-marker { display: none; }
-  .patient-archived > summary::before { content: "▶"; width: .75rem; font-size: .625rem; }
-  .patient-archived[open] > summary::before { content: "▼"; }
+  .patient-archived > summary::before { content: "▶" / ""; width: .75rem; font-size: .625rem; }
+  .patient-archived[open] > summary::before { content: "▼" / ""; }
   .patient-archived > summary b { color: var(--ink); font-weight: 650; }
   .patient-archived > summary:focus-visible { outline: 2px solid var(--pine-500); outline-offset: -2px; border-radius: var(--r-sm); }
   .patients-directory [hidden] { display: none !important; }

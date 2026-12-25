@@ -675,3 +675,116 @@ it('restores the list scroll position on return from a patient', async () => {
   await waitFor(() => expect(scrollTo).toHaveBeenLastCalledWith(0, 420));
   expect(document.activeElement).toBe(screen.getByRole('link', { name: /^First Example/ }));
 });
+
+function stubReturnList(summaries?: Promise<Response>) {
+  const base = { version: 1, archivedAt: null, medicationWindow: null };
+  let patients = [{ ...base, id: 'first', name: 'First Example' }];
+  stubSignedInFetch(vi.fn<typeof fetch>(async (input, options) => {
+    const path = String(input);
+    if (path === '/api/patients' && options?.method === 'POST') {
+      const added = { ...base, id: 'new', name: 'New Person' };
+      patients = [...patients, added];
+      return Response.json(added);
+    }
+    if (path === '/api/patients') return Response.json(patients);
+    if (path === '/api/patients/first' && options?.method === 'PUT') {
+      patients = [{ ...base, id: 'first', name: 'Renamed Person', version: 2 }];
+      return Response.json(patients[0]);
+    }
+    if (path === '/api/clinic-settings') return Response.json(clinic);
+    if (path.startsWith('/api/patient-day-summaries') && summaries) return (await summaries).clone();
+    return new Response(null, { status: 404 });
+  }));
+  const scrollTo = vi.fn();
+  const scrollIntoView = vi.fn();
+  vi.stubGlobal('scrollTo', scrollTo);
+  Element.prototype.scrollIntoView = scrollIntoView;
+  return { scrollTo, scrollIntoView };
+}
+
+const backToList = (user: ReturnType<typeof userEvent.setup>) => user.click(breadcrumb().getByRole('link', { name: 'Patients' }));
+const searchField = () => screen.getByRole<HTMLInputElement>('searchbox', { name: 'Find a patient' });
+
+it('lets focus scroll to the row when the patient was not opened from the list', async () => {
+  const user = userEvent.setup();
+  const { scrollTo } = stubReturnList();
+  render(<MemoryRouter initialEntries={['/patients/first/schedule']}><App /></MemoryRouter>);
+  await screen.findByRole('heading', { name: 'First Example' });
+  const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+  scrollTo.mockClear();
+  await backToList(user);
+  const row = screen.getByRole('link', { name: /^First Example/ });
+  expect(document.activeElement).toBe(row);
+  const call = focus.mock.instances.indexOf(row);
+  expect(focus.mock.calls[call]).toEqual([]);
+  expect(scrollTo).not.toHaveBeenCalledWith(0, 0);
+  focus.mockRestore();
+});
+
+it('scrolls to a row that is off screen at the remembered position', async () => {
+  const user = userEvent.setup();
+  const { scrollIntoView } = stubReturnList();
+  render(<MemoryRouter initialEntries={['/patients']}><App /></MemoryRouter>);
+  await user.click(await screen.findByRole('link', { name: /^First Example/ }));
+  const box = vi.spyOn(Element.prototype, 'getBoundingClientRect')
+    .mockReturnValue({ top: 2000, bottom: 2060 } as DOMRect);
+  await backToList(user);
+  expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center' });
+  box.mockRestore();
+});
+
+it('moves focus to the search field when the search hides the returning row', async () => {
+  const user = userEvent.setup();
+  stubReturnList();
+  render(<MemoryRouter initialEntries={['/patients']}><App /></MemoryRouter>);
+  await user.type(await screen.findByRole('searchbox', { name: 'Find a patient' }), 'First');
+  await user.click(screen.getByRole('link', { name: /^First Example/ }));
+  await user.click(await screen.findByRole('tab', { name: 'Settings' }));
+  await user.click(screen.getByRole('button', { name: 'Edit patient defaults' }));
+  await user.clear(screen.getByRole('textbox', { name: 'Patient name' }));
+  await user.type(screen.getByRole('textbox', { name: 'Patient name' }), 'Renamed Person');
+  await user.click(screen.getByRole('button', { name: 'Save patient' }));
+  await screen.findByRole('heading', { name: 'Renamed Person' });
+  await backToList(user);
+  expect(document.activeElement).toBe(searchField());
+});
+
+it('clears the search when a new patient is saved, so their row can take focus', async () => {
+  const user = userEvent.setup();
+  stubReturnList();
+  render(<MemoryRouter initialEntries={['/patients']}><App /></MemoryRouter>);
+  await user.type(await screen.findByRole('searchbox', { name: 'Find a patient' }), 'First');
+  await user.click(screen.getByRole('button', { name: 'Add patient' }));
+  await user.type(screen.getByRole('textbox', { name: 'Patient name' }), 'New Person');
+  await user.type(screen.getByLabelText('Password'), 'test');
+  await user.click(screen.getByRole('button', { name: 'Save patient' }));
+  await screen.findByRole('heading', { name: 'New Person' });
+  await backToList(user);
+  expect(searchField().value).toBe('');
+  expect(document.activeElement).toBe(screen.getByRole('link', { name: /^New Person/ }));
+});
+
+it.each([
+  ['restores again when the dose summaries arrive', 'nothing', 1],
+  ['leaves the page alone once the user has scrolled', 'scroll', 0],
+  ['leaves the page alone once the user has searched', 'search', 0],
+])('%s', async (_name, action, restores) => {
+  const user = userEvent.setup();
+  let arrive = () => {};
+  const summaries = new Promise<Response>((resolve) => { arrive = () => resolve(Response.json([])); });
+  const { scrollTo } = stubReturnList(summaries);
+  render(<MemoryRouter initialEntries={['/patients']}><App /></MemoryRouter>);
+  const row = await screen.findByRole('link', { name: /^First Example/ });
+  await within(row).findByText('Loading doses…');
+  const scrollY = vi.spyOn(window, 'scrollY', 'get').mockReturnValue(420);
+  fireEvent.scroll(window);
+  await user.click(row);
+  await backToList(user);
+  if (action === 'scroll') { scrollY.mockReturnValue(900); fireEvent.scroll(window); }
+  if (action === 'search') await user.type(searchField(), 'F');
+  scrollTo.mockClear();
+  await act(async () => { arrive(); await summaries; });
+  await screen.findByText('Dose summary unavailable');
+  expect(scrollTo).toHaveBeenCalledTimes(restores);
+  scrollY.mockRestore();
+});

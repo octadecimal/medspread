@@ -200,6 +200,13 @@ function PatientRows({ rows, today, timezone, clinicStatus, dayRevisions, now, t
   </>;
 }
 
+// Puts the list back where it was, unless the row would then be out of view.
+function scrollBack(row: HTMLElement, top: number) {
+  window.scrollTo(0, top);
+  const box = row.getBoundingClientRect();
+  if (box.top < 0 || box.bottom > window.innerHeight) row.scrollIntoView({ block: 'center' });
+}
+
 function PatientForm({ patient, reload, onSaved, onCancel }: {
   patient?: Patient;
   reload: () => void;
@@ -414,12 +421,16 @@ export function Patients() {
   const [query, setQuery] = useState('');
   const [archivedOpen, setArchivedOpen] = useState(false);
   const searchField = useRef<HTMLInputElement>(null);
-  const listScroll = useRef(0);
-  const pendingScroll = useRef<number | null>(null);
-  const restoreScroll = useCallback(() => {
-    if (pendingScroll.current === null) return;
-    window.scrollTo(0, pendingScroll.current);
-    pendingScroll.current = null;
+  // Null until the list has been shown, so there is no position to return to.
+  const listScroll = useRef<number | null>(null);
+  // A return to apply once more when the summaries have changed the row heights.
+  const pendingReturn = useRef<{ id: string; top: number; at: number } | null>(null);
+  const settleReturn = useCallback(() => {
+    const pending = pendingReturn.current;
+    if (!pending) return;
+    pendingReturn.current = null;
+    const row = document.getElementById('patient-row-' + pending.id);
+    if (row) scrollBack(row, pending.top);
   }, []);
   const [dayRevisions, setDayRevisions] = useState<Record<string, number>>({});
   const clinicFailure = clinic.failure.get();
@@ -429,32 +440,46 @@ export function Patients() {
   const today = timezone ? clinicDate(timezone, new Date(now)) : '';
   const clinicStatus = clinicFailure ? 'Clinic settings unavailable' : 'Loading clinic settings…';
 
-  // Listens only while the list shows, so opening a patient can't overwrite the position.
-  useLayoutEffect(() => {
-    if (patientId) return;
-    const remember = () => { listScroll.current = window.scrollY; };
-    window.addEventListener('scroll', remember, { passive: true });
-    return () => window.removeEventListener('scroll', remember);
-  }, [patientId]);
-
   const returningArchived = Boolean(rows.find((patient) => patient.id === returnFocusId.current)?.archivedAt);
   // An archived patient's row can only take focus once its section is open.
   if (!patientId && returningArchived && !archivedOpen) setArchivedOpen(true);
 
+  const summariesDue = Boolean(today) && rows.some((patient) => !patient.archivedAt);
   useLayoutEffect(() => {
     if (patientId) {
       returnFocusId.current = patientId;
       setAdding(false);
-    } else if (returnFocusId.current) {
-      const row = document.getElementById('patient-row-' + returnFocusId.current);
-      pendingScroll.current = listScroll.current;
-      window.scrollTo(0, listScroll.current);
-      row?.focus({ preventScroll: true });
-      returnFocusId.current = '';
+      return;
     }
-  }, [patientId]);
+    const id = returnFocusId.current;
+    returnFocusId.current = '';
+    if (id) {
+      const row = document.getElementById('patient-row-' + id);
+      const top = listScroll.current;
+      // The search can hide the row, such as after a rename.
+      if (!row || row.closest('[hidden]')) searchField.current?.focus();
+      else if (top === null) row.focus();
+      else {
+        scrollBack(row, top);
+        row.focus({ preventScroll: true });
+        if (summariesDue) pendingReturn.current = { id, top, at: window.scrollY };
+      }
+    }
+    listScroll.current = window.scrollY;
+    // Listens only while the list shows, so opening a patient can't overwrite the position.
+    const remember = () => {
+      listScroll.current = window.scrollY;
+      if (pendingReturn.current && window.scrollY !== pendingReturn.current.at) pendingReturn.current = null;
+    };
+    window.addEventListener('scroll', remember, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', remember);
+      pendingReturn.current = null;
+    };
+  }, [patientId, summariesDue]);
 
   function search(value: string) {
+    pendingReturn.current = null;
     setQuery(value);
     setArchivedOpen(Boolean(value.trim()));
   }
@@ -503,6 +528,7 @@ export function Patients() {
       {adding && <PatientForm reload={patients.retry} onSaved={(patient) => {
         saved(patient);
         setAdding(false);
+        search('');
         void navigate(patientUrl(patient.id, 'Schedule'));
       }} onCancel={() => setAdding(false)} />}
       {patientError}
@@ -529,7 +555,7 @@ export function Patients() {
           </div>
           <PatientRows rows={rows} today={today} timezone={timezone ?? 'UTC'} clinicStatus={clinicStatus} dayRevisions={dayRevisions} now={now}
             term={query.trim().toLowerCase()} query={query} archivedOpen={archivedOpen} onArchivedToggle={setArchivedOpen}
-            onClear={clearSearch} onSettled={restoreScroll} />
+            onClear={clearSearch} onSettled={settleReturn} />
         </section>
       </>}
     </div>
