@@ -318,6 +318,7 @@ Rules:
 
 - A day with no schedule is one whose status is `draft`. Don't offer **Plan again** there, or **Generate schedule** on any other day.
 - A **Try a change** preview always sends `overrides`, empty when there are none, so it counts as a trial.
+- The API reads a requested start at or before the window opens as the whole day, and saves no start.
 
 ### Slice 11: Keep My Day useful during a review
 

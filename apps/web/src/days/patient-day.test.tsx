@@ -500,12 +500,13 @@ it('reports a search limit as inconclusive and retries the same schedule request
 });
 
 const previousDate = '2026-11-23';
-it('recovers from a conflict when planning again', async () => {
+it.each(['adjustment', 'full day'] as const)('recovers from a conflict when planning again with the %s schedule', async (scope) => {
   let feasible = false;
   let day: DayPlan = { ...initialDay, scheduleStatus: 'approved', scheduleFrom: date + 'T16:00:00.000Z' };
   const { open, user, request } = setup((path) => {
     if (path.endsWith('/schedule-apply')) {
-      day = { ...day, version: 2, scheduleStatus: 'approved', scheduleFrom: date + 'T17:17:00.000Z' };
+      // The API saves no start when the whole day is planned.
+      day = { ...day, version: 2, scheduleStatus: 'approved', scheduleFrom: scope === 'adjustment' ? date + 'T17:17:00.000Z' : null };
       return Response.json(day);
     }
     return Response.json({ id: 'proposal', result: {
@@ -532,14 +533,20 @@ it('recovers from a conflict when planning again', async () => {
   expect(review.queryByRole('button', { name: 'Generate schedule' })).toBeNull();
   await user.click(review.getByRole('button', { name: 'Plan again' }));
   expect(screen.getByLabelText<HTMLInputElement>('Plan again from minute').value).toBe('17');
+  if (scope === 'full day') {
+    fireEvent.change(screen.getByLabelText('Plan again from hour'), { target: { value: '8' } });
+    fireEvent.change(screen.getByLabelText('Plan again from minute'), { target: { value: '00' } });
+  }
   await user.click(screen.getByRole('button', { name: 'Plan again and save' }));
-  await screen.findByText('Schedule from 9:17 AM');
+  await screen.findByText('Schedule ready');
+  expect(screen.queryByText('Schedule from 9:17 AM') !== null).toBe(scope === 'adjustment');
+  expect(screen.queryByText(/Schedule from/) !== null).toBe(scope === 'adjustment');
   expect(screen.queryByRole('dialog')).toBeNull();
   const previews = request.mock.calls.filter(([path]) => String(path).endsWith('/schedule-preview'))
     .map(([, options]) => JSON.parse(String(options?.body)));
   expect(previews).toHaveLength(2);
   expect(previews[0]).toMatchObject({ scheduleFrom: date + 'T09:17:00-08:00' });
-  expect(previews[1]).toMatchObject({ scheduleFrom: date + 'T09:17:00-08:00' });
+  expect(previews[1]).toMatchObject({ scheduleFrom: date + (scope === 'adjustment' ? 'T09:17:00-08:00' : 'T08:00:00-08:00') });
 });
 
 it.each([
@@ -1238,4 +1245,75 @@ it('explains both jobs in the Plan again and Try a change dialogs', async () => 
   await user.click(screen.getByRole('button', { name: 'Try a change' }));
   expect(within(screen.getByRole('dialog', { name: 'Try a change' }))
     .getByText('See what moves before you decide. Nothing is saved until you choose Save changes.')).toBeTruthy();
+});
+
+const changed = 'This day changed. Plan again using the refreshed settings.';
+// The apply step finds that someone else changed the day, and the refreshed day keeps its status.
+function conflictOnce(scheduleStatus: 'approved' | 'draft') {
+  let day: DayPlan = { ...initialDay, scheduleStatus };
+  let applies = 0;
+  return setup((path) => {
+    if (path.endsWith('/schedule-apply')) {
+      applies += 1;
+      if (applies === 1) {
+        day = { ...day, version: 2 };
+        return Response.json({ message: 'Scheduling context changed.' }, { status: 409 });
+      }
+      day = { ...day, version: 3, scheduleStatus: 'approved' };
+      return Response.json(day);
+    }
+    return Response.json({ id: 'proposal', result: {
+      status: 'optimal', optimalityProven: true, inputVersion: day.version, assignments: [], unresolved: [], conflicts: [],
+    } });
+  }, () => day);
+}
+
+it('keeps the chosen time and says why when the day changed while planning again', async () => {
+  const { open, user, request } = conflictOnce('approved');
+  await open();
+  await user.click(await screen.findByRole('button', { name: 'Plan again' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Plan again' }));
+  fireEvent.change(dialog.getByLabelText('Plan again from minute'), { target: { value: '17' } });
+  await user.click(dialog.getByRole('button', { name: 'Plan again and save' }));
+  expect((await dialog.findByRole('alert')).textContent).toBe(changed);
+  expect(dialog.getByLabelText<HTMLInputElement>('Plan again from minute').value).toBe('17');
+  expect(screen.queryByRole('region', { name: 'Schedule needs review' })).toBeNull();
+  await user.click(dialog.getByRole('button', { name: 'Plan again and save' }));
+  await screen.findByText('Proven optimal schedule');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.queryByText(changed)).toBeNull();
+  const previews = request.mock.calls.filter(([path]) => String(path).endsWith('/schedule-preview'))
+    .map(([, options]) => (JSON.parse(String(options?.body)) as { expectedVersion: number }).expectedVersion);
+  expect(previews).toEqual([1, 2]);
+});
+
+it('drops the changed-day message when the Plan again dialog closes', async () => {
+  const { open, user } = conflictOnce('approved');
+  await open();
+  await user.click(await screen.findByRole('button', { name: 'Plan again' }));
+  await user.click(screen.getByRole('button', { name: 'Plan again and save' }));
+  await screen.findByRole('alert');
+  await user.click(screen.getByRole('button', { name: 'Close' }));
+  expect(screen.queryByText(changed)).toBeNull();
+});
+
+it('says why when the day changed while generating', async () => {
+  const { open, user } = conflictOnce('draft');
+  await open();
+  await user.click(await screen.findByRole('button', { name: 'Generate schedule' }));
+  const bar = within(screen.getByRole('region', { name: 'Schedule status' }));
+  await bar.findByText('This day changed. Generate again using the refreshed settings.');
+  await user.click(bar.getByRole('button', { name: 'Generate schedule' }));
+  await screen.findByText('Schedule ready');
+  expect(screen.queryByText(/This day changed/)).toBeNull();
+});
+
+it('renders no empty action row on another tab after a day could not be generated', async () => {
+  const { open, user } = setup((path) => path === '/api/medications' ? Response.json([]) : Response.json({ message: 'Failed.' }, { status: 500 }));
+  await open();
+  await user.click(await screen.findByRole('button', { name: 'Generate schedule' }));
+  await screen.findByRole('region', { name: 'Schedule needs review' });
+  await user.click(screen.getByRole('tab', { name: 'Medications' }));
+  screen.getByRole('region', { name: 'Schedule needs review' });
+  expect(document.querySelector('.schedule-jobs')).toBeNull();
 });

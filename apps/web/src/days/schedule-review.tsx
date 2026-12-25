@@ -114,7 +114,7 @@ export function useScheduleReview({ day: currentDay, archived, busy, onScheduleT
   const [completed, setCompleted] = useState<{ result: ScheduleResult; version: number } | null>(null);
   const [generating, setGenerating] = useState(false);
   const [adjusting, setAdjusting] = useState<{ trigger: HTMLElement; initial: string | undefined; attempted?: boolean } | null>(null);
-  const [attempt, setAttempt] = useState<{ version: number; scheduleFrom: string | undefined }>();
+  const [attempt, setAttempt] = useState<{ dayId: string; version: number; scheduleFrom: string | undefined }>();
   const [invalid, setInvalid] = useState(false);
   const [whatIf, setWhatIf] = useState<HTMLElement>();
   const write = useRecordWrite(refresh);
@@ -129,7 +129,7 @@ export function useScheduleReview({ day: currentDay, archived, busy, onScheduleT
 
   async function generate(scheduleFrom?: string) {
     if (changing) return;
-    setAttempt({ version: day.version, scheduleFrom });
+    setAttempt({ dayId: day.id, version: day.version, scheduleFrom });
     setCompleted(null);
     setGenerating(true);
     try {
@@ -162,19 +162,29 @@ export function useScheduleReview({ day: currentDay, archived, busy, onScheduleT
 
   const progress = generating && <p role="status">Generating schedule...</p>;
   const autoFailure = schedule.busy ? undefined : schedule.failure;
-  const manualFailure = attempt && (attempt.version === day.version || (write.error?.status === 409 && day.scheduleStatus === 'needs-review' && !autoFailure))
-    ? write.failure : '';
+  // After a conflict the refreshed day has a new version. A day in review reports it in its banner, any other day where the attempt was made.
+  const conflict = write.error?.status === 409;
+  const manualFailure = attempt && (conflict
+    ? day.scheduleStatus === 'needs-review' && (attempt.version === day.version || !autoFailure)
+    : attempt.version === day.version) ? write.failure : '';
   const manualResult = result && !saved ? result : null;
   const autoResult = autoFailure?.result?.inputVersion === day.version ? autoFailure.result : undefined;
   const problems = manualResult ?? (manualFailure ? undefined : autoResult);
   const needsReview = Boolean(manualFailure || problems || autoFailure || day.scheduleStatus === 'needs-review');
   const adjustmentReview = Boolean(adjusting?.attempted && (manualFailure || manualResult));
-  const stale = Boolean(manualFailure && write.error?.status === 409);
-  const message = stale ? `This day changed. ${draft ? 'Generate' : 'Plan'} again using the refreshed settings.` : manualFailure || (!manualResult && autoFailure?.message);
+  const stale = Boolean(manualFailure && conflict);
+  const changedMessage = `This day changed. ${draft ? 'Generate' : 'Plan'} again using the refreshed settings.`;
+  const changedNotice = conflict && attempt?.dayId === day.id && day.scheduleStatus !== 'needs-review' ? changedMessage : '';
+  const message = stale ? changedMessage : manualFailure || (!manualResult && autoFailure?.message);
 
   function openAdjustment(trigger: HTMLElement, initial = suggestedResume(day)) {
     setInvalid(false);
     setAdjusting({ trigger, initial });
+  }
+
+  function closeAdjustment() {
+    setAdjusting(null);
+    if (changedNotice) setAttempt(undefined);
   }
 
   function reviewSettings(target: ReviewTarget) {
@@ -199,7 +209,7 @@ export function useScheduleReview({ day: currentDay, archived, busy, onScheduleT
   const retryAutomatic = autoFailure && !autoFailure.fullDayRetry && (!autoFailure.result || autoResult?.status === 'search-limit');
   const manualReview = Boolean(manualFailure || manualResult);
 
-  const planAgain = !draft && <button type="button" className={stale ? 'primary' : undefined} disabled={changing}
+  const planAgain = !draft && <button type="button" className={stale || changedNotice ? 'primary' : undefined} disabled={changing}
     onClick={(event) => openAdjustment(event.currentTarget, manualReview ? attempt?.scheduleFrom : undefined)}>Plan again</button>;
 
   let reviewAction;
@@ -236,7 +246,7 @@ export function useScheduleReview({ day: currentDay, archived, busy, onScheduleT
         {timing && <Link className="nav-link" to={timingHref}>View timing conflicts</Link>}
         {!archived && reviewAction}
       </div>
-      {!archived && (onScheduleTab || manualFailure) && <div className="schedule-jobs mt-3">
+      {!archived && (onScheduleTab || (manualFailure && !draft)) && <div className="schedule-jobs mt-3">
         {onScheduleTab && tryChange()}
         {planAgain}
       </div>}
@@ -245,6 +255,7 @@ export function useScheduleReview({ day: currentDay, archived, busy, onScheduleT
       <div role="status" className="schedule-state">
         <strong>{day.scheduleStatus === 'approved' ? 'Schedule ready' : 'No schedule generated'}</strong>
         {draft && !archived && <p>{generateHint(day)}</p>}
+        {changedNotice && !adjusting && <p>{changedNotice}</p>}
         {day.scheduleFrom && <p>Schedule from {plannedTime(day.scheduleFrom, day.date, day.timezone)}</p>}
         {day.needsRefresh && <p>Inherited settings have changed. Review them in the Settings tab.</p>}
         {saved && <p>{result.optimalityProven ? 'Proven optimal schedule' : 'Best schedule found. The slots satisfy the rules.'}</p>}
@@ -257,7 +268,7 @@ export function useScheduleReview({ day: currentDay, archived, busy, onScheduleT
       </div>}
     </section>}
     {!adjusting && progress}
-    {adjusting && <DayDialog title="Plan again" trigger={adjusting.trigger} close={() => setAdjusting(null)} busy={generating}>
+    {adjusting && <DayDialog title="Plan again" trigger={adjusting.trigger} close={closeAdjustment} busy={generating}>
       <div className="record-summary schedule-recap">
         <strong>End of day remains {formatTime(day.medicationWindow.end)}.</strong>
         <p>{day.date} · {day.timezone}</p>
@@ -278,6 +289,7 @@ export function useScheduleReview({ day: currentDay, archived, busy, onScheduleT
             {qualifyingResult && <ScheduleIssues day={day} conflicts={qualifyingResult.conflicts} review={issueReview} />}
           </section>}
         </>}
+        {changedNotice && <p role="alert" className="error">{changedNotice}</p>}
         <button className={manualResult && adjustmentReview && manualResult.status !== 'search-limit' ? undefined : 'primary'} disabled={changing}>
           {adjustmentReview && retryManual ? 'Retry schedule update' : 'Plan again and save'}
         </button>
