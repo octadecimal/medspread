@@ -162,11 +162,12 @@ export function useScheduleReview({ day: currentDay, archived, busy, onScheduleT
 
   const progress = generating && <p role="status">Generating schedule...</p>;
   const autoFailure = schedule.busy ? undefined : schedule.failure;
-  // After a conflict the refreshed day has a new version. A day in review reports it in its banner, any other day where the attempt was made.
+  // A conflict speaks only about the day it met and the refreshed one. Any later save moves the version past both.
   const conflict = write.error?.status === 409;
-  const manualFailure = attempt && (conflict
-    ? day.scheduleStatus === 'needs-review' && (attempt.version === day.version || !autoFailure)
-    : attempt.version === day.version) ? write.failure : '';
+  const changedHere = conflict && attempt?.dayId === day.id
+    && (day.version === attempt.version || day.version === write.error?.currentVersion);
+  const manualFailure = attempt && (conflict ? changedHere && day.scheduleStatus === 'needs-review' : attempt.version === day.version)
+    ? write.failure : '';
   const manualResult = result && !saved ? result : null;
   const autoResult = autoFailure?.result?.inputVersion === day.version ? autoFailure.result : undefined;
   const problems = manualResult ?? (manualFailure ? undefined : autoResult);
@@ -174,7 +175,7 @@ export function useScheduleReview({ day: currentDay, archived, busy, onScheduleT
   const adjustmentReview = Boolean(adjusting?.attempted && (manualFailure || manualResult));
   const stale = Boolean(manualFailure && conflict);
   const changedMessage = `This day changed. ${draft ? 'Generate' : 'Plan'} again using the refreshed settings.`;
-  const changedNotice = conflict && attempt?.dayId === day.id && day.scheduleStatus !== 'needs-review' ? changedMessage : '';
+  const changedNotice = changedHere && day.scheduleStatus !== 'needs-review' ? changedMessage : '';
   const message = stale ? changedMessage : manualFailure || (!manualResult && autoFailure?.message);
 
   function openAdjustment(trigger: HTMLElement, initial = suggestedResume(day)) {
@@ -184,7 +185,7 @@ export function useScheduleReview({ day: currentDay, archived, busy, onScheduleT
 
   function closeAdjustment() {
     setAdjusting(null);
-    if (changedNotice) setAttempt(undefined);
+    if (conflict) setAttempt(undefined);
   }
 
   function reviewSettings(target: ReviewTarget) {

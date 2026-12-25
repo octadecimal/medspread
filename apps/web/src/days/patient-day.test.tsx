@@ -357,7 +357,7 @@ it('blocks infeasible results and requires another generate after a stale respon
       applies += 1;
       if (applies === 1) {
         day = { ...day, version: 2, scheduleStatus: 'needs-review' };
-        return Response.json({ message: 'Scheduling context changed.' }, { status: 409 });
+        return Response.json({ message: 'Scheduling context changed.', currentVersion: 2 }, { status: 409 });
       }
       day = { ...day, version: 3, scheduleStatus: 'approved' };
       return Response.json(day);
@@ -1248,16 +1248,16 @@ it('explains both jobs in the Plan again and Try a change dialogs', async () => 
 });
 
 const changed = 'This day changed. Plan again using the refreshed settings.';
-// The apply step finds that someone else changed the day, and the refreshed day keeps its status.
-function conflictOnce(scheduleStatus: 'approved' | 'draft') {
+// The apply step finds that someone else changed the day.
+function conflictOnce(scheduleStatus: 'approved' | 'draft', refreshed: DayPlan['scheduleStatus'] = scheduleStatus) {
   let day: DayPlan = { ...initialDay, scheduleStatus };
   let applies = 0;
   return setup((path) => {
     if (path.endsWith('/schedule-apply')) {
       applies += 1;
       if (applies === 1) {
-        day = { ...day, version: 2 };
-        return Response.json({ message: 'Scheduling context changed.' }, { status: 409 });
+        day = { ...day, version: 2, scheduleStatus: refreshed };
+        return Response.json({ message: 'Scheduling context changed.', currentVersion: 2 }, { status: 409 });
       }
       day = { ...day, version: 3, scheduleStatus: 'approved' };
       return Response.json(day);
@@ -1316,4 +1316,50 @@ it('renders no empty action row on another tab after a day could not be generate
   await user.click(screen.getByRole('tab', { name: 'Medications' }));
   screen.getByRole('region', { name: 'Schedule needs review' });
   expect(document.querySelector('.schedule-jobs')).toBeNull();
+});
+
+async function saveTrial(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('button', { name: 'Try a change' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Try a change' }));
+  await user.click(dialog.getByRole('checkbox'));
+  await user.click(dialog.getByRole('button', { name: 'Preview schedule' }));
+  await user.click(await dialog.findByRole('button', { name: 'Save changes' }));
+  await screen.findByText('Schedule ready');
+}
+
+it('drops the changed-day message once the day is saved through Try a change', async () => {
+  const { open, user } = conflictOnce('draft');
+  await open();
+  await user.click(await screen.findByRole('button', { name: 'Generate schedule' }));
+  await screen.findByText('This day changed. Generate again using the refreshed settings.');
+  await saveTrial(user);
+  expect(screen.queryByText(/This day changed/)).toBeNull();
+  const again = screen.getByRole('button', { name: 'Plan again' });
+  expect(again.classList.contains('primary')).toBe(false);
+  await user.click(again);
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('keeps the review but drops the message on close, and shows none after the day is resolved', async () => {
+  const { open, user } = conflictOnce('approved', 'needs-review');
+  await open();
+  await user.click(await screen.findByRole('button', { name: 'Plan again' }));
+  await user.click(screen.getByRole('button', { name: 'Plan again and save' }));
+  await screen.findAllByText(changed);
+  await user.click(screen.getByRole('button', { name: 'Close' }));
+  const review = within(screen.getByRole('region', { name: 'Schedule needs review' }));
+  expect(screen.queryByText(changed)).toBeNull();
+  review.getByRole('button', { name: 'Recalculate all remaining doses' });
+  await saveTrial(user);
+  expect(screen.queryByText(/This day changed/)).toBeNull();
+});
+
+it('shows no changed-day message after a day in review is saved another way', async () => {
+  const { open, user } = conflictOnce('draft', 'needs-review');
+  await open();
+  await user.click(await screen.findByRole('button', { name: 'Generate schedule' }));
+  await screen.findByText('This day changed. Plan again using the refreshed settings.');
+  await saveTrial(user);
+  expect(screen.queryByText(/This day changed/)).toBeNull();
+  expect(screen.getByRole('button', { name: 'Plan again' }).classList.contains('primary')).toBe(false);
 });
