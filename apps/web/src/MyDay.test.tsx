@@ -548,3 +548,14 @@ it('adds no empty schedule or medication claim when a day in review has nothing 
   expect(screen.queryByRole('region', { name: 'Today’s schedule' })).toBeNull();
   expect(screen.queryByText(/No items to display|medication today/)).toBeNull();
 });
+
+it('leaves a delayed dose’s withheld time out of the day overview', async () => {
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(Response.json(inReview([
+    { ...delayedInReview, id: 'given', name: 'Given medication', status: 'given', scheduledAt: '2026-11-24T08:00:00Z',
+      occurredAt: '2026-11-24T09:00:00Z' },
+    delayedInReview,
+  ]))));
+  render(<MyDay />);
+  const overview = await screen.findByRole('img');
+  expect(overview.getAttribute('aria-label')).toMatch(/1 timed dose, .*0 without a planned slot/);
+});
