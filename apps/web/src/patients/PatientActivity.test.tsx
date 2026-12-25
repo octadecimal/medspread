@@ -14,11 +14,13 @@ const meal = {
 };
 
 afterEach(() => {
-  cleanup();
+  vi.useRealTimers(); cleanup();
   vi.unstubAllGlobals();
 });
 
 it('shows ordered records, separates actual time from recording time, and opens the exact linked request', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(date + 'T22:00:00Z'));
   const user = userEvent.setup();
   const fetch = vi.fn<typeof globalThis.fetch>(async (input) => {
     const path = String(input);
@@ -55,8 +57,8 @@ it('shows ordered records, separates actual time from recording time, and opens 
   expect(activity.getByRole('heading', { name: 'Wednesday, November 25, 2026' })).toBeTruthy();
   const correction = within(rows[0]!);
   expect(correction.getByText('Given')).toBeTruthy();
-  expect(correction.getByText(/Actual time/).textContent).toContain('2026-11-25 5:00:00 AM');
-  expect(correction.getByText(/Recorded/).textContent).toContain('2026-11-25 6:15:00 AM');
+  expect(correction.getByText(/Actual time/).textContent).toContain('Nov 25, 5:00 AM');
+  expect(correction.getByText(/Recorded/).textContent).toContain('Nov 25, 6:15 AM');
   expect(correction.getByRole('link', { name: 'Open dose record' }).getAttribute('href'))
     .toBe('/patients/example/schedule?date=' + date + '#dose-dose');
   expect(within(rows[1]!).getByRole('link', { name: 'Open patient schedule' }).getAttribute('href'))

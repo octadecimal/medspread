@@ -4,7 +4,7 @@ import type { AdministrationStatus, CareRequest, HandoffCorrection, Patient, Pat
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { LoadError, useResource } from './catalog/resource';
-import { ClinicTimeField, clinicTimestamp, plannedTime, sameTimeZone } from './days/clinic-time';
+import { ClinicTimeField, plannedTime, readableTimestamp, sameTimeZone } from './days/clinic-time';
 import { useDayRefresh } from './days/day-refresh';
 import { clinicDate } from './days/day-store';
 import { doseHeadingId } from './days/dose-checklist';
@@ -18,7 +18,7 @@ const outcomes: Record<AdministrationStatus, string> = {
 };
 
 function Timestamp({ instant, timezone }: { instant: string; timezone: string }) {
-  return <time dateTime={instant}>{clinicTimestamp(instant, timezone, true)}</time>;
+  return <time dateTime={instant}>{readableTimestamp(instant, timezone)}</time>;
 }
 
 function Corrections({ since, timezone }: { since: string; timezone: string }) {

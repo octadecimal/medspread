@@ -169,6 +169,8 @@ it('expands another day by keyboard and exposes unrecorded outcomes without a st
 });
 
 it('summarizes delayed, cancelled and cross-date doses without misleading plot markers', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2024-03-11T12:00:00Z'));
   const user = userEvent.setup();
   const date = '2024-03-10';
   const obligation = day.obligations[0]!;
@@ -192,7 +194,7 @@ it('summarizes delayed, cancelled and cross-date doses without misleading plot m
   await user.click(toggle);
   expect(sunday.getByText('Cancelled')).toBeTruthy();
   expect(sunday.getByText(/Nonexistent local start/)).toBeTruthy();
-  expect(sunday.getByText(/2024-03-11 12:15 AM/)).toBeTruthy();
+  expect(sunday.getByText(/Mar 11, 12:15 AM/)).toBeTruthy();
 });
 
 it('summarizes a first plan after an empty day in one line with the number of medications and events', async () => {

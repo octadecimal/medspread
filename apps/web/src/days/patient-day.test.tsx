@@ -282,7 +282,7 @@ it('orders planned doses by instant and keeps repeated local times distinguishab
   const { open } = setup(() => Response.json(null, { status: 404 }), () => day);
   await open();
   const list = within(await screen.findByRole('region', { name: 'Daily timeline' }));
-  const planned = ['2026-10-31 11:30 PM -07:00', '1:30 AM -07:00', '1:30 AM -08:00', '2:00 AM'];
+  const planned = ['Oct 31, 11:30 PM', '1:30 AM -07:00', '1:30 AM -08:00', '2:00 AM'];
   expect(list.getAllByText(/^(Planned|Unscheduled)/).map(({ textContent }) => textContent))
     .toEqual([...planned.map((at) => 'Planned ' + at), 'Unscheduled']);
   const timeline = within(screen.getByRole('region', { name: 'Daily timeline' }));
@@ -762,8 +762,8 @@ it('shows the clinic date of a cross-day actual and keeps a legacy Given badge',
   const { open } = setup(() => Response.json(null, { status: 404 }), () => day);
   await open();
   const view = within(await screen.findByRole('region', { name: 'Daily timeline' }));
-  expect(view.getByText('2026-11-25 12:00 AM -08:00').closest('.status-tag')?.textContent)
-    .toBe('Given at 2026-11-25 12:00 AM -08:00');
+  expect(view.getByText('Nov 25, 12:00 AM').closest('.status-tag')?.textContent)
+    .toBe('Given at Nov 25, 12:00 AM');
   expect(view.getByText('Given', { exact: true })).toBeTruthy();
   expect(screen.queryByText('Last given')).toBeNull();
 });
@@ -1043,7 +1043,7 @@ it('sets a dose time using the chosen offset and restores automatic scheduling',
   expect(writes).toHaveLength(0);
   await user.selectOptions(offset, '-08:00');
   await user.click(dialog.getByRole('button', { name: 'Save time' }));
-  await screen.findByText('Time set for 2026-11-01 1:30 AM -08:00');
+  await screen.findByText('Time set for Nov 1, 1:30 AM -08:00');
   const editPin = screen.getByRole('button', { name: 'Edit dose time' });
   expect(screen.getByTitle('Edit dose time')).toBe(editPin);
   expect(document.activeElement).toBe(editPin);

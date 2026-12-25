@@ -16,6 +16,22 @@ export function clinicTimestamp(instant: string, timezone: string, exact = false
   return local.toPlainDate().toString() + ' ' + formatTime(time) + ' ' + local.offset;
 }
 
+// A clinic-local date and time to read. The offset shows only when the clock repeats that time.
+export function readableTimestamp(instant: string, timezone: string) {
+  const local = zonedAt(instant, timezone);
+  const date = local.toPlainDate();
+  const day = date.toLocaleString('en-US', {
+    month: 'short', day: 'numeric', ...date.year !== Temporal.Now.zonedDateTimeISO(timezone).year && { year: 'numeric' },
+  });
+  return day + ', ' + clockLabel(local);
+}
+
+function clockLabel(local: Temporal.ZonedDateTime) {
+  const time = local.toPlainTime().toString({ smallestUnit: 'minute' });
+  const repeated = clinicOccurrences(local.toPlainDate().toString() + 'T' + time, local.timeZoneId).length > 1;
+  return repeated ? formatTime(time) + ' ' + local.offset : formatTime(time);
+}
+
 export function clinicOccurrences(value: string, timezone: string) {
   try {
     const local = Temporal.PlainDateTime.from(value);
@@ -29,10 +45,7 @@ export function clinicOccurrences(value: string, timezone: string) {
 
 export function plannedTime(instant: string, date: string, timezone: string) {
   const local = zonedAt(instant, timezone);
-  if (local.toPlainDate().toString() !== date) return clinicTimestamp(instant, timezone);
-  const time = local.toPlainTime().toString({ smallestUnit: 'minute' });
-  const label = formatTime(time);
-  return clinicOccurrences(date + 'T' + time, timezone).length > 1 ? label + ' ' + local.offset : label;
+  return local.toPlainDate().toString() === date ? clockLabel(local) : readableTimestamp(instant, timezone);
 }
 
 export function ClinicTimeField({ label, timezone, initial, date, dateLabel = 'Given date', step = date ? 1800 : 0.001, name = 'clinicTimestamp' }: {

@@ -299,7 +299,7 @@ it('aligns directory clocks across a 25-hour clinic day and extends every row fo
     .map(image => parseFloat(image.querySelector<HTMLElement>('.spread-now')?.style.left ?? ''));
   expect(positions()).toEqual([10, 10]);
   await user.click(screen.getByRole('button', { name: 'Retry dose summary for Third' }));
-  await screen.findByRole('img', { name: /Planned placement at 2026-10-31 11:00 PM/ });
+  await screen.findByRole('img', { name: /Planned placement at Oct 31, 11:00 PM/ });
   expect(positions()).toHaveLength(3);
   for (const position of positions()) expect(position).toBeCloseTo(100 * 3.5 / 26);
 });

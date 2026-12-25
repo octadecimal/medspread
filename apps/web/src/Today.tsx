@@ -14,6 +14,7 @@ import { clinicDate } from './days/day-store';
 import { RecordOutcome, type OutcomeSelection } from './days/record-outcome';
 import { doseHeadingId } from './days/dose-checklist';
 import { summarizeDoses } from './days/dose-summary';
+import { formatDuration } from './time';
 import { UnrecordedNotice } from './days/unrecorded';
 import { patientUrl } from './patients/patient-tabs';
 
@@ -202,8 +203,7 @@ type Review = ReturnType<typeof reviewDays>;
 
 function relativeTime(ms: number) {
   const minutes = Math.ceil(ms / 60000);
-  const hours = Math.floor(minutes / 60);
-  return minutes === 0 ? 'Now' : 'in ' + [hours && hours + ' h', minutes % 60 && minutes % 60 + ' min'].filter(Boolean).join(' ');
+  return minutes === 0 ? 'Now' : 'in ' + formatDuration(minutes);
 }
 
 function Avatar({ patient }: { patient: Patient }) {
@@ -221,7 +221,7 @@ function ClinicDay({ review, clinic, date, now }: {
   const { late, given, total, next, roundSize, dots, incomplete, excludedAtNext, excludedElsewhere } = review;
   const roundLabel = incomplete ? 'next known round' : excludedAtNext || excludedElsewhere ? 'next approved round' : 'next round';
   const emptyLabel = incomplete ? 'Next round unknown' : excludedElsewhere ? 'No approved round' : 'No next round';
-  const [time, ...suffix] = next ? plannedTime(next.at, date, clinic.timezone).split(' ') : [];
+  const [time, ...suffix] = next ? plannedTime(next.at, date, clinic.timezone).split(/ (?=[AP]M)/) : [];
   const timed = dots.filter(dot => Number.isFinite(dot.when)).length;
   const omitted = total - timed;
   const [chartOpen, setChartOpen] = useState(false);
@@ -283,7 +283,7 @@ function Attention({ row, date, timezone, now, locked, record, extra }: {
         const title = dose.name + ' · Dose ' + dose.ordinal;
         return <li key={dose.id}>
           <span>{title} · planned <time dateTime={dose.at}>{time}</time></span>
-          <span className="status-tag" data-status="delayed">{Math.floor((now - dose.when) / 60000) || '<1'} min</span>
+          <span className="status-tag" data-status="delayed">{formatDuration(Math.floor((now - dose.when) / 60000))}</span>
           <button type="button" className="nav-link today-record" data-record={dose.id} disabled={locked}
             aria-label={'Record · ' + patient.name + ' · ' + title + ' · ' + time}
             onClick={(event) => record(patient, dose.id, event.currentTarget)}>Record</button>

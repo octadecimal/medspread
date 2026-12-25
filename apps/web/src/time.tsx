@@ -6,6 +6,13 @@ export function formatTime(time: string) {
   return (hour % 12 || 12) + time.slice(2) + (hour < 12 ? ' AM' : ' PM');
 }
 
+// Elapsed or remaining time in whole minutes. Callers choose how to round and what to say at zero.
+export function formatDuration(minutes: number) {
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return [hours && hours + ' h', rest && rest + ' min'].filter(Boolean).join(' ') || '<1 min';
+}
+
 export function formatWindow({ start, end }: Readonly<LocalWindow>) {
   return formatTime(start) + ' – ' + formatTime(end);
 }

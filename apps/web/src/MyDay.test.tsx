@@ -132,8 +132,8 @@ it('includes the clinic date for an unscheduled Given carried in from a differen
   await act(async () => { render(<MyDay />); });
   const carried = within(screen.getByRole('listitem', { name: 'Carried medication' }));
   expect(carried.getByText('Unscheduled')).toBeTruthy();
-  expect(carried.getByText('2026-11-24 12:00 AM -08:00').closest('.status-tag')?.textContent)
-    .toBe('Given at 2026-11-24 12:00 AM -08:00');
+  expect(carried.getByText('Nov 24, 12:00 AM').closest('.status-tag')?.textContent)
+    .toBe('Given at Nov 24, 12:00 AM');
 });
 
 it.each(['pending', 'delayed'] as const)('keeps an overdue %s dose on the rail only until resolved', async (status) => {

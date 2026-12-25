@@ -3,7 +3,7 @@ import { Temporal } from '@js-temporal/polyfill';
 import { Fragment } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { LoadError, useResource } from '../catalog/resource';
-import { clinicTimestamp } from '../days/clinic-time';
+import { readableTimestamp } from '../days/clinic-time';
 import { clinicDate } from '../days/day-store';
 import { doseHeadingId, statusLabels } from '../days/dose-checklist';
 import { requestRowId, requestStatusLabel, visitationRowId, visitationSummary, VisitorDetails } from '../requests/RequestList';
@@ -63,8 +63,8 @@ function ActivityRow({ entry, patientId, timezone }: { entry: PatientActivityEnt
     {entry.kind === 'message-request' && <p className="patient-activity-note">{entry.message}</p>}
     <footer>
       <div className="muted">
-        {dose && entry.occurredAt && <p>Actual time <time dateTime={entry.occurredAt}>{clinicTimestamp(entry.occurredAt, zone, true)}</time></p>}
-        <p>{request ? 'Requested' : 'Recorded'} <time dateTime={entry.recordedAt}>{clinicTimestamp(entry.recordedAt, zone, true)}</time>
+        {dose && entry.occurredAt && <p>Actual time <time dateTime={entry.occurredAt}>{readableTimestamp(entry.occurredAt, zone)}</time></p>}
+        <p>{request ? 'Requested' : 'Recorded'} <time dateTime={entry.recordedAt}>{readableTimestamp(entry.recordedAt, zone)}</time>
           {dose && entry.staffDisplayName && ' · ' + entry.staffDisplayName}</p>
       </div>
       <Link className="patient-activity-link" to={link}>

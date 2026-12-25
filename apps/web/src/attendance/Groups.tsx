@@ -6,6 +6,7 @@ import { groupAttendanceStatuses, type GroupAttendance, type GroupAttendanceStat
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { LoadError, useResource } from '../catalog/resource';
+import { sameTimeZone } from '../days/clinic-time';
 import { clinicDate, useRecordWrite } from '../days/day-store';
 import { patientUrl } from '../patients/patient-tabs';
 import { formatTime } from '../time';
@@ -24,7 +25,7 @@ function isClinicDate(date: string) {
   }
 }
 
-function Roster({ date }: { date: string }) {
+function Roster({ date, clinicZone }: { date: string; clinicZone: string | undefined }) {
   const resource = useResource<GroupSession[]>('/staff/groups?date=' + date, []);
   const write = useRecordWrite(resource.retry);
   const [notice, setNotice] = useState('');
@@ -60,7 +61,8 @@ function Roster({ date }: { date: string }) {
       {sessions.map((session) => <details className="card groups-session" key={session.id}>
         <summary>
           <span className="groups-time"><time dateTime={session.startTime}>{formatTime(session.startTime)}</time>{' '}
-            <span className="muted">{session.durationMinutes} min · {session.timezone}</span>
+            <span className="muted">{session.durationMinutes} min
+              {(!clinicZone || !sameTimeZone(clinicZone, session.timezone)) && ' · ' + session.timezone}</span>
           </span>
           <strong>{session.name}</strong>
         </summary>
@@ -91,8 +93,9 @@ function Roster({ date }: { date: string }) {
 export function Groups() {
   const [params, setParams] = useSearchParams();
   const routeDate = params.get('date');
-  const settings = useClinicSettings(routeDate === null);
-  const timezone = settings.data.get({ noproxy: true })?.timezone;
+  const settings = useClinicSettings();
+  // While settings load or after a failure, each group keeps its own timezone line.
+  const timezone = settings.loading.get() || settings.failure.get() ? undefined : settings.data.get({ noproxy: true })?.timezone;
   const date = routeDate ?? (timezone ? clinicDate(timezone, new Date()) : '');
   const valid = isClinicDate(date) && params.getAll('date').length <= 1;
   const heading = useRef<HTMLHeadingElement>(null);
@@ -109,7 +112,7 @@ export function Groups() {
           onChange={(event) => { if (isClinicDate(event.target.value)) setParams({ date: event.target.value }); }} />
       </label>
     </div>
-    {valid ? <Roster key={date} date={date} />
+    {valid ? <Roster key={date} date={date} clinicZone={timezone} />
       : routeDate !== null ? <p role="alert" className="error">Choose a valid clinic date.</p>
         : settings.loading.get() ? <p role="status">Loading clinic settings…</p>
           : settings.failure.get() && <LoadError message={settings.failure.get()} retry={settings.retry} />}

@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
-import { TimeField } from './time';
+import { formatDuration, TimeField } from './time';
 
 afterEach(cleanup);
 
@@ -92,4 +92,9 @@ it('accepts optional blanks, blocks partial entry and retains precision until a 
   expect(changed).toHaveBeenLastCalledWith('05:03');
   await user.click(save);
   expect(written[1]?.get('actual')).toBe('05:03');
+});
+
+it('reads durations in hours and minutes', () => {
+  expect([0, 1, 59, 60, 61, 350, 805, 1440, 1505].map(formatDuration)).toEqual(
+    ['<1 min', '1 min', '59 min', '1 h', '1 h 1 min', '5 h 50 min', '13 h 25 min', '24 h', '25 h 5 min']);
 });

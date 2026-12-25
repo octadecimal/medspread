@@ -92,7 +92,7 @@ it('opens from Today and uses a prior clinic date when reviewing an overnight sh
   expect(corrections.getByText('Medication details unavailable · Dose 2')).toBeTruthy();
   expect(corrections.getByRole('link', { name: patient.name }).getAttribute('href'))
     .toBe('/patients/patient-1/schedule?date=2026-11-24#dose-dose-1');
-  expect(corrections.getByText(/Given/).textContent).toContain('10:00:00 PM');
+  expect(corrections.getByText(/Given/).textContent).toContain('10:00 PM');
   expect(corrections.getByText(/Missed/)).toBeTruthy();
   const schedules = within(screen.getByRole('region', { name: 'Schedules needing review' }));
   expect(schedules.getByRole('link', { name: patient.name }).getAttribute('href')).toBe('/patients/patient-1/schedule?date=' + currentDate);
@@ -109,7 +109,7 @@ it('keeps the applied shift start when a new start is invalid or in the future',
   const apply = await screen.findByRole('button', { name: 'Apply shift start' });
   const date = screen.getByLabelText('Shift start date');
   const corrections = within(screen.getByRole('region', { name: 'Corrected outcomes' }));
-  const cutoff = await corrections.findByText('2026-11-25 12:00:00 AM -08:00');
+  const cutoff = await corrections.findByText('Nov 25, 12:00 AM');
   fireEvent.change(date, { target: { value: '' } });
   fireEvent.submit(apply.closest('form')!);
   expect((await screen.findByRole('alert')).textContent).toBe('Choose a valid shift start date and time.');
@@ -146,13 +146,13 @@ it('moves schedule review to the new clinic day and includes missing schedules a
 it('refreshes the clinic timezone and preserves the selected cutoff instant when the clinic date changes', async () => {
   const { setTimezone } = setup('/staff/handoff');
   await screen.findByText('No corrections recorded since the selected start.');
-  expect(screen.getByText('2026-11-25 12:00:00 AM -08:00').getAttribute('dateTime')).toBe('2026-11-25T08:00:00Z');
+  expect(screen.getByText('Nov 25, 12:00 AM').getAttribute('dateTime')).toBe('2026-11-25T08:00:00Z');
   setTimezone('Pacific/Kiritimati');
   await userEvent.setup().click(screen.getByRole('button', { name: 'Refresh handoff' }));
 
   const clinicTime = await screen.findByText('Clinic time · Pacific/Kiritimati');
   expect(clinicTime).toBeTruthy();
-  expect(screen.getByText('2026-11-25 10:00:00 PM +14:00').getAttribute('dateTime')).toBe('2026-11-25T08:00:00Z');
+  expect(screen.getByText('Nov 25, 10:00 PM').getAttribute('dateTime')).toBe('2026-11-25T08:00:00Z');
   expect(screen.getByLabelText<HTMLInputElement>('Shift start time hour').value).toBe('10');
   expect(screen.getByLabelText<HTMLSelectElement>('Shift start time AM/PM').value).toBe('PM');
   const schedules = within(screen.getByRole('region', { name: 'Schedules needing review' }));
