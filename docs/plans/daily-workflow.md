@@ -353,44 +353,18 @@ setting. Run the staff Today cases in `visual-accessibility`.
 
 ### Slice 9: Hand over yesterday's unrecorded doses
 
-- **Status:** in progress
+- **Status:** merged in #36
 - **Merge:** after testing
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/medspread/pull/29 (61c6459854dfad719dd6c302375014d662f89cb2) on Dec 23, 2026.
+Shift handoff lists the previous clinic day's pending and delayed doses, and
+Today shows one line with their count and a link to rounds for that date. Each
+dose links to the patient's schedule, and staff record it there or in rounds.
 
-**Outcome** Doses from the previous clinic day with no outcome stay visible
-until staff record one.
+Rules:
 
-**Changes for members** Shift handoff has a section for yesterday's unrecorded
-doses. Today shows one line with the count and a link to rounds for that date.
-
-The slice covers:
-
-- Reading the previous clinic day from the existing summaries endpoint. List
-  pending and delayed doses by patient (Decision 6), including doses with no
-  planned time on a day that was never generated. Leave out cancelled doses,
-  archived patients, and doses received on another date.
-- Links, not a dialog. Each dose links to its place on the patient's schedule,
-  as corrections do, and the section links to rounds for that date, where staff
-  record outcomes.
-- Only the previous clinic day, whatever shift start is chosen. Older days stay
-  in the patient's Week tab.
-- A separate message when yesterday can't be loaded, or when some patients come
-  back as "Schedule unavailable". Neither may look like nothing was missed, on
-  Shift handoff or on Today.
-- Leaving **Given at** empty when the dose belongs to an earlier clinic day. The
-  dialog now fills in the current time of day on the earlier date, which would
-  save a wrong time if nobody noticed.
-
-Recording a dose from yesterday that was given after midnight is not possible in
-the dialog today, and this slice doesn't add it.
-
-**Verify** Component tests cover each status, a day not generated, an empty
-list, a failed load, one unavailable patient, the days around both clock
-changes, and the empty time field. Add a `patient-day` journey that leaves a
-dose unrecorded, crosses midnight, and follows the Shift handoff link to record
-it in rounds. Run the staff Today case in `visual-accessibility`, and give it a
-response for the previous day.
+- Never show a day that could not be read in full as having nothing missed.
+- When a dose belongs to an earlier clinic day, **Given at** starts empty unless
+  a recorded time exists. Don't fill in the current time of day.
 
 ### Slice 10: Simpler schedule actions
 
