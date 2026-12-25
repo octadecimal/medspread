@@ -281,7 +281,8 @@ it('returns only the signed-in patient’s clinic day, publishing fresh approved
 
 // Each case leaves the clinic day with a delayed dose whose planned time has not been reviewed.
 it.each([
-  'a changed medication', 'a changed window', 'a pin', 'a day not generated', 'a different timezone', 'no day',
+  'a changed medication', 'a changed day window', 'a changed clinic window', 'a changed patient window', 'a pin',
+  'a day not generated', 'a different timezone', 'no day',
 ])('keeps events and recorded doses, and no planned time, during a review: %s', async (change) => {
   const now = vi.spyOn(Date, 'now').mockReturnValue(Date.parse(date + 'T16:30:00.000Z'));
   const staff = await staffSession(app);
@@ -308,24 +309,56 @@ it.each([
     .send({ name: 'Other private meeting', startTime: '12:00', durationMinutes: 20 }).expect(201);
   await create('Other person', 'Other private meeting', privateMeeting.id);
 
-  let day = draft;
-  if (change !== 'a day not generated' && change !== 'no day') {
-    const { body: proposal } = await staff.post('/api/days/' + day.id + '/schedule-preview').send(write(day.version)).expect(201);
-    day = (await staff.post('/api/days/' + day.id + '/schedule-apply')
-      .send({ ...write(day.version), proposalId: proposal.id }).expect(200)).body;
-  }
+  const approve = async (version: number): Promise<DayPlan> => {
+    const { body: proposal } = await staff.post('/api/days/' + draft.id + '/schedule-preview').send(write(version)).expect(201);
+    return (await staff.post('/api/days/' + draft.id + '/schedule-apply')
+      .send({ ...write(version), proposalId: proposal.id }).expect(200)).body;
+  };
+  const generated = change !== 'a day not generated' && change !== 'no day';
+  let day = generated ? await approve(draft.version) : draft;
   const [delayed, later] = day.obligations.toSorted((a, b) => a.ordinal - b.ordinal);
   const { body: saved } = await staff.post('/api/doses/' + delayed!.id + '/events')
     .send({ ...write(day.version), status: 'delayed' }).expect(201);
-  const version: number = saved.ownerDayVersion;
+  let version: number = saved.ownerDayVersion;
+
+  const session = request.agent(app.getHttpServer());
+  await session.post('/api/auth/login').send({ username: patient.username, password: 'test' }).expect(200);
+  const { manager } = app.get(DataSource);
+  const withheld: string[] = [];
+  const reminderTimes = [Date.parse(date + 'T18:50:00Z')];
+  // Reload the patient, as the reminder service does, so a changed patient window counts.
+  const reminders = async () => {
+    const active = await manager.findOneByOrFail(PatientEntity, { id: patient.id });
+    return (await Promise.all(reminderTimes.map((at) => readNotificationCandidates(manager, active, at)))).flat();
+  };
+  if (generated) {
+    // Approve again, so only the change under test withholds the delayed dose's new planned time.
+    day = await approve(version);
+    version = day.version;
+    withheld.push(...day.obligations.map(({ currentPlannedAt }) => currentPlannedAt!));
+    const planned = day.obligations.find(({ id }) => id === delayed!.id)!;
+    expect(planned).toMatchObject({ status: 'delayed', currentPlannedAt: expect.any(String) });
+    const { body: before } = await session.get(dayUrl).expect(200);
+    expect(before.scheduleStatus).toBe('approved');
+    expect(before.items).toContainEqual(expect.objectContaining({
+      id: delayed!.id, status: 'delayed', scheduledAt: planned.currentPlannedAt,
+    }));
+    reminderTimes.push(Date.parse(planned.currentPlannedAt!) - 10 * 60_000);
+    expect((await reminders()).map(({ kind }) => kind)).toEqual(expect.arrayContaining(['group', 'medication']));
+  }
 
   if (change === 'a changed medication') {
     await staff.put(path + '/regimen/' + date).send({
       ...write(patient.version + 2), medicationId: medication.id, value: { ...rules, fixedTimes: ['09:00', '16:00'] },
     }).expect(200);
-  } else if (change === 'a changed window') {
+  } else if (change === 'a changed day window') {
     await staff.put(path + '/days/' + date)
       .send({ ...write(version), kind: 'window', value: { start: '08:30', end: '18:00' } }).expect(200);
+  } else if (change === 'a changed clinic window') {
+    await staff.put('/api/clinic-settings').send({ timezone, medicationWindow: { start: '08:30', end: '18:00' } }).expect(200);
+  } else if (change === 'a changed patient window') {
+    await staff.put(path)
+      .send({ ...write(patient.version + 2), name: patient.name, medicationWindow: { start: '08:30', end: '18:00' } }).expect(200);
   } else if (change === 'a pin') {
     await staff.put('/api/days/' + day.id + '/doses/' + later!.id + '/pin')
       .send({ ...write(version), pinnedAt: date + 'T23:30:00.000Z' }).expect(200);
@@ -336,7 +369,7 @@ it.each([
     now.mockReturnValue(Date.parse('2099-01-03T16:30:00.000Z'));
   }
 
-  const session = request.agent(app.getHttpServer());
+  // The clock may have moved to the next day, which needs a new sign-in.
   await session.post('/api/auth/login').send({ username: patient.username, password: 'test' }).expect(200);
   const { body } = await session.get(dayUrl).expect(200);
   const hasEvents = change !== 'a different timezone' && change !== 'no day';
@@ -352,10 +385,10 @@ it.each([
       status: 'delayed', scheduledAt: null, occurredAt: null, windowEndAt: null,
     }]),
   ]);
-  expect(JSON.stringify(body)).not.toMatch(/T(17:00|23:00|23:30|00:00)|Other/);
-  const { manager } = app.get(DataSource);
-  const activePatient = await manager.findOneByOrFail(PatientEntity, { id: patient.id });
-  expect(await readNotificationCandidates(manager, activePatient, Date.parse(date + 'T22:55:00Z'))).toEqual([]);
+  const response = JSON.stringify(body);
+  for (const time of withheld) expect(response).not.toContain(time);
+  expect(response).not.toContain('Other');
+  expect(await reminders()).toEqual([]);
 });
 
 it('uses stable IDs for single meetings and targets each repeated meeting at the correct offset', async () => {

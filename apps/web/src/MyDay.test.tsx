@@ -559,3 +559,17 @@ it('leaves a delayed dose’s withheld time out of the day overview', async () =
   const overview = await screen.findByRole('img');
   expect(overview.getAttribute('aria-label')).toMatch(/1 timed dose, .*0 without a planned slot/);
 });
+
+it('counts only genuinely unscheduled doses as unplanned on a day in another timezone', async () => {
+  const given = { ...delayedInReview, status: 'given', occurredAt: '2026-11-24T09:00:00Z' } as const;
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(Response.json({
+    date: '2026-11-24', timezone: 'UTC', scheduleStatus: 'unavailable', items: [
+      { ...given, id: 'timed', name: 'Timed medication', scheduledAt: '2026-11-24T08:00:00Z' },
+      { ...given, id: 'unscheduled', name: 'Unscheduled medication' },
+      delayedInReview,
+    ],
+  } satisfies PatientDay)));
+  render(<MyDay />);
+  const overview = await screen.findByRole('img');
+  expect(overview.getAttribute('aria-label')).toMatch(/1 timed dose, .*1 without a planned slot/);
+});

@@ -197,6 +197,9 @@ const Schedule = memo(function Schedule({ day, now, selectedTarget }: {
   });
   const doses = day.items.flatMap(item => item.kind === 'medication' && item.status !== 'cancelled'
     ? [{ key: item.id, when: item.when, node: doseNode(item.status, item.when, now) }] : []);
+  // A withheld time isn't a missing one, so the overview leaves that delayed dose out instead of counting it.
+  const overview = day.scheduleStatus === 'approved' ? doses
+    : doses.filter(dose => dose.node !== 'delayed' || Number.isFinite(dose.when));
   const reviewing = Boolean(day.unavailableReason);
   // With nothing to list during a review, an empty schedule would read as a day with no medication.
   if (reviewing && !entries.length) return null;
@@ -211,11 +214,10 @@ const Schedule = memo(function Schedule({ day, now, selectedTarget }: {
     <div className="card">
       {entries.length ? <>
         {/* My Day has no clinic window. Use the clinic day as the axis, never a dose's individual deadline. */}
-        {/* During a review the spread would count a day's doses as none, so it needs a dose with a time. */}
-        {(!reviewing || doses.some(dose => Number.isFinite(dose.when))) &&
+        {/* During a review the spread would count a day's doses as none, so it needs a dose to count. */}
+        {(!reviewing || overview.length > 0) &&
           <DaySpread date={date} timezone={timezone} window={{ start: '00:00', end: '23:59' }}
-            doses={reviewing ? doses.filter(dose => Number.isFinite(dose.when)) : doses}
-            events={events} now={today ? now : undefined} />}
+            doses={overview} events={events} now={today ? now : undefined} />}
         <DayRail entries={entries} now={now} nowLabel={today ? plannedTime(new Date(now).toISOString(), date, timezone) : undefined} />
       </> : <p className="muted">No items to display.</p>}
     </div>
