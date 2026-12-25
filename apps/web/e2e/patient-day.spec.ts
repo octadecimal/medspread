@@ -870,6 +870,8 @@ test('hands an unrecorded dose over to the next clinic day and records it in rou
   const unrecorded = page.getByRole('region', { name: 'Yesterday’s unrecorded doses' });
   const dose = unrecorded.getByRole('link', { name: name + ' · Handover example medication · Dose 1' });
   await expect(unrecorded.getByText(utcDate(-2))).toBeVisible();
+  const loading = unrecorded.getByText('Loading yesterday’s doses…');
+  await expect(loading).toBeHidden();
   await expect(dose).toHaveCount(0);
 
   await page.clock.setFixedTime(new Date(utcDate(0) + 'T00:05:00Z'));
@@ -885,5 +887,6 @@ test('hands an unrecorded dose over to the next clinic day and records it in rou
   await expect(record).toHaveCount(0);
   await page.goto('/staff/handoff');
   await expect(unrecorded.getByText('Previous clinic day')).toBeVisible();
+  await expect(loading).toBeHidden();
   await expect(dose).toHaveCount(0);
 });

@@ -43,7 +43,7 @@ function Corrections({ since, timezone }: { since: string; timezone: string }) {
   </section>;
 }
 
-function Unrecorded({ date }: { date: string }) {
+function Unrecorded({ date, timezone: clinicZone }: { date: string; timezone: string }) {
   const roster = useResource<Patient[]>('/patients', []);
   const resource = useResource<PatientDaySummary[]>('/patient-day-summaries?date=' + date, []);
   const loading = roster.loading.get() || resource.loading.get();
@@ -65,12 +65,13 @@ function Unrecorded({ date }: { date: string }) {
           <ul aria-label={'Unrecorded doses for ' + patient.name}>
             {doses.map(({ id, ordinal, status, currentPlannedAt, medication: { rules } }) => <li key={id}>
               <Link to={patientUrl(patient.id, 'Schedule', date) + '#' + encodeURIComponent(doseHeadingId(id))}
-                aria-label={[patient.name, rules.name, 'Dose ' + ordinal].join(' · ')}>
+                aria-label={[patient.name, rules.name, rules.strengthForm, 'Dose ' + ordinal].filter(Boolean).join(' · ')}>
                 {[rules.name, rules.strengthForm, 'Dose ' + ordinal].filter(Boolean).join(' · ')}
               </Link>
               <p className="muted">
                 {currentPlannedAt ? <>Planned <time dateTime={currentPlannedAt}>{plannedTime(currentPlannedAt, date, timezone)}</time></>
-                  : 'No planned time'} · {status === 'delayed' ? 'Delayed' : 'No outcome recorded'}
+                  : 'No planned time'}{!sameTimeZone(timezone, clinicZone) && ' · ' + timezone}
+                {' · '}{status === 'delayed' ? 'Delayed' : 'No outcome recorded'}
               </p>
             </li>)}
           </ul>
@@ -188,7 +189,7 @@ function Handoff({ timezone, refreshSettings, refreshingSettings }: {
       </form>
       <button type="button" onClick={refresh} disabled={refreshingSettings}>Refresh handoff</button>
     </div>
-    <Unrecorded key={'unrecorded' + date + revision} date={previousDate(date)} />
+    <Unrecorded key={'unrecorded' + date + revision} date={previousDate(date)} timezone={timezone} />
     <Corrections key={since + revision} since={since} timezone={timezone} />
     <ScheduleReview key={date + revision} date={date} timezone={timezone} />
     <OpenRequests key={revision} timezone={timezone} />

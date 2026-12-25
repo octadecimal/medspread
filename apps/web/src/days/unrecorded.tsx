@@ -8,6 +8,10 @@ import { dayReadDeadlineMs } from './day-refresh';
 
 export const previousDate = (date: string) => Temporal.PlainDate.from(date).subtract({ days: 1 }).toString();
 
+// Doses with no planned time go last. Two of them subtract to NaN, which keeps their order.
+const plannedOrder = ({ currentPlannedAt }: Immutable<DaySummaryObligation>) =>
+  currentPlannedAt ? Date.parse(currentPlannedAt) : Infinity;
+
 export interface UnrecordedPatient {
   patient: Immutable<Patient>;
   timezone: string;
@@ -31,7 +35,7 @@ export function unrecordedDoses(patients: Immutable<Patient[]>, summaries: Immut
     const received = new Set(summary.day.receivedAdministrations.map(({ obligationId }) => obligationId));
     const doses = summary.day.obligations
       .filter(({ id, status }) => (status === 'pending' || status === 'delayed') && !received.has(id))
-      .sort((a, b) => Date.parse(a.currentPlannedAt ?? '') - Date.parse(b.currentPlannedAt ?? '') || 0);
+      .sort((a, b) => plannedOrder(a) - plannedOrder(b) || 0);
     if (!doses.length) continue;
     count += doses.length;
     rows.push({ patient, timezone: summary.day.timezone, doses });
@@ -39,23 +43,25 @@ export function unrecordedDoses(patients: Immutable<Patient[]>, summaries: Immut
   return { rows, count, incomplete };
 }
 
-/** One line on Today. `request` changes whenever Today reads its schedules again. */
-export function UnrecordedNotice({ today, patients, request }: { today: string; patients: readonly Patient[]; request: Date }) {
+/** One line on Today. `days` is a new list whenever Today reads its schedules again. */
+export function UnrecordedNotice({ today, days }: { today: string; days: readonly { patient: Patient }[] }) {
   const date = previousDate(today);
-  const [read, setRead] = useState<{ date: string; summaries?: PatientDaySummary[] }>();
+  const [read, setRead] = useState<{ date: string; patients: Patient[]; summaries?: PatientDaySummary[] }>();
 
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
+    // Compare the summaries only with the roster they were read for.
+    const patients = days.map(({ patient }) => patient);
     void apiRequest<PatientDaySummary[]>('/patient-day-summaries?date=' + date, { signal }, dayReadDeadlineMs).then(
-      (summaries) => { if (!signal.aborted) setRead({ date, summaries }); },
-      () => { if (!signal.aborted) setRead({ date }); },
+      (summaries) => { if (!signal.aborted) setRead({ date, patients, summaries }); },
+      () => { if (!signal.aborted) setRead({ date, patients }); },
     );
     return () => controller.abort();
-  }, [date, request]);
+  }, [date, days]);
 
   if (read?.date !== date) return null;
-  const result = read.summaries && unrecordedDoses(patients, read.summaries, date);
+  const result = read.summaries && unrecordedDoses(read.patients, read.summaries, date);
   if (result && !result.count && !result.incomplete) return null;
   const { count = 0, incomplete = false } = result ?? {};
   return <p className="card today-note" role="status">

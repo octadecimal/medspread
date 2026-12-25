@@ -1,5 +1,5 @@
 import type { DaySummary, DaySummaryObligation, Patient, PatientDaySummary } from '@medspread/contracts';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
 import { App } from '../App';
@@ -47,6 +47,15 @@ it('lists only pending and delayed doses of active patients, earliest first', ()
   ], yesterday);
   expect(result.rows.map(({ patient: { id }, doses }) => [id, doses.map((item) => item.id)])).toEqual([['alex', ['delayed', 'pending']]]);
   expect(result).toMatchObject({ count: 2, incomplete: false });
+});
+
+it('orders doses by planned time and leaves untimed doses last', () => {
+  const mixed = day([
+    dose('late', 'pending', '2026-11-24T17:00:00Z'), dose('untimed', 'pending'), dose('early', 'pending', '2026-11-24T09:00:00Z'),
+    dose('untimed-too', 'pending'),
+  ]);
+  const [row] = unrecordedDoses([alex], [{ patientId: alex.id, day: mixed }], yesterday).rows;
+  expect(row?.doses.map(({ id }) => id)).toEqual(['early', 'late', 'untimed', 'untimed-too']);
 });
 
 it('includes a day never generated and tells a missing schedule from an unreadable one', () => {
@@ -127,6 +136,40 @@ it.each([
   const link = await screen.findByRole('link', { name: 'Open yesterday’s rounds' });
   expect(link.getAttribute('href')).toBe(rounds);
   expect(link.parentElement?.textContent).toBe(text + ' Open yesterday’s rounds');
+});
+
+it('names each dose link with its strength and labels a day in another timezone', async () => {
+  const strong = { ...dose('pending', 'pending', '2026-11-24T17:00:00Z'), medication: { rules: { name: 'Med', strengthForm: '10 mg' } } };
+  setup('/staff/handoff', [
+    { patientId: alex.id, day: day([strong], { timezone: 'America/New_York' }) }, { patientId: blair.id, issue: 'No schedule yet' },
+  ]);
+  const handoff = await section();
+  const link = await handoff.findByRole('link', { name: 'Alex Example · Med · 10 mg · Dose 1' });
+  expect(link.textContent).toBe('Med · 10 mg · Dose 1');
+  expect(link.nextElementSibling?.textContent).toBe('Planned 12:00 PM · America/New_York · No outcome recorded');
+});
+
+it('keeps the line with the roster it was read for while a refresh is still reading yesterday', async () => {
+  const requests = setup('/', complete);
+  const link = await screen.findByRole('link', { name: 'Open yesterday’s rounds' });
+  const line = link.parentElement!.textContent;
+  const respond = requests.getMockImplementation()!;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const added = patient('casey', 'Casey Example');
+  requests.mockImplementation(async (input, options) => {
+    const url = String(input);
+    if (url === '/api/patients') return Response.json([alex, blair, added]);
+    if (url.endsWith('=' + yesterday)) {
+      await held;
+      return Response.json([...complete, { patientId: added.id, issue: 'No schedule yet' }]);
+    }
+    return respond(input, options);
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  await screen.findByText('3 active patients');
+  expect(link.parentElement?.textContent).toBe(line);
+  release();
 });
 
 it('shows no line on Today when every dose has an outcome', async () => {
