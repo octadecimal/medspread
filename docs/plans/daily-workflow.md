@@ -291,42 +291,17 @@ Rules:
 
 ### Slice 10: Simpler schedule actions
 
-- **Status:** in progress
+- **Status:** merged in #47
 - **Merge:** on green
 - **Depends on:** Slice 2
 
-Picked for a build by the user on Dec 24, 2026.
+A day with a schedule offers **Plan again**, from a chosen time, and **Try a change**, which compares before saving. A day with no schedule keeps **Generate schedule** beside **Try a change**, with a line saying what it will plan. A schedule that needs review keeps its recovery button.
 
-The user approved the phone and desktop mockup on Dec 24, 2026. A day with a
-schedule shows two buttons. **Plan again** replaces "Adjust remaining day", and
-"Generate schedule" on these days. **Try a change** replaces "Preview changes".
-A day with no schedule keeps **Generate schedule** beside **Try a change**, with
-a line saying what generating will plan. A schedule that needs review keeps its
-recovery button and conflicts link, with the two buttons directly below. When
-the doses didn't fit on a day with no schedule, **Generate schedule** stays
-beside the conflicts link, with only **Try a change** below.
+Rules:
 
-Slice 2 decides what the manual button does for today, so the actions can't be
-combined before it merges.
-
-**Outcome** The patient schedule offers only the actions staff still need, with
-labels that say what each one does.
-
-**Changes for members** "Preview changes", "Adjust remaining day" and "Generate
-schedule" become a smaller set, and the standing sentence about planning each
-day independently goes away.
-
-The slice covers:
-
-- Two jobs: plan again from a chosen time, and try a change before saving it.
-  Creating or generating a day by hand stays for past and future dates and for
-  a day the automatic run couldn't plan.
-- Keeping the recovery actions for a schedule that needs review.
-- Matching the README and the action names used in other messages.
-
-**Verify** Component tests cover ready, not generated, needs review and archived
-days for today, past and future dates. Update the schedule journeys in
-`patient-day`, including late wake and Preview changes.
+- A day with no schedule is one whose status is `draft`. Don't offer **Plan again** there, or **Generate schedule** on any other day.
+- A **Try a change** preview always sends `overrides`, empty when there are none, so it counts as a trial.
+- The API reads a requested start at or before the window opens as the whole day, and saves no start.
 
 ### Slice 11: Keep My Day useful during a review
 

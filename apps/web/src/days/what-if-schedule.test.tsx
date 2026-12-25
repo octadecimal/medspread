@@ -66,8 +66,8 @@ function setup(proposed: ScheduleProposal['result'] = result, initial = day) {
 
 it('compares the proposed changes without applying and sends only a reviewed proposal when asked to apply', async () => {
   const { user, requests, update, updated } = setup();
-  await user.click(screen.getByRole('button', { name: 'Preview changes' }));
-  const dialog = within(screen.getByRole('dialog', { name: 'Preview schedule changes' }));
+  await user.click(screen.getByRole('button', { name: 'Try a change' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Try a change' }));
   const group = dialog.getByRole('combobox', { name: 'Move event' });
   await user.selectOptions(group, 'group');
   const start = dialog.getByRole('spinbutton', { name: 'New event start hour' });
@@ -90,13 +90,13 @@ it('compares the proposed changes without applying and sends only a reviewed pro
   expect(update).not.toHaveBeenCalled();
   await user.clear(start);
   await user.type(start, '11');
-  expect(dialog.queryByRole('button', { name: 'Apply changes' })).toBeNull();
+  expect(dialog.queryByRole('button', { name: 'Save changes' })).toBeNull();
   await user.click(dialog.getByRole('button', { name: 'Preview schedule' }));
   await dialog.findByRole('table', { name: 'Schedule comparison' });
   expect(JSON.parse(String(requests.mock.calls[1]?.[1]?.body))).toMatchObject({
     overrides: { meeting: { assignmentId: 'group', startTime: '11:00' } },
   });
-  await user.click(dialog.getByRole('button', { name: 'Apply changes' }));
+  await user.click(dialog.getByRole('button', { name: 'Save changes' }));
   expect(JSON.parse(String(requests.mock.calls[2]?.[1]?.body))).toMatchObject({ expectedVersion: day.version, proposalId: 'proposal' });
   expect(update).toHaveBeenCalledWith(updated);
 });
@@ -110,7 +110,7 @@ it('omits cancellations and separates recorded outcomes from doses that can stil
     { ...dose, id: 'missed', ordinal: 4, status: 'missed' },
     { ...dose, id: 'refused', ordinal: 5, status: 'refused', currentPlannedAt: null },
   ] });
-  await user.click(screen.getByRole('button', { name: 'Preview changes' }));
+  await user.click(screen.getByRole('button', { name: 'Try a change' }));
   const dialog = within(screen.getByRole('dialog'));
   await user.selectOptions(dialog.getByRole('combobox', { name: 'Move event' }), 'group');
   await user.click(dialog.getByRole('button', { name: 'Preview schedule' }));
@@ -129,14 +129,14 @@ it('shows conflicts and closes the draft without an apply request', async () => 
     ...result, status: 'infeasible', assignments: [], unresolved: ['dose'],
     conflicts: [{ ruleId: 'meeting', message: 'That time overlaps an event.', obligationIds: ['dose'], medicationIds: [] }],
   });
-  await user.click(screen.getByRole('button', { name: 'Preview changes' }));
-  const dialog = within(screen.getByRole('dialog', { name: 'Preview schedule changes' }));
+  await user.click(screen.getByRole('button', { name: 'Try a change' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Try a change' }));
   await user.selectOptions(dialog.getByRole('combobox', { name: 'Pin dose' }), 'dose');
   await user.click(dialog.getByRole('button', { name: 'Preview schedule' }));
   await dialog.findByText('That time overlaps an event.');
   expect(dialog.getByRole('row', { name: /Practice tablet.*8:30 AM.*Unresolved/ })).toBeTruthy();
   expect(dialog.getByRole('img', { name: /0 timed doses, 1 without a planned slot/ })).toBeTruthy();
-  expect(dialog.queryByRole('button', { name: 'Apply changes' })).toBeNull();
+  expect(dialog.queryByRole('button', { name: 'Save changes' })).toBeNull();
   await user.click(dialog.getByRole('button', { name: 'Close' }));
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(requests).toHaveBeenCalledTimes(1);
@@ -146,7 +146,7 @@ it('aligns an earlier event on both spreads and compares unchanged slots by inst
   const { user, refresh } = setup({
     ...result, assignments: [{ ...result.assignments[0]!, scheduledAt: date + 'T09:30:00+01:00' }],
   });
-  await user.click(screen.getByRole('button', { name: 'Preview changes' }));
+  await user.click(screen.getByRole('button', { name: 'Try a change' }));
   const dialog = within(screen.getByRole('dialog'));
   await user.selectOptions(dialog.getByRole('combobox', { name: 'Move event' }), 'group');
   const start = dialog.getByRole('spinbutton', { name: 'New event start hour' });
@@ -160,7 +160,7 @@ it('aligns an earlier event on both spreads and compares unchanged slots by inst
   refresh();
   expect(dialog.getByRole('alert').textContent).toContain('This day changed');
   expect(dialog.queryByRole('table')).toBeNull();
-  expect(dialog.queryByRole('button', { name: 'Apply changes' })).toBeNull();
+  expect(dialog.queryByRole('button', { name: 'Save changes' })).toBeNull();
 });
 
 it('keeps partial proposals and warnings visible without offering apply', async () => {
@@ -168,32 +168,32 @@ it('keeps partial proposals and warnings visible without offering apply', async 
     ...result, status: 'feasible', unresolved: ['dose'], assignments: [],
     warnings: [{ ruleId: 'meeting', message: 'Check the event.', obligationIds: [], medicationIds: [] }],
   });
-  await user.click(screen.getByRole('button', { name: 'Preview changes' }));
+  await user.click(screen.getByRole('button', { name: 'Try a change' }));
   const dialog = within(screen.getByRole('dialog'));
-  await user.click(dialog.getByRole('checkbox', { name: 'Set a resume time' }));
+  await user.click(dialog.getByRole('checkbox', { name: 'Plan from a chosen time' }));
   await user.click(dialog.getByRole('button', { name: 'Preview schedule' }));
   await dialog.findByRole('heading', { name: 'Schedule is incomplete' });
   // A resume time alone is still marked as a trial.
   expect(JSON.parse(String(requests.mock.calls[0]?.[1]?.body))).toMatchObject({ overrides: {} });
   expect(dialog.getByRole('list', { name: 'Schedule warnings' }).textContent).toContain('Check the event.');
-  expect(dialog.getByRole('row', { name: /Resume medications.*8:00 AM/ })).toBeTruthy();
-  expect(dialog.queryByRole('button', { name: 'Apply changes' })).toBeNull();
+  expect(dialog.getByRole('row', { name: /Plan from.*8:00 AM/ })).toBeTruthy();
+  expect(dialog.queryByRole('button', { name: 'Save changes' })).toBeNull();
 });
 
 it('retries the reviewed proposal after a failed apply and retires it on conflict', async () => {
   const { user, requests, update } = setup();
-  await user.click(screen.getByRole('button', { name: 'Preview changes' }));
+  await user.click(screen.getByRole('button', { name: 'Try a change' }));
   const dialog = within(screen.getByRole('dialog'));
   await user.selectOptions(dialog.getByRole('combobox', { name: 'Pin dose' }), 'dose');
   await user.click(dialog.getByRole('button', { name: 'Preview schedule' }));
-  const apply = await dialog.findByRole('button', { name: 'Apply changes' });
+  const apply = await dialog.findByRole('button', { name: 'Save changes' });
   requests.mockResolvedValueOnce(Response.json({ message: 'Try again.' }, { status: 503 }))
     .mockResolvedValueOnce(Response.json({ message: 'Day changed.' }, { status: 409 }));
   await user.click(apply);
   expect(dialog.getByRole('alert').textContent).toContain('Try again.');
   await user.click(apply);
   expect(requests.mock.calls[2]?.[1]?.body).toEqual(requests.mock.calls[1]?.[1]?.body);
-  expect(dialog.queryByRole('button', { name: 'Apply changes' })).toBeNull();
+  expect(dialog.queryByRole('button', { name: 'Save changes' })).toBeNull();
   expect(dialog.queryByRole('table')).toBeNull();
   expect(update).not.toHaveBeenCalled();
 });

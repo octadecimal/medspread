@@ -89,6 +89,14 @@ function startOfFirstPlan(day: Immutable<DayPlan>) {
   return new Date(onDay(rounded) ? rounded : now).toISOString();
 }
 
+// What Generate schedule will do, for a day that has no schedule.
+function generateHint(day: Immutable<DayPlan>) {
+  if (startOfFirstPlan(day) !== undefined) return 'Generate schedule plans the rest of today, starting now.';
+  return day.date > clinicTimestamp(new Date().toISOString(), day.timezone).slice(0, 10)
+    ? 'This day is planned automatically just after midnight. Generate it now if you need it sooner.'
+    : 'Generate schedule plans the whole day.';
+}
+
 function suggestedResume({ scheduleFrom, date, timezone, medicationWindow }: Immutable<DayPlan>) {
   const now = new Date().toISOString();
   const today = clinicTimestamp(now, timezone).startsWith(date + ' ');
@@ -106,12 +114,14 @@ export function useScheduleReview({ day: currentDay, archived, busy, onScheduleT
   const [completed, setCompleted] = useState<{ result: ScheduleResult; version: number } | null>(null);
   const [generating, setGenerating] = useState(false);
   const [adjusting, setAdjusting] = useState<{ trigger: HTMLElement; initial: string | undefined; attempted?: boolean } | null>(null);
-  const [attempt, setAttempt] = useState<{ version: number; scheduleFrom: string | undefined }>();
+  const [attempt, setAttempt] = useState<{ dayId: string; version: number; scheduleFrom: string | undefined }>();
   const [invalid, setInvalid] = useState(false);
   const [whatIf, setWhatIf] = useState<HTMLElement>();
   const write = useRecordWrite(refresh);
   if (!currentDay) return { notice: null, timing: null };
   const day = currentDay;
+  // A day with no schedule is generated. A day with one is planned again from a chosen time.
+  const draft = day.scheduleStatus === 'draft';
   const changing = busy || generating;
   const result = completed?.version === day.version ? completed.result : null;
   const saved = result && day.scheduleStatus === 'approved'
@@ -119,7 +129,7 @@ export function useScheduleReview({ day: currentDay, archived, busy, onScheduleT
 
   async function generate(scheduleFrom?: string) {
     if (changing) return;
-    setAttempt({ version: day.version, scheduleFrom });
+    setAttempt({ dayId: day.id, version: day.version, scheduleFrom });
     setCompleted(null);
     setGenerating(true);
     try {
@@ -152,19 +162,30 @@ export function useScheduleReview({ day: currentDay, archived, busy, onScheduleT
 
   const progress = generating && <p role="status">Generating schedule...</p>;
   const autoFailure = schedule.busy ? undefined : schedule.failure;
-  const manualFailure = attempt && (attempt.version === day.version || (write.error?.status === 409 && day.scheduleStatus === 'needs-review' && !autoFailure))
+  // A conflict speaks only about the day it met and the refreshed one. Any later save moves the version past both.
+  const conflict = write.error?.status === 409;
+  const changedHere = conflict && attempt?.dayId === day.id
+    && (day.version === attempt.version || day.version === write.error?.currentVersion);
+  const manualFailure = attempt && (conflict ? changedHere && day.scheduleStatus === 'needs-review' : attempt.version === day.version)
     ? write.failure : '';
   const manualResult = result && !saved ? result : null;
   const autoResult = autoFailure?.result?.inputVersion === day.version ? autoFailure.result : undefined;
   const problems = manualResult ?? (manualFailure ? undefined : autoResult);
   const needsReview = Boolean(manualFailure || problems || autoFailure || day.scheduleStatus === 'needs-review');
   const adjustmentReview = Boolean(adjusting?.attempted && (manualFailure || manualResult));
-  const stale = Boolean(manualFailure && write.error?.status === 409);
-  const message = stale ? 'This day changed. Generate again using the refreshed settings.' : manualFailure || (!manualResult && autoFailure?.message);
+  const stale = Boolean(manualFailure && conflict);
+  const changedMessage = `This day changed. ${draft ? 'Generate' : 'Plan'} again using the refreshed settings.`;
+  const changedNotice = changedHere && day.scheduleStatus !== 'needs-review' ? changedMessage : '';
+  const message = stale ? changedMessage : manualFailure || (!manualResult && autoFailure?.message);
 
   function openAdjustment(trigger: HTMLElement, initial = suggestedResume(day)) {
     setInvalid(false);
     setAdjusting({ trigger, initial });
+  }
+
+  function closeAdjustment() {
+    setAdjusting(null);
+    if (conflict) setAttempt(undefined);
   }
 
   function reviewSettings(target: ReviewTarget) {
@@ -189,14 +210,17 @@ export function useScheduleReview({ day: currentDay, archived, busy, onScheduleT
   const retryAutomatic = autoFailure && !autoFailure.fullDayRetry && (!autoFailure.result || autoResult?.status === 'search-limit');
   const manualReview = Boolean(manualFailure || manualResult);
 
+  const planAgain = !draft && <button type="button" className={stale || changedNotice ? 'primary' : undefined} disabled={changing}
+    onClick={(event) => openAdjustment(event.currentTarget, manualReview ? attempt?.scheduleFrom : undefined)}>Plan again</button>;
+
   let reviewAction;
   if (manualReview) {
     if (onScheduleTab || manualFailure) {
-      reviewAction = retryManual
-        ? <button type="button" className="primary" disabled={changing} onClick={() => void generate(attempt?.scheduleFrom)}>Retry schedule update</button>
-        : attempt?.scheduleFrom
-        ? <button type="button" disabled={changing} onClick={(event) => openAdjustment(event.currentTarget, attempt.scheduleFrom)}>Adjust remaining day</button>
-        : <button type="button" className={stale ? 'primary' : undefined} disabled={changing} onClick={() => void generate()}>Generate schedule</button>;
+      if (retryManual) {
+        reviewAction = <button type="button" className="primary" disabled={changing} onClick={() => void generate(attempt?.scheduleFrom)}>Retry schedule update</button>;
+      } else if (draft) {
+        reviewAction = <button type="button" className={stale ? 'primary' : undefined} disabled={changing} onClick={() => void generate()}>Generate schedule</button>;
+      }
     }
   } else if (retryAutomatic) {
     reviewAction = <button type="button" className="primary" disabled={changing} onClick={schedule.retry}>Retry schedule update</button>;
@@ -204,14 +228,12 @@ export function useScheduleReview({ day: currentDay, archived, busy, onScheduleT
     reviewAction = <button type="button" className={problems ? undefined : 'primary'} disabled={changing}
       onClick={schedule.recalculateRemaining}>Recalculate all remaining doses</button>;
   }
-  const offerGenerate = !manualReview || attempt?.scheduleFrom !== undefined;
-  const offerAdjustment = !manualReview || attempt?.scheduleFrom === undefined;
 
   const scheduleWarnings = saved && !!result.warnings?.length && <ul className="issue-list" aria-label="Schedule warnings">
     {result.warnings.map(({ message, medicationIds }) => <li key={medicationIds.join(',') + message}>{message}</li>)}
   </ul>;
-  const previewChanges = <button type="button" className="ghost" disabled={changing}
-    onClick={(event) => setWhatIf(event.currentTarget)}>Preview changes</button>;
+  const tryChange = (className?: string) => <button type="button" className={className} disabled={changing}
+    onClick={(event) => setWhatIf(event.currentTarget)}>Try a change</button>;
 
   const notice = <>
     {needsReview ? <section className="day-notice schedule-review" aria-label="Schedule needs review" hidden={adjustmentReview}>
@@ -225,44 +247,37 @@ export function useScheduleReview({ day: currentDay, archived, busy, onScheduleT
         {timing && <Link className="nav-link" to={timingHref}>View timing conflicts</Link>}
         {!archived && reviewAction}
       </div>
+      {!archived && (onScheduleTab || (manualFailure && !draft)) && <div className="schedule-jobs mt-3">
+        {onScheduleTab && tryChange()}
+        {planAgain}
+      </div>}
       {issues}
-      {!archived && <>
-        {onScheduleTab && <details className="disclosure">
-          <summary>Schedule options</summary>
-          <div className="actions mt-2">
-            {offerGenerate && <button type="button" disabled={changing} onClick={() => void generate()}>Generate schedule</button>}
-            {offerAdjustment && <button type="button" disabled={changing}
-              onClick={(event) => openAdjustment(event.currentTarget)}>Adjust remaining day</button>}
-            {previewChanges}
-          </div>
-        </details>}
-      </>}
     </section> : onScheduleTab && <section className="day-notice schedule-review schedule-bar" data-status={day.scheduleStatus} aria-label="Schedule status">
       <div role="status" className="schedule-state">
         <strong>{day.scheduleStatus === 'approved' ? 'Schedule ready' : 'No schedule generated'}</strong>
-        <p>Plans this day independently. Spacing applies within the day.</p>
+        {draft && !archived && <p>{generateHint(day)}</p>}
+        {changedNotice && !adjusting && <p>{changedNotice}</p>}
         {day.scheduleFrom && <p>Schedule from {plannedTime(day.scheduleFrom, day.date, day.timezone)}</p>}
         {day.needsRefresh && <p>Inherited settings have changed. Review them in the Settings tab.</p>}
         {saved && <p>{result.optimalityProven ? 'Proven optimal schedule' : 'Best schedule found. The slots satisfy the rules.'}</p>}
         {scheduleWarnings}
       </div>
-      {!archived && <div className="actions">
-        {previewChanges}
-        <button type="button" disabled={changing} onClick={(event) => openAdjustment(event.currentTarget)}>Adjust remaining day</button>
-        <button type="button" className={day.scheduleStatus === 'draft' ? 'primary' : undefined}
-          disabled={changing} onClick={() => void generate()}>Generate schedule</button>
+      {!archived && <div className="actions schedule-jobs">
+        {tryChange('ghost')}
+        {planAgain}
+        {draft && <button type="button" className="primary" disabled={changing} onClick={() => void generate()}>Generate schedule</button>}
       </div>}
     </section>}
     {!adjusting && progress}
-    {adjusting && <DayDialog title="Adjust remaining day" trigger={adjusting.trigger} close={() => setAdjusting(null)} busy={generating}>
+    {adjusting && <DayDialog title="Plan again" trigger={adjusting.trigger} close={closeAdjustment} busy={generating}>
       <div className="record-summary schedule-recap">
         <strong>End of day remains {formatTime(day.medicationWindow.end)}.</strong>
         <p>{day.date} · {day.timezone}</p>
       </div>
-      <p className="muted">Choose when the remaining doses can start. Any time on this day works, including the start of the medication window.</p>
+      <p className="muted">Recorded outcomes stay as they are. The remaining doses, including delayed ones, are planned again from this time. To plan the whole day again, choose {formatTime(day.medicationWindow.start)}, when the medication window opens.</p>
       <form className="dialog-form" onSubmit={adjust}>
         <fieldset disabled={generating}>
-          <ClinicTimeField label="Resume medications at" timezone={day.timezone} date={day.date} initial={adjusting.initial} step={60} />
+          <ClinicTimeField label="Plan again from" timezone={day.timezone} date={day.date} initial={adjusting.initial} step={60} />
         </fieldset>
         {invalid && <p role="alert" className="error">Select an existing local time and its offset.</p>}
         {adjusting.attempted && <>
@@ -275,8 +290,9 @@ export function useScheduleReview({ day: currentDay, archived, busy, onScheduleT
             {qualifyingResult && <ScheduleIssues day={day} conflicts={qualifyingResult.conflicts} review={issueReview} />}
           </section>}
         </>}
+        {changedNotice && <p role="alert" className="error">{changedNotice}</p>}
         <button className={manualResult && adjustmentReview && manualResult.status !== 'search-limit' ? undefined : 'primary'} disabled={changing}>
-          {adjustmentReview && retryManual ? 'Retry schedule update' : 'Update remaining schedule'}
+          {adjustmentReview && retryManual ? 'Retry schedule update' : 'Plan again and save'}
         </button>
       </form>
     </DayDialog>}

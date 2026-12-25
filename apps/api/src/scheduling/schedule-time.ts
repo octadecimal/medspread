@@ -112,6 +112,11 @@ export function slotGrid(day: Pick<ScheduleDay, 'date' | 'timezone'>) {
   return grid.sort((a, b) => a.time - b.time);
 }
 
+// When the daily medication window opens on this clinic day. Planning from then or earlier is planning the whole day.
+export function windowOpening(day: Pick<ScheduleDay, 'date' | 'timezone' | 'medicationWindow'>) {
+  return slotGrid(day).find(({ localTime }) => within(localTime, day.medicationWindow))?.time;
+}
+
 export function buildCalendar({ day, blockedIntervals = [] }: Pick<ScheduleInput, 'day' | 'blockedIntervals'>, earliest = -Infinity) {
   const [start, end] = dayBounds(day);
   const meetingGaps: string[] = [];

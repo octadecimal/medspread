@@ -30,7 +30,7 @@ function Comparison({ day, preview, complete }: { day: Immutable<DayPlan>; previ
   function addSetting(key: string, label: string, from: string | null, to: string) {
     rows.push({ key, label, current: time(from), proposed: time(to), change: changeLabel(epoch(from), epoch(to)), when: -Infinity });
   }
-  if (draft.scheduleFrom) addSetting('resume', 'Resume medications', day.scheduleFrom, draft.scheduleFrom);
+  if (draft.scheduleFrom) addSetting('resume', 'Plan from', day.scheduleFrom, draft.scheduleFrom);
   const pin = draft.overrides?.pin;
   const pinned = pin && day.obligations.find(({ id }) => id === pin.obligationId);
   if (pin && pinned) addSetting('pin', 'Pin ' + doseName(pinned), pinned.pinnedAt, pin.pinnedAt);
@@ -166,17 +166,18 @@ export function WhatIfSchedule({ day, trigger, initialResume, close, refresh, up
     if (updated && update(updated)) close();
   }
 
-  return <DayDialog title="Preview schedule changes" trigger={trigger} close={close} busy={write.busy}>
+  return <DayDialog title="Try a change" trigger={trigger} close={close} busy={write.busy}>
     <div className="schedule-preview">
       <p className="muted">{base.date} · {base.timezone}</p>
+      <p className="muted mt-1">See what moves before you decide. Nothing is saved until you choose Save changes.</p>
       <form className="dialog-form" onSubmit={(event) => void generate(event)} onChange={() => { setPreview(undefined); setInvalid(false); }}>
         <fieldset disabled={write.busy || stale}>
           <div>
             <label className="resume-option">
               <input type="checkbox" className="size-4 min-h-0 shrink-0 p-0"
-                checked={resume} onChange={(event) => setResume(event.target.checked)} /> Set a resume time
+                checked={resume} onChange={(event) => setResume(event.target.checked)} /> Plan from a chosen time
             </label>
-            {resume && <ClinicTimeField label="Resume medications at" name="scheduleFrom" timezone={base.timezone}
+            {resume && <ClinicTimeField label="Plan from" name="scheduleFrom" timezone={base.timezone}
               date={base.date} initial={initialResume} step={60} />}
           </div>
           {base.meetings.length > 0 && <label>Move event
@@ -197,14 +198,14 @@ export function WhatIfSchedule({ day, trigger, initialResume, close, refresh, up
         </fieldset>
         {invalid && <p className="error" role="alert">Enter a valid local time and select an offset when required.</p>}
       </form>
-      {write.busy && <p role="status">{preview ? 'Applying schedule…' : 'Generating preview…'}</p>}
-      {stale && <p role="alert" className="error">This day changed. Close and reopen the preview to review the refreshed schedule.</p>}
+      {write.busy && <p role="status">{preview ? 'Saving changes…' : 'Generating preview…'}</p>}
+      {stale && <p role="alert" className="error">This day changed. Close and reopen this dialog to review the refreshed schedule.</p>}
       {write.failure && <p role="alert" className="error">{write.failure}</p>}
       {preview && !stale && write.error?.status !== 409 && <>
         <Comparison day={base} preview={preview} complete={!!canApply} />
         <div className="actions">
           <button type="button" className="ghost" disabled={write.busy} onClick={close}>Cancel</button>
-          {canApply && <button className="primary" type="button" disabled={write.busy} onClick={() => void apply()}>Apply changes</button>}
+          {canApply && <button className="primary" type="button" disabled={write.busy} onClick={() => void apply()}>Save changes</button>}
         </div>
       </>}
     </div>

@@ -12,6 +12,7 @@ import { createApp } from '../src/main';
 import { omitSnapshotsFromLegacyFixture, rollBackTo } from './roll-back-to';
 import { staffSession } from './staff-session';
 import { ScheduleActuals } from '../src/scheduling/schedule-actuals';
+import { windowOpening } from '../src/scheduling/schedule-time';
 import { SchedulingService } from '../src/scheduling/scheduling.service';
 
 const medicationInput: MedicationInput = {
@@ -310,7 +311,8 @@ it('keeps a late actual at its exact recorded time and spaces the next dose from
   expect(proposal.result).toMatchObject({ status: 'optimal', assignments: [{ scheduledAt: date + 'T11:30:00.000Z' }] });
   const after: DayPlan = (await api.post(url(day) + '/schedule-apply')
     .send({ ...write(before.version), proposalId: proposal.id }).expect(200)).body;
-  expect(after).toMatchObject({ scheduleFrom });
+  // The window opens at 8:00, so that start plans the whole day and none is saved.
+  expect(after.scheduleFrom).toBeNull();
   expect(after.obligations.find(({ id }) => id === first.id)).toEqual(before.obligations.find(({ id }) => id === first.id));
   expect((await api.get(eventPath).expect(200)).body.events).toEqual(history.events);
 });
@@ -803,4 +805,51 @@ it('leaves an unreadable proposal out of the causes instead of failing every sum
   const { body } = await api.get('/api/patient-day-summaries?date=' + date).expect(200);
   expect(body).toMatchObject([{ day: { scheduleStatus: 'draft' } }]);
   expect(body[0].day.scheduleCause).toBeUndefined();
+});
+
+it.each([
+  ['Plan again', {}],
+  ['Try a change', { overrides: {} }],
+])('plans the whole day around an unrelated recorded dose when %s starts as the window opens', async (_dialog, trial) => {
+  const spaced = { ...medicationInput, minIntervalMinutes: 240 };
+  const other = { ...medicationInput, name: 'Fictional B', requiredCount: 1 };
+  const { day } = await setup([spaced, other], { start: '08:00', end: '14:00' });
+  const ready = await approve(day);
+  const recorded = ready.obligations.find(({ medication }) => medication.rules.name === 'Fictional B')!;
+  const occurredAt = date + 'T11:30:00.000Z';
+  vi.spyOn(Date, 'now').mockReturnValue(Date.parse(occurredAt));
+  await api.post('/api/doses/' + recorded.id + '/events').send({ ...write(ready.version), status: 'given', occurredAt }).expect(201);
+  const before: DayPlan = (await api.get(url(day)).expect(200)).body;
+
+  const proposal = await preview(before, { ...write(before.version), ...trial, scheduleFrom: date + 'T08:00:00Z' });
+  expect(proposal.result.status).toBe('optimal');
+  const after: DayPlan = (await api.post(url(day) + '/schedule-apply')
+    .send({ ...write(before.version), proposalId: proposal.id }).expect(200)).body;
+  expect(after.scheduleFrom).toBeNull();
+  expect(after.obligations.filter(({ medication }) => medication.rules.name === 'Fictional A')
+    .map(({ currentPlannedAt }) => currentPlannedAt).sort()[0]).toBe(date + 'T08:00:00.000Z');
+  expect(after.obligations.find(({ id }) => id === recorded.id)).toEqual(before.obligations.find(({ id }) => id === recorded.id));
+});
+
+it('drops a saved start when the whole day is planned again, and keeps a later one', async () => {
+  const { day } = await setup([medicationInput], { start: '08:00', end: '18:00' });
+  const replan = async (from: DayPlan, scheduleFrom: string): Promise<DayPlan> => {
+    const proposal = await preview(from, { ...write(from.version), scheduleFrom });
+    return (await api.post(url(day) + '/schedule-apply').send({ ...write(from.version), proposalId: proposal.id }).expect(200)).body;
+  };
+  const late = await replan(day, date + 'T12:00:00.000Z');
+  expect(late.scheduleFrom).toBe(date + 'T12:00:00.000Z');
+  const whole = await replan(late, date + 'T08:00:00.000Z');
+  expect(whole.scheduleFrom).toBeNull();
+  expect(whole.obligations.map(({ currentPlannedAt }) => currentPlannedAt).sort()[0]).toBe(date + 'T08:00:00.000Z');
+  expect((await replan(whole, date + 'T08:01:00.000Z')).scheduleFrom).toBe(date + 'T08:01:00.000Z');
+});
+
+it.each([
+  ['skipped by the spring change', '2026-03-08', '02:00', '2026-03-08T03:00:00-07:00'],
+  ['repeated by the fall change', '2026-11-01', '01:00', '2026-11-01T01:00:00-07:00'],
+  ['at midnight', '2026-11-24', '00:00', '2026-11-24T00:00:00-08:00'],
+])('finds when a window opens at a time %s', (_case, day, start, opens) => {
+  expect(windowOpening({ date: day, timezone: 'America/Los_Angeles', medicationWindow: { start, end: '12:00' } }))
+    .toBe(Date.parse(opens));
 });

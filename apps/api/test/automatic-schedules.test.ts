@@ -178,8 +178,8 @@ const settle = async () => {
 };
 
 it.each([
-  ['a window that opens in the skipped hour', 'America/Los_Angeles', '2027-03-14', '02:00', '2027-03-14T09:49:00Z', '2027-03-14T10:00:00Z'],
-  ['a window that opens in the repeated hour', 'America/Los_Angeles', '2027-11-07', '01:00', '2027-11-07T07:49:00Z', '2027-11-07T08:00:00Z'],
+  ['a window that opens in the skipped hour', 'America/Los_Angeles', '2027-03-14', '02:00', '2027-03-14T09:49:00Z', '2027-03-14T10:01:00Z'],
+  ['a window that opens in the repeated hour', 'America/Los_Angeles', '2027-11-07', '01:00', '2027-11-07T07:49:00Z', '2027-11-07T08:01:00Z'],
   ['a window that opens at midnight', 'America/Los_Angeles', date, '00:00', '2027-01-15T08:19:00Z', '2027-01-15T08:30:00Z'],
   ['a day with no midnight', 'America/Havana', '2027-03-14', '00:00', '2027-03-14T05:19:00Z', '2027-03-14T05:30:00Z'],
 ])('plans %s whole before it opens and from now after', async (_case, timezone, on, start, before, after) => {
