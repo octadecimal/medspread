@@ -95,7 +95,7 @@ async function clinic(timezone = 'America/Los_Angeles', window = { start: '08:00
 }
 
 let admitted = 0;
-async function admit(rules: Partial<MedicationInput> | null = {}) {
+async function admit(rules: Partial<MedicationInput> | null = {}, seen = true) {
   admitted += 1;
   const patient: { id: string } = (await api.post('/api/patients')
     .send({ password: 'test', ...key(), name: 'Fictional patient ' + admitted, medicationWindow: null }).expect(201)).body;
@@ -105,6 +105,8 @@ async function admit(rules: Partial<MedicationInput> | null = {}) {
     medicationId = (await api.post('/api/medications').send({ ...medication, name: 'Fictional ' + admitted, ...rules }).expect(201)).body.id;
     await api.put(path + '/regimen/' + since).send({ ...key(), expectedVersion: 1, medicationId }).expect(200);
   }
+  // The running API would see the patient now, which starts the wait for their entries to finish.
+  if (seen) await pass();
   return { id: patient.id, path, medicationId };
 }
 
@@ -159,40 +161,159 @@ it('produces one schedule from two passes in a row, or two at once', async () =>
   expect(solver.calls).toBe(1);
 });
 
+const planned = async (patientId: string, on = date) => {
+  const day = await storedDay(patientId, on);
+  const doses: { currentPlannedAt: string | null }[] = day ? await database().query(`
+    SELECT dose.current_planned_at AS currentPlannedAt FROM dose_obligation dose
+    JOIN day_medication med ON med.id = dose.day_medication_id WHERE med.day_id = ?
+    ORDER BY dose.current_planned_at
+  `, [day.id]) : [];
+  return { status: day?.scheduleStatus ?? null, from: day?.scheduleFrom ?? null,
+    times: doses.map(({ currentPlannedAt }) => currentPlannedAt) };
+};
+// A patient admitted at the current time, after the wait for their entries to finish.
+const settle = async () => {
+  vi.setSystemTime(Date.now() + 10 * 60_000);
+  await pass();
+};
+
 it.each([
-  ['a window that opens in the skipped hour', 'America/Los_Angeles', '2027-03-14', '02:00', '2027-03-14T09:59:00Z', '2027-03-14T10:00:00Z'],
-  ['a window that opens in the repeated hour', 'America/Los_Angeles', '2027-11-07', '01:00', '2027-11-07T07:59:00Z', '2027-11-07T08:00:00Z'],
-  ['a window that opens at midnight', 'America/Los_Angeles', date, '00:00', '2027-01-15T08:29:00Z', '2027-01-15T08:30:00Z'],
-  ['a day with no midnight', 'America/Havana', '2027-03-14', '00:00', '2027-03-14T05:29:00Z', '2027-03-14T05:30:00Z'],
-])('plans %s only before it opens', async (_case, timezone, on, start, before, after) => {
+  ['a window that opens in the skipped hour', 'America/Los_Angeles', '2027-03-14', '02:00', '2027-03-14T09:49:00Z', '2027-03-14T10:00:00Z'],
+  ['a window that opens in the repeated hour', 'America/Los_Angeles', '2027-11-07', '01:00', '2027-11-07T07:49:00Z', '2027-11-07T08:00:00Z'],
+  ['a window that opens at midnight', 'America/Los_Angeles', date, '00:00', '2027-01-15T08:19:00Z', '2027-01-15T08:30:00Z'],
+  ['a day with no midnight', 'America/Havana', '2027-03-14', '00:00', '2027-03-14T05:19:00Z', '2027-03-14T05:30:00Z'],
+])('plans %s whole before it opens and from now after', async (_case, timezone, on, start, before, after) => {
   await open();
   await clinic(timezone, { start, end: '12:00' });
-  const early = await admit();
   clock(before);
-  await pass();
-  expect(await status(early.id, on)).toBe('approved');
+  const early = await admit();
+  await settle();
+  expect(await planned(early.id, on)).toMatchObject({ status: 'approved', from: null });
 
+  clock(before);
   const late = await admit();
   clock(after);
   await pass();
-  expect(await storedDay(late.id, on)).toBeNull();
+  expect(await planned(late.id, on)).toMatchObject({ status: 'approved', from: new Date(after).toISOString() });
 });
 
-it('catches up after a restart only until the window opens', async () => {
+it('schedules an evening admission from now once the entries stop', async () => {
+  await open();
+  await clinic();
+  // 7:00:30 PM in the clinic.
+  clock('2027-01-16T03:00:30Z');
+  api = await staffSession(app!);
+  const patient = await admit({}, false);
+  await pass();
+  vi.setSystemTime(Date.now() + 9 * 60_000);
+  await pass();
+  expect(await storedDay(patient.id)).toBeNull();
+
+  // Another ongoing change starts the wait again.
+  const other = (await api.post('/api/medications').send({ ...medication, name: 'Second', requiredCount: 1 }).expect(201)).body;
+  await api.put(patient.path + '/regimen/' + since).send({ ...key(), expectedVersion: 2, medicationId: other.id }).expect(200);
+  await pass();
+  vi.setSystemTime(Date.now() + 9 * 60_000);
+  await pass();
+  expect(await storedDay(patient.id)).toBeNull();
+
+  vi.setSystemTime(Date.now() + 60_000);
+  await pass();
+  const day = await planned(patient.id);
+  // 7:20 PM, the next whole minute after 7:19:30.
+  expect(day).toMatchObject({ status: 'approved', from: '2027-01-16T03:20:00.000Z' });
+  expect(day.times).toHaveLength(3);
+  expect(day.times.every((time) => time! >= day.from!)).toBe(true);
+});
+
+it('leaves an evening admission that cannot fit until staff lower the count', async () => {
+  await open();
+  await clinic();
+  clock('2027-01-16T03:00:00Z');
+  api = await staffSession(app!);
+  const patient = await admit({ requiredCount: 3, minIntervalMinutes: 30 });
+  await settle();
+  expect(await planned(patient.id)).toMatchObject({ status: 'draft', times: [null, null, null] });
+  solver.calls = 0;
+  // The stored failure covers every later start.
+  vi.setSystemTime(Date.now() + 60_000);
+  await pass();
+  expect(solver.calls).toBe(0);
+
+  const day = await readDay(patient.path);
+  await api.put(patient.path + '/days/' + date).send({
+    ...key(), expectedVersion: day.version, kind: 'medication', medicationId: patient.medicationId, scope: 'today',
+    value: { ...medication, name: 'Fictional lower', requiredCount: 1 },
+  }).expect(200);
+  await settle();
+  expect(await status(patient.id)).toBe('approved');
+});
+
+it('gives an admission with events and no medications a day', async () => {
+  await open();
+  await clinic();
+  clock('2027-01-16T03:00:00Z');
+  api = await staffSession(app!);
+  const patient = await admit(null, false);
+  const { body: { id: meetingId } } = await api.post('/api/meetings')
+    .send({ name: 'Fictional group', startTime: '19:30', durationMinutes: 30 }).expect(201);
+  await api.put(patient.path + '/meetings/' + since).send({ ...key(), expectedVersion: 1, meetingId }).expect(200);
+  await pass();
+  await settle();
+  expect(await status(patient.id)).toBe('approved');
+  expect((await readDay(patient.path)).meetings).toHaveLength(1);
+});
+
+it.each([
+  // The window has closed, so nothing is left to plan.
+  ['after the window closes', '2027-01-16T04:30:00Z', { start: '08:00', end: '20:00' }, 'draft', null],
+  // Rounding 11:59:30 PM up would reach the next day, which the API refuses.
+  ['in the last minute of the day', '2027-01-16T07:59:30Z', { start: '00:00', end: '23:30' }, 'draft', null],
+])('does not invent slots %s', async (_case, at, window, expected) => {
+  await open();
+  await clinic('America/Los_Angeles', window);
+  clock(new Date(Date.parse(at) - 10 * 60_000).toISOString());
+  const patient = await admit();
+  clock(at);
+  await pass();
+  expect(await planned(patient.id)).toMatchObject({ status: expected, times: [null, null] });
+  const [proof] = await database().find(ScheduleProposalEntity);
+  expect(proof).toMatchObject({ scheduleFrom: new Date(at).toISOString(), result: { status: 'infeasible' } });
+});
+
+it('does not stop the run for a failed preview from a later time', async () => {
+  await open();
+  await clinic();
+  clock('2027-01-16T00:00:00Z');
+  api = await staffSession(app!);
+  const patient = await admit({}, false);
+  const draft = await createDay(patient.path);
+  const later = (await api.post('/api/days/' + draft.id + '/schedule-preview')
+    .send({ ...key(), expectedVersion: draft.version, scheduleFrom: '2027-01-16T04:30:00.000Z' }).expect(201)).body;
+  expect(later.result.status).toBe('infeasible');
+  await pass();
+  await settle();
+  expect(await planned(patient.id)).toMatchObject({ status: 'approved', from: '2027-01-16T00:10:00.000Z' });
+});
+
+it('plans the whole day after an outage only for patients who had a schedule the day before', async () => {
   const path = await fileDatabase();
   await open(path);
   await clinic();
-  const early = await admit();
-  clock('2027-01-15T15:30:00Z');
+  const resident = await admit();
+  clock('2027-01-15T08:00:30Z');
+  await pass();
+  const arrival = await admit();
+  // 2:00 PM the next day, after being down since just after the previous midnight.
+  clock('2027-01-16T22:00:00Z');
   await restart(path);
   await pass();
-  expect(await status(early.id)).toBe('approved');
-
-  const late = await admit();
-  clock('2027-01-15T16:00:00Z');
-  await restart(path);
-  await pass();
-  expect(await storedDay(late.id)).toBeNull();
+  expect(await planned(resident.id, '2027-01-16')).toMatchObject({ status: 'approved', from: null });
+  expect(localTimeAt(Date.parse((await planned(resident.id, '2027-01-16')).times[0]!), 'America/Los_Angeles')).toBe('08:00');
+  // A restart starts the wait again for a patient with no schedule the day before.
+  expect(await storedDay(arrival.id, '2027-01-16')).toBeNull();
+  await settle();
+  expect(await planned(arrival.id, '2027-01-16')).toMatchObject({ status: 'approved', from: '2027-01-16T22:10:00.000Z' });
 });
 
 it('gives a patient with no medications a day', async () => {
@@ -259,6 +380,21 @@ it('waits ten minutes after the last staff entry on a prepared draft, then keeps
   const day = await readDay(patient.path);
   expect(day.scheduleStatus).toBe('approved');
   expect(day.obligations[0]).toMatchObject({ pinnedAt, currentPlannedAt: pinnedAt });
+});
+
+it('leaves a day whose pinned time has passed', async () => {
+  await open();
+  await clinic();
+  clock('2027-01-15T20:00:00Z');
+  api = await staffSession(app!);
+  const patient = await admit({}, false);
+  const draft = await createDay(patient.path);
+  await api.put('/api/days/' + draft.id + '/doses/' + draft.obligations[0]!.id + '/pin')
+    .send({ ...key(), expectedVersion: draft.version, pinnedAt: '2027-01-15T18:00:00.000Z' }).expect(200);
+  await pass();
+  await settle();
+  expect(solver.calls).toBe(1);
+  expect(await status(patient.id)).toBe('draft');
 });
 
 it('lets a staff edit made during the solve win', async () => {
@@ -334,6 +470,8 @@ it('does not retry a day with an event that has no start time that day, but igno
   const { body: { id: meetingId } } = await api.post('/api/meetings')
     .send({ name: 'Fictional group', startTime: '02:30', durationMinutes: 30 }).expect(201);
   await api.put(patient.path + '/meetings/' + since).send({ ...key(), expectedVersion: 2, meetingId }).expect(200);
+  await pass();
+  solver.calls = 0;
   clock('2027-03-14T08:01:00Z');
   await pass();
   await pass();
@@ -426,20 +564,21 @@ it('does not plan a date that stopped being today during the pass', async () => 
 });
 
 it.each([
-  ['the window opens', () => { clock('2027-01-15T16:00:00Z'); return Promise.resolve(); }],
-  ['the window moves earlier', () => clinic('America/Los_Angeles', { start: '06:00', end: '20:00' })],
-  ['the clinic timezone changes', () => clinic('UTC')],
+  ['the date stops being today', () => { clock('2027-01-16T08:00:00Z'); return Promise.resolve(); }],
+  ['the ongoing settings change', async (path: string) => {
+    await api.put(path + '/meetings/' + since).send({ ...key(), expectedVersion: 2, meetingId: (await api.post('/api/meetings')
+      .send({ name: 'Late group', startTime: '12:00', durationMinutes: 30 }).expect(201)).body.id }).expect(200);
+  }],
 ])('creates no day when %s just before it is written', async (_case, change) => {
   await open();
   await clinic();
   const patient = await admit();
-  // 07:00 in the clinic, an hour before the window.
   clock('2027-01-15T15:00:00Z');
   api = await staffSession(app!);
   const days = app!.get(DaysService);
   const create = days.create.bind(days);
   vi.spyOn(days, 'create').mockImplementationOnce(async (...args) => {
-    await change();
+    await change(patient.path);
     return create(...args);
   });
 
