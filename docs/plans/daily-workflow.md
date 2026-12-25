@@ -318,7 +318,7 @@ Rules:
 
 ### Slice 12: Times people can read
 
-- **Status:** in progress
+- **Status:** merged in #48
 - **Merge:** after testing
 
 Picked for a build from merged Plan PR https://github.com/octadecimal/medspread/pull/29 (61c6459854dfad719dd6c302375014d662f89cb2) on Dec 23, 2026.
