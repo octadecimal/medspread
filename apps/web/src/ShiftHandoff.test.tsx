@@ -53,6 +53,9 @@ function setup(initialPath: string, failRequests = false, patients = [patient]) 
       { patientId: missingPatient.id, issue: 'No schedule yet' },
       { patientId: draftPatient.id, day: { ...reviewDay, date: dateAfterMidnight, scheduleStatus: 'draft' } },
     ] satisfies PatientDaySummary[]);
+    if (path.startsWith('/api/patient-day-summaries?date=')) {
+      return Response.json(patients.map(({ id }) => ({ patientId: id, issue: 'No schedule yet' })));
+    }
     if (path === '/api/staff/requests/all') return failRequests ? new Response(null, { status: 503 }) : Response.json([
       message, { ...message, id: 'closed', message: 'Completed request', status: 'completed' },
     ]);

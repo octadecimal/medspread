@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
+import { clinicDate } from './days/day-store';
 import { stubSignedInFetch } from './staff-test-fetch';
 
 const clinic: ClinicSettings = { timezone: 'America/Los_Angeles', medicationWindow: { start: '08:00', end: '19:00' } };
@@ -45,6 +46,10 @@ function setup(
     if (path === '/api/clinic-settings') return settings ? Response.json(settings) : new Response(null, { status: 503 });
     if (path === '/api/patients') return Response.json(patients);
     if (path.startsWith(summaryPath)) {
+      // Earlier days have no schedule unless a test supplies one.
+      if (path.slice(summaryPath.length) < clinicDate(clinic.timezone, new Date())) {
+        return Response.json(patients.map(({ id: patientId }) => ({ patientId, issue: 'No schedule yet' })));
+      }
       const summaries = await Promise.all(patients.filter(({ archivedAt }) => !archivedAt).map(async ({ id: patientId }) => {
         const response = await readDay(patientId, path.slice(summaryPath.length));
         return response.ok ? { patientId, day: await response.json() }
@@ -644,7 +649,7 @@ describe('recording an outcome from Today', () => {
     recorded = true;
     fireEvent(window, new Event('focus'));
     await vi.waitFor(() => expect(attention().queryByRole('button', { name: /Record/ })).toBeNull());
-    expect(requests.mock.calls.filter(([url]) => String(url).startsWith(summaryPath))).toHaveLength(2);
+    expect(requests.mock.calls.filter(([url]) => String(url) === summaryPath + today)).toHaveLength(2);
     expect(modal.getByLabelText<HTMLTextAreaElement>('Notes (optional)').value).toBe('draft note');
     await user.click(modal.getByRole('button', { name: 'Close' }));
     expect(document.activeElement).toBe(needsAttention());

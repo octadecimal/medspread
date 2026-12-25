@@ -186,6 +186,10 @@ for (const [device, viewport] of [
       await page.route('/api/staff/requests', (route) => route.fulfill({ json: [request] }));
       await page.route('/api/patients', (route) => route.fulfill({ json: patients }));
       await page.route('/api/patient-day-summaries?date=' + date, (route) => route.fulfill({ json: summaries }));
+      const yesterday = new Date(Date.parse(date) - 86_400_000).toISOString().slice(0, 10);
+      await page.route('/api/patient-day-summaries?date=' + yesterday, (route) => route.fulfill({
+        json: summaries.map((summary) => 'day' in summary ? { ...summary, day: { ...summary.day, date: yesterday } } : summary),
+      }));
       await page.goto('/');
       const day = page.getByRole('region', { name: 'Clinic day' });
       const attention = page.getByRole('region', { name: 'Needs attention' });
@@ -202,6 +206,7 @@ for (const [device, viewport] of [
         })).toBeVisible();
       }
       await expect(upcoming.getByRole('listitem')).toHaveCount(6);
+      await expect(page.getByRole('link', { name: 'Open yesterday’s rounds' })).toBeVisible();
       await expect(page.getByText(request.message)).toBeVisible();
       await checkAccessibility(page);
       await expect(page.getByRole('link', { name: 'Medication rounds' })).toBeInViewport({ ratio: 1 });
