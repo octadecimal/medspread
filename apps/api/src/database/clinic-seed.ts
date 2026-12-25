@@ -6,6 +6,7 @@ import type {
   MedicationInput, MeetingInput, RegimenMedication, ReplacementMeal, RequestStatus, Weekday,
 } from '@medspread/contracts';
 import type { EntityManager } from 'typeorm';
+import { z } from 'zod';
 import { appendScheduleActivity } from '../activity/schedule-activity';
 import type { AdministrationService } from '../administrations/administration.service';
 import { GroupAttendanceEntity } from '../attendance/group-attendance.entity';
@@ -191,6 +192,20 @@ const at = (day: DayPlanEntity, time: string) => iso(occurrences(day, time, true
 const ignoreChange = () => undefined;
 
 type SeededMedication = { id: string; archivedAt: string | null; rules: MedicationInput };
+
+// The late-wake patient's place among the receipt's patient IDs.
+const LATE_WAKE_INDEX = 4;
+
+/** What Seed clinic saved: its patients, including the archived one, and the clinic date it seeded. */
+export async function readSeededClinic(manager: EntityManager) {
+  const receipt = await manager.findOneBy(MutationReceiptEntity, { key: CLINIC_DATASET_KEY });
+  if (!receipt) return null;
+  // Clients choose idempotency keys, so trust only a receipt that the seed itself wrote.
+  const request = z.tuple([z.literal(CLINIC_DATASET_KEY), z.iso.date()]).safeParse(JSON.parse(receipt.request));
+  const ids = z.array(z.string()).safeParse(JSON.parse(receipt.response));
+  if (!request.success || !ids.success) return null;
+  return { date: request.data[1], patientIds: new Set(ids.data), lateWakeId: ids.data[LATE_WAKE_INDEX] };
+}
 
 export async function seedClinicStaff(manager: EntityManager) {
   await seedDevelopmentStaff(manager);

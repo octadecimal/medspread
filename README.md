@@ -23,6 +23,10 @@ When the API starts in testing mode with `NODE_ENV=development` and its database
 
 Set `MEDSPREAD_SEED_DEMO=0` to start empty (`$env:MEDSPREAD_SEED_DEMO = '0'` in PowerShell). Without it, **Drop database** followed by an API restart seeds the demo clinic again.
 
+### Demo mode
+
+Set `MEDSPREAD_DEMO_MODE=1` (`$env:MEDSPREAD_DEMO_MODE = '1'` in PowerShell) to keep a seeded clinic looking staffed while it runs, or when it starts days later. The automatic run plans the whole day for the patients **Seed clinic** added, and records their due doses as given at their planned time, for today and the previous clinic day, under the fictional name `Demo Recorder (fictional)`. It leaves alone delayed doses, doses with an outcome, days that need review, the late-wake patient on the day the clinic was seeded, and every other patient. The mode is off unless set, and the API refuses to start with it outside local testing mode.
+
 The API development launcher reloads on TypeScript changes in `apps/api/src` and `packages/contracts/src`.
 
 To turn the mode off, set `MEDSPREAD_ALLOW_FUTURE_ADMINISTRATIONS=0` in the shell before running `npm run dev:api` (`$env:MEDSPREAD_ALLOW_FUTURE_ADMINISTRATIONS = '0'` in PowerShell), then reload the web app. Shell values override the development file. Other API starts default to strict validation unless explicitly started with `MEDSPREAD_ALLOW_FUTURE_ADMINISTRATIONS=1`. The API refuses to start when `NODE_ENV=production` and the flag is `1`.

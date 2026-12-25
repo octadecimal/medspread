@@ -191,45 +191,17 @@ Rules:
 
 ### Slice 4: Demo mode that keeps itself current
 
-- **Status:** in progress
+- **Status:** merged in #41
 - **Merge:** after testing
 - **Depends on:** Slice 2
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/medspread/pull/29 (61c6459854dfad719dd6c302375014d662f89cb2) on Dec 23, 2026.
+With `MEDSPREAD_DEMO_MODE=1`, the automatic run plans the whole day for the patients **Seed clinic** added and records their due doses as given at their planned time, for today and the previous clinic day, so a demo left running or started days later still looks staffed.
 
-It adds a step to the automatic run, and a case to Slice 2's choice of when a
-day is planned from its start.
+Rules:
 
-**Outcome** With demo mode on, a seeded clinic left running or started days
-later still looks staffed.
-
-**Changes for members** None unless a demo host turns the mode on.
-
-The slice covers:
-
-- `MEDSPREAD_DEMO_MODE=1` (Decision 3). The API refuses to start with it outside
-  local testing mode, as it already does for the testing flag in production.
-- Acting only on active patients listed in the saved **Seed clinic** receipt,
-  which also lists an archived one.
-- Planning the whole day for these patients whenever the API starts, even with
-  no schedule the day before. Their morning doses are recorded in the same pass.
-- Recording due doses as given at their planned time, in time order, under a
-  clearly fictional staff name, for today and the previous clinic day. Use the
-  existing recording service, then keep the day approved in the same write, as
-  the seed does. Nothing moves, because each dose is given when it was planned.
-  Asking for a replan instead could fail around a delayed dose and leave the day
-  in review.
-- Leaving alone doses that have an outcome or are delayed, days that need
-  review, and the late-wake patient on the day the clinic was seeded.
-
-**Verify** API tests start a clinic seeded two days earlier at 2 PM and check
-that the demo patient has a complete approved day with its past doses given.
-They also run a pass over the freshly seeded clinic and check that its delayed
-dose, conflict, late-wake and archived patients are unchanged and no other day
-enters review. Check that an unseeded patient gets no recorded outcome, that a
-second pass adds nothing, and that the API refuses the flag in production and
-with testing mode off. In the preview, leave the clinic running past several
-planned times.
+- The API refuses to start with the flag outside local testing mode.
+- The recorder touches only active patients in the **Seed clinic** receipt, and only pending doses on approved days. It leaves the late-wake patient alone on the seeded date.
+- Read the receipt with `readSeededClinic` in `apps/api/src/database/clinic-seed.ts`, which ignores a receipt the seed didn't write. The late-wake patient is found by their place in it, so keep the order of the seeded patient IDs.
 
 ### Slice 5: Say why a schedule can't be made
 

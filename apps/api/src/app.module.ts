@@ -34,6 +34,7 @@ import { LOCAL_DEBUG } from './database/seed-demo-clinic';
 import { PatientRequestsController, StaffController } from './requests/requests.controllers';
 import { RequestsService } from './requests/requests.service';
 import { AutomaticSchedules } from './scheduling/automatic-schedules';
+import { DEMO_MODE } from './scheduling/demo-mode';
 import { SchedulingModule } from './scheduling/scheduling.module';
 import { ClinicSettingsController, ClinicSettingsService } from './settings/clinic-settings.controller';
 
@@ -108,6 +109,11 @@ export class AppModule {
       throw new Error('MEDSPREAD_HOSTED_DEV_ADMIN_PASSWORD_FILE must contain a password distinct from the hosted demo password.');
     }
     const localDebug = allowFutureAdministrations && development && !hostedOrigin;
+    const demoMode = process.env.MEDSPREAD_DEMO_MODE === '1';
+    if (demoMode && !localDebug) {
+      throw new Error('MEDSPREAD_DEMO_MODE=1 needs local testing mode: NODE_ENV=development, '
+        + 'MEDSPREAD_ALLOW_FUTURE_ADMINISTRATIONS=1 and no hosted origin.');
+    }
     const hostedDebug = process.env.MEDSPREAD_HOSTED_DEBUG === '1';
     if (hostedDebug && (!hostedOrigin || !hostedAdminPasswordHash)) {
       throw new Error('MEDSPREAD_HOSTED_DEBUG=1 requires a hosted origin and separate admin password.');
@@ -128,6 +134,7 @@ export class AppModule {
         { provide: HOSTED_DEV_ADMIN_PASSWORD_HASH, useValue: hostedAdminPasswordHash },
         { provide: DEBUG_TOOLS, useValue: debugTools },
         { provide: LOCAL_DEBUG, useValue: localDebug },
+        { provide: DEMO_MODE, useValue: demoMode },
       ],
     };
   }
