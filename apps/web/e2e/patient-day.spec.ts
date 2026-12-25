@@ -351,8 +351,11 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
   await dialog.getByRole('button', { name: 'Use automatic scheduling' }).click();
   await expect(dose(1).getByText('Time set for ', { exact: false })).toHaveCount(0);
 
+  // Generating today plans from now, so generate before the window opens to get the whole day.
+  await page.clock.setFixedTime(new Date(activeDay + 'T07:00:00Z'));
   await button('Generate schedule').click();
   await expect(page.getByText('Schedule ready')).toBeVisible();
+  await page.clock.setFixedTime(new Date(activeDay + 'T15:00:00Z'));
   await expect(medicationSlots.locator('.timeline-slot-heading').filter({ hasText: /^\d{1,2}:\d{2} (?:AM|PM)$/ })).toHaveCount(4);
   await expect(button('Apply schedule')).toHaveCount(0);
   await back.click();
@@ -729,6 +732,34 @@ test('adjusts the remaining day after a late wake and a late administration', as
     .getByText('Actual ' + date + ' 1:17:00 PM +00:00')).toBeVisible();
 });
 
+test('plans today from the current time when it is generated after the window opens', async ({ page, trackPatient }) => {
+  const date = utcDate(0);
+  await page.clock.setFixedTime(new Date(date + 'T14:10:30Z'));
+  await expect(await page.request.put('/api/clinic-settings', {
+    data: { timezone: 'UTC', medicationWindow: { start: '08:00', end: '20:00' } },
+  })).toBeOK();
+  const patient = await create(page, '/patients', { password: 'test', ...key(), name: 'Afternoon Example', medicationWindow: null });
+  trackPatient(patient.id);
+  const medication = await create(page, '/medications', {
+    name: 'Afternoon example medication', strengthForm: '', doseInstructions: '', requiredCount: 3, dailyMaximum: 3,
+    minIntervalMinutes: null, maxIntervalMinutes: null, allowedWindows: [], fixedTimes: [], separations: [],
+  });
+  await expect(await page.request.put('/api/patients/' + patient.id + '/regimen/' + date, {
+    data: { ...key(), medicationId: medication.id, expectedVersion: 1 },
+  })).toBeOK();
+  const day = await create(page, '/patients/' + patient.id + '/days/' + date, key());
+
+  await page.goto('/patients/' + patient.id + '/schedule?date=' + date);
+  await page.getByRole('button', { name: 'Generate schedule', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Schedule status' }).getByText('Schedule from', { exact: false })).toBeVisible();
+  const saved: DayPlan = await (await page.request.get('/api/days/' + day.id)).json();
+  expect(saved.scheduleFrom).toBe(date + 'T14:11:00.000Z');
+  expect(saved.obligations).toHaveLength(3);
+  for (const { currentPlannedAt } of saved.obligations) {
+    expect(Date.parse(currentPlannedAt!)).toBeGreaterThanOrEqual(Date.parse(saved.scheduleFrom!));
+  }
+});
+
 test('generates a full-day schedule around an unrelated recorded dose', async ({ page, trackPatient }) => {
   const date = utcDate(-1);
   const recordedAt = date + 'T11:30:00.000Z';
@@ -862,10 +893,12 @@ test('hands an unrecorded dose over to the next clinic day and records it in rou
   })).toBeOK();
   await create(page, path + '/days/' + date, key());
 
-  await page.clock.setFixedTime(new Date(date + 'T23:50:00Z'));
+  // Generating today plans from now, so generate before the window opens to get the whole day.
+  await page.clock.setFixedTime(new Date(date + 'T07:00:00Z'));
   await page.goto(path + '/schedule?date=' + date);
   await page.getByRole('button', { name: 'Generate schedule', exact: true }).click();
   await expect(page.getByText('Schedule ready')).toBeVisible();
+  await page.clock.setFixedTime(new Date(date + 'T23:50:00Z'));
   await page.goto('/staff/handoff');
   const unrecorded = page.getByRole('region', { name: 'Yesterday’s unrecorded doses' });
   const dose = unrecorded.getByRole('link', { name: name + ' · Handover example medication · Dose 1' });

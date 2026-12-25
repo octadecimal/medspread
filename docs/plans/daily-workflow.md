@@ -152,61 +152,28 @@ Rules:
 
 ### Slice 2: Schedules first made during the day
 
-- **Status:** in progress
+- **Status:** merged in #37
 - **Merge:** after testing
 - **Depends on:** Slice 1
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/medspread/pull/29 (61c6459854dfad719dd6c302375014d662f89cb2) on Dec 23, 2026.
+A patient whose schedule is first made after the medication window opens now
+gets one. The API run plans the whole day for a patient who had a generated
+schedule the day before and otherwise plans from the current time, and
+**Generate schedule** plans from now for today's day that isn't generated, once
+the medication window has opened.
 
-It extends the automatic run and its rules for which days qualify, so it can't
-start before Slice 1 merges.
+Rules:
 
-**Outcome** A patient whose schedule is first made after the medication window
-opens still gets one, whether the API or a staff member makes it.
-
-**Changes for members** A patient admitted during the day gets a schedule
-without staff generating it, and none of its doses start out late. After an
-outage, patients who were already in the clinic get their whole day, with the
-morning doses waiting to be recorded. When staff choose **Generate schedule**
-for today, it plans from now.
-
-The slice covers:
-
-- Lifting the limit in Slice 1 that stops the run once the window opens, and
-  choosing the start (Decision 8). Plan the whole day when the patient has a
-  generated day for the previous clinic date. Otherwise pass the current time
-  as the existing saved resume time (`scheduleFrom`), so later updates to that
-  day respect it. Round it up to the minute, but use the exact time when
-  rounding would reach the next clinic day, which the API refuses.
-- Waiting for a patient with no schedule the day before until 10 minutes after
-  the last change to the patient's day or ongoing settings, so staff can finish
-  entering medications. Ongoing changes have no saved time, so the run remembers
-  when it first saw the patient's current version. A restart starts that wait
-  again. A patient who still has no medications then gets a day for their
-  events, as in Slice 1.
-- Planning from now with the manual button, only for today and only when the day
-  has not been generated. Past and future dates keep planning the whole window.
-  Set this in the web app so the API contract doesn't change.
-- Adding no control for an earlier start. **Adjust remaining day** already
-  accepts any time that day, including the start of the window, for example when
-  doses were given on paper. Change its help text, which now says to set a later
-  start.
-- Leaving the day not generated when the doses can't fit (Decision 4). A stored
-  proof of that also stops retries for the same version of the day when it
-  planned from the same start or an earlier one, since a later start only
-  leaves less time. A failure from a later start, or one with trial changes,
-  doesn't count, whoever asked for it. When staff change the day, the run tries
-  again under Slice 1's waiting rule.
-
-**Verify** API tests cover an evening admission that fits, one that doesn't and
-then does after staff lower the count, an admission with events and no
-medications, a fixed time that has passed, a start after the window closes and
-in the last minute of the day, and a failed preview from a later time that
-doesn't stop the run. They also restart at 2 PM with patients who did and didn't
-have a schedule the day before. Component tests cover the manual default for
-today, past and future dates. Add a `patient-day` journey that generates today
-after the window opens and finds no dose before the start time. Fix the clock in
-existing journeys that generate today, because CI runs at any hour.
+- `scheduleStart` in `apps/api/src/scheduling/automatic-schedules.ts` alone
+  chooses between the whole day (`null`) and a start time. A new case for
+  planning a whole day goes there.
+- A patient with no generated schedule the day before is planned only 10 minutes
+  after the run first sees their current version, and after the last staff
+  change to the day.
+- A start time is saved as `scheduleFrom`, so later updates to that day respect
+  it.
+- A stored failure without trial changes stops retries for that day version only
+  from the same start or a later one.
 
 ### Slice 3: A demo clinic on first start
 

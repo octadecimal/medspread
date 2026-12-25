@@ -1,47 +1,57 @@
 import { randomUUID } from 'node:crypto';
 import { ConflictException, Inject, Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
-import type { Patient, ScheduleDay } from '@medspread/contracts';
+import { Temporal } from '@js-temporal/polyfill';
+import type { ScheduleDay } from '@medspread/contracts';
 import { DataSource, type EntityManager, IsNull } from 'typeorm';
 import { onConnection } from '../database/connection-queue';
 import { DayPlanEntity } from '../days/day.entities';
-import { baselineWindow, clinicSettings, DaysService, readDay } from '../days/days.service';
+import { clinicSettings, DaysService, readDay } from '../days/days.service';
 import { PatientEntity } from '../patients/patient.entities';
 import { findPatient } from '../patients/patients.service';
 import { ScheduleProposalEntity } from './schedule-proposal.entity';
-import { dayBounds, localDateAt, minute, sameTimeZone, slotGrid, within } from './schedule-time';
+import { dayBounds, iso, localDateAt, minute, sameTimeZone, slotGrid, within } from './schedule-time';
 import { SchedulingService } from './scheduling.service';
 
 const checkEveryMs = minute;
 const staffEditWaitMs = 10 * minute;
 const retryMinutes = [5, 15, 60] as const;
 
-type Work = { kind: 'create' } | { kind: 'generate'; dayId: string; version: number };
+type Work = { kind: 'create'; patientVersion: number }
+  | { kind: 'generate'; dayId: string; version: number; scheduleFrom: string | null };
 // `version` is the day's version when the attempt failed, or null when there was no day.
 interface Retry { date: string; version: number | null; failures: number; after: number }
 
-// The run plans a day only while its whole medication window is still ahead.
-function planningCutoff(day: Pick<ScheduleDay, 'date' | 'timezone' | 'medicationWindow'>) {
+type PlannedDay = Pick<ScheduleDay, 'date' | 'timezone' | 'medicationWindow'>;
+
+// A schedule made before the medication window opens can't start late, so it covers the whole day.
+function planningCutoff(day: PlannedDay) {
   const [dayStart] = dayBounds(day);
   const opens = slotGrid(day).find(({ localTime }) => within(localTime, day.medicationWindow))?.time ?? dayStart;
   // A window that opens at midnight has no time ahead of it, so the start of the day counts as before it.
   return Math.max(opens, dayStart + 30 * minute);
 }
 
-// True while `date` is still today in the clinic's zone and the patient's window is still ahead.
-async function stillAhead(
-  manager: EntityManager, patient: Patient, date: string, day: DayPlanEntity | null,
-) {
-  const clinic = await clinicSettings(manager);
-  if (localDateAt(Date.now(), clinic.timezone) !== date) return false;
-  if (day && !sameTimeZone(day.timezone, clinic.timezone)) return false;
-  const { medicationWindow } = day ?? await baselineWindow(manager, patient, date, clinic);
-  return Date.now() < planningCutoff({ date, timezone: clinic.timezone, medicationWindow });
+// Where a schedule made now starts: null plans the whole day. A patient who had a schedule the day
+// before was already in the clinic, so morning doses stay planned for staff to record.
+function scheduleStart(day: PlannedDay, scheduledYesterday: boolean, now: number) {
+  if (scheduledYesterday || now < planningCutoff(day)) return null;
+  const rounded = Math.ceil(now / minute) * minute;
+  return iso(rounded < dayBounds(day)[1] ? rounded : now);
+}
+
+// The clinic's zone, while `date` is still today there and matches any saved day.
+async function zoneOfToday(manager: EntityManager, date: string, day: DayPlanEntity | null, now: number) {
+  const { timezone } = await clinicSettings(manager);
+  if (localDateAt(now, timezone) !== date) return null;
+  return !day || sameTimeZone(day.timezone, timezone) ? timezone : null;
 }
 
 @Injectable()
 export class AutomaticSchedules implements OnModuleDestroy {
   private readonly logger = new Logger(AutomaticSchedules.name);
   private readonly retries = new Map<string, Retry>();
+  // Ongoing settings have no saved time, so this is when the run first saw each patient's version.
+  private readonly firstSeen = new Map<string, { version: number; at: number }>();
   private running: Promise<void> | null = null;
   private timer: NodeJS.Timeout | undefined;
   private stopped = false;
@@ -103,18 +113,19 @@ export class AutomaticSchedules implements OnModuleDestroy {
       }
       let work = await this.findWork(patientId, date);
       if (work?.kind === 'create') {
+        const { patientVersion } = work;
         await this.days.create(patientId, date, { idempotencyKey: randomUUID() }, async (manager, patient) => {
-          if (!await stillAhead(manager, patient, date, null)) {
+          if (patient.version !== patientVersion || !await zoneOfToday(manager, date, null, Date.now())) {
             throw new ConflictException('This day can no longer be planned automatically.');
           }
         });
         work = await this.findWork(patientId, date);
       }
       if (work?.kind !== 'generate') return;
-      const { dayId } = work;
+      const { dayId, scheduleFrom } = work;
       version = work.version;
       const { id: proposalId, result } = await this.scheduling.preview(dayId, {
-        idempotencyKey: randomUUID(), expectedVersion: version,
+        idempotencyKey: randomUUID(), expectedVersion: version, ...(scheduleFrom && { scheduleFrom }),
       });
       if (result.status === 'search-limit') {
         this.postpone(patientId, date, version);
@@ -149,33 +160,56 @@ export class AutomaticSchedules implements OnModuleDestroy {
     return onConnection(this.database, () => this.database.transaction(async (manager) => {
       const patient = await findPatient(manager, patientId);
       if (patient.archivedAt) return null;
+      // One reading, so midnight can't fall between the date check and the start.
+      const now = Date.now();
+      let seen = this.firstSeen.get(patientId);
+      if (seen?.version !== patient.version) {
+        seen = { version: patient.version, at: now };
+        this.firstSeen.set(patientId, seen);
+      }
       const day = await manager.findOneBy(DayPlanEntity, { patientId, date });
       if (day && day.scheduleStatus !== 'draft') return null;
-      if (!await stillAhead(manager, patient, date, day)) return null;
-      if (!day) return { kind: 'create' };
-
-      const [recorded] = await manager.query(`
-        SELECT 1 AS found FROM administration_event event
-        JOIN dose_obligation dose ON dose.id = event.obligation_id
-        JOIN day_medication med ON med.id = dose.day_medication_id
-        WHERE med.day_id = ? LIMIT 1
-      `, [day.id]) as unknown[];
-      if (recorded) return null;
-      // Wait for staff to finish, so the run doesn't cause a conflict under an open form.
-      const [edit] = await manager.query(`
-        SELECT MAX(recorded_at) AS recordedAt FROM patient_schedule_activity
-        WHERE day_id = ? AND action <> 'schedule-generated'
-      `, [day.id]) as { recordedAt: string | null }[];
-      if (edit?.recordedAt && Date.now() < Date.parse(edit.recordedAt) + staffEditWaitMs) return null;
-      // A stored proof for this version of the day still holds, including after a restart.
-      const proposals = await manager.findBy(ScheduleProposalEntity, {
-        dayId: day.id, scheduleFrom: IsNull(), administrationEventId: IsNull(),
+      const timezone = await zoneOfToday(manager, date, day, now);
+      if (!timezone) return null;
+      const yesterday = await manager.findOne(DayPlanEntity, {
+        select: { id: true, scheduleStatus: true },
+        where: { patientId, date: Temporal.PlainDate.from(date).subtract({ days: 1 }).toString() },
       });
-      if (proposals.some(({ overrides, result }) => !overrides && result.inputVersion === day.version
-        && (result.status === 'infeasible' || result.status === 'context-required'))) return null;
+      const scheduledYesterday = Boolean(yesterday && yesterday.scheduleStatus !== 'draft');
+      // A new arrival's medications may still be going in, so wait for the changes to stop.
+      if (!scheduledYesterday && now < seen.at + staffEditWaitMs) return null;
+      if (day && await this.blocked(manager, day.id, now)) return null;
+      if (!day) return { kind: 'create', patientVersion: patient.version };
+
+      const { medicationWindow } = day;
+      const scheduleFrom = scheduleStart({ date, timezone, medicationWindow }, scheduledYesterday, now);
+      // A stored proof for this version of the day still holds, including after a restart. A later
+      // start only leaves less time, so it covers the same start or an earlier one and no other.
+      const proposals = await manager.findBy(ScheduleProposalEntity, { dayId: day.id, administrationEventId: IsNull() });
+      if (proposals.some((proof) => !proof.overrides && proof.result.inputVersion === day.version
+        && (proof.result.status === 'infeasible' || proof.result.status === 'context-required')
+        && (proof.scheduleFrom === null
+          || (scheduleFrom !== null && Date.parse(proof.scheduleFrom) <= Date.parse(scheduleFrom))))) return null;
       if ((await readDay(manager, day, patient)).needsRefresh) return null;
-      return { kind: 'generate', dayId: day.id, version: day.version };
+      return { kind: 'generate', dayId: day.id, version: day.version, scheduleFrom };
     }));
+  }
+
+  // A recorded outcome leaves the day to staff. A recent staff edit is waited out.
+  private async blocked(manager: EntityManager, dayId: string, now: number) {
+    const [recorded] = await manager.query(`
+      SELECT 1 AS found FROM administration_event event
+      JOIN dose_obligation dose ON dose.id = event.obligation_id
+      JOIN day_medication med ON med.id = dose.day_medication_id
+      WHERE med.day_id = ? LIMIT 1
+    `, [dayId]) as unknown[];
+    if (recorded) return true;
+    // Wait for staff to finish, so the run doesn't cause a conflict under an open form.
+    const [edit] = await manager.query(`
+      SELECT MAX(recorded_at) AS recordedAt FROM patient_schedule_activity
+      WHERE day_id = ? AND action <> 'schedule-generated'
+    `, [dayId]) as { recordedAt: string | null }[];
+    return Boolean(edit?.recordedAt && now < Date.parse(edit.recordedAt) + staffEditWaitMs);
   }
 
   private postpone(patientId: string, date: string, version: number | null) {

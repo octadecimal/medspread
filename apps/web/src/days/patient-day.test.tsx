@@ -543,7 +543,28 @@ it.each(['adjustment', 'full day'] as const)('recovers from an adjustment confli
   expect(previews).toHaveLength(2);
   expect(previews[0]).toMatchObject({ scheduleFrom: date + 'T09:17:00-08:00' });
   if (scope === 'adjustment') expect(previews[1]).toMatchObject({ scheduleFrom: date + 'T09:17:00-08:00' });
-  else expect(previews[1]).not.toHaveProperty('scheduleFrom');
+  // The day is still not generated, so the button plans from now.
+  else expect(previews[1]).toMatchObject({ scheduleFrom: date + 'T17:01:00.000Z' });
+});
+
+it.each([
+  ['today, rounded up to the minute', '2026-11-24T20:15:30Z', '2026-11-24T20:16:00.000Z'],
+  ['the last minute of today, exactly', '2026-11-25T07:59:30Z', '2026-11-25T07:59:30.000Z'],
+  ['today before the window opens, over the whole window', '2026-11-24T15:59:00Z', undefined],
+  ['today as the window opens', '2026-11-24T16:00:00Z', '2026-11-24T16:00:00.000Z'],
+  ['a past date, over the whole window', '2026-11-25T20:00:00Z', undefined],
+  ['a future date, over the whole window', '2026-11-23T20:00:00Z', undefined],
+])('plans a day that was not generated for %s', async (_case, now, scheduleFrom) => {
+  const { open, user, request } = setup(() => Response.json({ id: 'proposal', result: {
+    status: 'search-limit', inputVersion: 1, optimalityProven: false, assignments: [], unresolved: ['dose'], conflicts: [],
+  } }));
+  await open();
+  vi.setSystemTime(new Date(now));
+  await user.click(await screen.findByRole('button', { name: 'Generate schedule' }));
+  await screen.findByRole('region', { name: 'Schedule needs review' });
+  const [, options] = request.mock.calls.find(([path]) => String(path).endsWith('/schedule-preview'))!;
+  const body = JSON.parse(String(options?.body)) as { scheduleFrom?: string };
+  expect(body.scheduleFrom).toBe(scheduleFrom);
 });
 
 const recorded: AdministrationEvent = {
