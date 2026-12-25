@@ -3,7 +3,7 @@ import type { DayEditResult, DayPlan, ScheduleIssue, ScheduleResult } from '@med
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { formatTime } from '../time';
-import { clinicOccurrences, clinicTimestamp, ClinicTimeField, plannedTime } from './clinic-time';
+import { clinicDayStart, clinicOccurrences, ClinicTimeField, onClinicDay, plannedTime } from './clinic-time';
 import { DayDialog } from './day-dialog';
 import { saveSchedule, useRecordWrite } from './day-store';
 import type { DoseDialogSelection } from './dose-checklist';
@@ -83,7 +83,7 @@ function startOfFirstPlan(day: Immutable<DayPlan>) {
   const { scheduleStatus, date, timezone } = day;
   if (scheduleStatus !== 'draft') return undefined;
   const now = Date.now();
-  const onDay = (time: number) => clinicTimestamp(new Date(time).toISOString(), timezone).startsWith(date + ' ');
+  const onDay = (time: number) => onClinicDay(time, date, timezone);
   if (!onDay(now) || now < planningCutoff(day)) return undefined;
   const rounded = Math.ceil(now / 60_000) * 60_000;
   return new Date(onDay(rounded) ? rounded : now).toISOString();
@@ -92,19 +92,19 @@ function startOfFirstPlan(day: Immutable<DayPlan>) {
 // What Generate schedule will do, for a day that has no schedule.
 function generateHint(day: Immutable<DayPlan>) {
   if (startOfFirstPlan(day) !== undefined) return 'Generate schedule plans the rest of today, starting now.';
-  return day.date > clinicTimestamp(new Date().toISOString(), day.timezone).slice(0, 10)
+  return Date.now() < clinicDayStart(day.date, day.timezone)
     ? 'This day is planned automatically just after midnight. Generate it now if you need it sooner.'
     : 'Generate schedule plans the whole day.';
 }
 
 function suggestedResume({ scheduleFrom, date, timezone, medicationWindow }: Immutable<DayPlan>) {
   const now = new Date().toISOString();
-  const today = clinicTimestamp(now, timezone).startsWith(date + ' ');
+  const today = onClinicDay(Date.parse(now), date, timezone);
   const start = today ? Date.parse(now) : clinicOccurrences(date + 'T' + medicationWindow.start, timezone)[0]?.epochMilliseconds;
   const latest = Math.max(start ?? -Infinity, scheduleFrom ? Date.parse(scheduleFrom) : -Infinity);
   if (!Number.isFinite(latest)) return undefined;
   const rounded = new Date(Math.ceil(latest / 60_000) * 60_000).toISOString();
-  return clinicTimestamp(rounded, timezone).startsWith(date + ' ') ? rounded : undefined;
+  return onClinicDay(Date.parse(rounded), date, timezone) ? rounded : undefined;
 }
 
 export function useScheduleReview({ day: currentDay, archived, busy, onScheduleTab, refresh, schedule, review, timingHref }: {
@@ -307,7 +307,7 @@ export function PinDialog({ day, selection, refresh, update, close }: {
 }) {
   const [initial] = useState(() => ({ version: day.version, dose: day.obligations.find(({ id }) => id === selection.id)! }));
   const plannedAt = initial.dose.currentPlannedAt;
-  const sameDaySlot = plannedAt && clinicTimestamp(plannedAt, day.timezone).startsWith(day.date + ' ') ? plannedAt : null;
+  const sameDaySlot = plannedAt && onClinicDay(Date.parse(plannedAt), day.date, day.timezone) ? plannedAt : null;
   const write = useRecordWrite(refresh);
   const [invalid, setInvalid] = useState(false);
   const stale = initial.version !== day.version || write.error?.status === 409;

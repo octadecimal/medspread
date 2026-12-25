@@ -2,7 +2,7 @@ import type { Immutable } from '@hookstate/core';
 import type { DayPlan } from '@medspread/contracts';
 import { memo, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { formatDuration, formatTime } from '../time';
-import { clinicOccurrences, plannedTime, readableTimestamp } from './clinic-time';
+import { clinicOccurrences, clinicTimestamp, plannedTime } from './clinic-time';
 import { DayRail, doseNode, type RailEntry } from './day-rail';
 import { DaySpread } from './day-spread';
 import { clinicDate } from './day-store';
@@ -70,7 +70,7 @@ export const Timeline = memo(function Timeline({ day, highlighted, children, ...
         <h3 id={heading} tabIndex={-1}><span>{dose.medication.rules.name}</span> <span className="timeline-dose-number">· Dose {dose.ordinal}</span></h3>
         <span id={planned} className="sr-only">{at ? 'Planned ' + time : 'Unscheduled'}</span>
         {instructions && <p>{instructions}</p>}
-        {dose.pinnedAt && <p>Time set for {readableTimestamp(dose.pinnedAt, timezone)}</p>}
+        {dose.pinnedAt && <p>Time set for {clinicTimestamp(dose.pinnedAt, timezone)}</p>}
         {dose.cancellationReason && <p>{dose.cancellationReason}</p>}
         {conflict && <span className="timing-conflict-marker" aria-hidden="true">Timing conflict</span>}
         {dose.status === 'pending' && <span id={status} className={overdue && !today ? 'rail-late' : 'sr-only'}>Not recorded yet</span>}
