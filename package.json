@@ -4,7 +4,7 @@
   "workspaces": ["apps/*", "packages/*"],
   "engines": { "node": "^24.15.0" },
   "scripts": {
-    "upshot": "npx --yes github:octadecimal/upshot#335c9f2789493a57e34e2e001a0b9f618669a691",
+    "upshot": "npx --yes github:octadecimal/upshot#8a3fc337e9b732535398e85c3270202042f63ea5",
     "lint": "eslint .",
     "typecheck": "npm run typecheck --workspaces",
     "test:api": "npm run test --workspace @medspread/api --",

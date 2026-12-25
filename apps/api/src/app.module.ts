@@ -30,6 +30,7 @@ import { PatientsController } from './patients/patients.controller';
 import { PatientsService } from './patients/patients.service';
 import { databaseOptions } from './database/data-source';
 import { DebugController } from './database/debug.controller';
+import { LOCAL_DEBUG } from './database/seed-demo-clinic';
 import { PatientRequestsController, StaffController } from './requests/requests.controllers';
 import { RequestsService } from './requests/requests.service';
 import { AutomaticSchedules } from './scheduling/automatic-schedules';
@@ -126,6 +127,7 @@ export class AppModule {
         { provide: HOSTED_DEV_PASSWORD_HASH, useValue: hostedPasswordHash },
         { provide: HOSTED_DEV_ADMIN_PASSWORD_HASH, useValue: hostedAdminPasswordHash },
         { provide: DEBUG_TOOLS, useValue: debugTools },
+        { provide: LOCAL_DEBUG, useValue: localDebug },
       ],
     };
   }

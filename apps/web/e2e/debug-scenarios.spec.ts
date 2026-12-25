@@ -1,4 +1,4 @@
-import type { CareRequest, DayPlan, Patient } from '@medspread/contracts';
+import type { CareRequest, ClinicSettings, DayPlan, Patient } from '@medspread/contracts';
 import { expect } from '@playwright/test';
 import { test } from './patient-fixtures';
 
@@ -23,10 +23,32 @@ test('walks through a realistic seeded clinic shift and overnight handoff', asyn
     }
   }
 
+  // The seed records Elena's correction only when her first Diazepam is already due, so it depends on the clinic time.
+  async function elenaCorrected(seedStarted: number, seedFinished: number) {
+    const settings = await page.request.get('/api/clinic-settings');
+    await expect(settings).toBeOK();
+    const { timezone }: ClinicSettings = await settings.json();
+    const date = new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(seedStarted);
+    const patients: Patient[] = await (await page.request.get('/api/patients')).json();
+    const elena = patients.find(({ name }) => name === 'Elena Alvarez')!;
+    const response = await page.request.get(`/api/patients/${elena.id}/days/${date}`);
+    await expect(response).toBeOK();
+    const { obligations }: DayPlan = await response.json();
+    const first = obligations.filter(({ medication }) => medication.rules.name === 'Diazepam')
+      .sort((a, b) => a.currentPlannedAt!.localeCompare(b.currentPlannedAt!))[0]!;
+    const planned = Date.parse(first.currentPlannedAt!);
+    if (planned <= seedStarted) expect(first.status).toBe('refused');
+    if (planned > seedFinished) expect(first.status).toBe('pending');
+    return first.status === 'refused';
+  }
+
   try {
+    const seedStarted = Date.now();
     await debug.getByRole('button', { name: 'Seed clinic' }).click();
     await expect(debug.getByRole('status')).toHaveText('Clinic dataset is ready for today.');
+    const seedFinished = Date.now();
     await trackSeededPatients();
+    const corrected = await elenaCorrected(seedStarted, seedFinished);
     await expect(await page.request.post('/api/auth/login', {
       data: { username: 'dr.elena.morales', password: 'test' },
     })).toBeOK();
@@ -67,7 +89,9 @@ test('walks through a realistic seeded clinic shift and overnight handoff', asyn
     const overnight = corrections.getByRole('listitem').filter({ hasText: 'Marcus Chen' });
     await expect(overnight).toContainText('Before correction · Given at');
     await expect(overnight).toContainText('After correction · Given at');
-    await expect(corrections.getByRole('listitem').filter({ hasText: 'Elena Alvarez' })).toContainText('After correction · Refused');
+    const elenaCorrection = corrections.getByRole('listitem').filter({ hasText: 'Elena Alvarez' });
+    if (corrected) await expect(elenaCorrection).toContainText('After correction · Refused');
+    else await expect(elenaCorrection).toHaveCount(0);
     const requests = page.getByRole('region', { name: 'Open requests' });
     await expect(requests.getByText('Grilled Cheese replacement', { exact: false })).toBeVisible();
     await expect(requests.getByText('I woke up at 11:30 AM', { exact: false })).toBeVisible();
