@@ -248,7 +248,7 @@ it('updates elapsed slots and replaces the open clinic day at midnight', async (
   expect(nextMedication.getByText('No upcoming medication today.')).toBeTruthy();
   await act(async () => vi.advanceTimersByTimeAsync(60_000));
   expect(next().getByText('No upcoming event today.')).toBeTruthy();
-  expect(screen.getByText('Last meeting')).toBeTruthy();
+  expect(eventNames('Happening now')).toEqual(['Last meeting']);
   await act(async () => vi.advanceTimersByTimeAsync(15_000));
   expect(next().getByText('New day meeting')).toBeTruthy();
   expect(screen.queryByText('Last meeting')).toBeNull();
@@ -426,4 +426,85 @@ it('ignores a late response after a newer live refresh and clears the notice on 
   await act(async () => vi.advanceTimersByTimeAsync(60_000));
   expect(screen.getByRole('listitem', { name: 'Next day' })).toBeTruthy();
   expect(screen.queryByText(/Schedule updated at/)).toBeNull();
+});
+
+const event = (id: string, name: string, scheduledAt: string, durationMinutes: number): MyDayItem =>
+  ({ kind: 'meeting', id, name, scheduledAt, durationMinutes });
+
+const eventDay = (timezone: string, date: string, items: MyDayItem[]): PatientDay =>
+  ({ date, timezone, scheduleStatus: 'approved', items });
+
+const eventNames = (name: string) => within(screen.getByRole('region', { name }))
+  .queryAllByRole('heading', { level: 3 }).map(({ textContent }) => textContent);
+
+it('shows an event from its start until its end as happening now, together with the next one', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-11-24T14:59:59Z'));
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json(eventDay('UTC', '2026-11-24', [
+    event('now', 'Morning group', '2026-11-24T15:00:00Z', 30),
+    event('later', 'Lunch', '2026-11-24T17:00:00Z', 30),
+  ]))));
+  await act(async () => { render(<MyDay />); });
+  expect(eventNames('Next Event')).toEqual(['Morning group']);
+  expect(screen.queryByRole('region', { name: 'Happening now' })).toBeNull();
+
+  await act(() => vi.advanceTimersByTimeAsync(1_001));
+  expect(eventNames('Happening now')).toEqual(['Morning group']);
+  expect(within(screen.getByRole('region', { name: 'Happening now' })).getByText('3:00 PM').closest('p')?.textContent)
+    .toBe('3:00 PM · 30 min');
+  expect(eventNames('Next Event')).toEqual(['Lunch']);
+
+  await act(() => vi.advanceTimersByTimeAsync(30 * 60_000 - 2_000));
+  expect(eventNames('Happening now')).toEqual(['Morning group']);
+  await act(() => vi.advanceTimersByTimeAsync(2_000));
+  expect(screen.queryByRole('region', { name: 'Happening now' })).toBeNull();
+  expect(eventNames('Next Event')).toEqual(['Lunch']);
+});
+
+it('lists every overlapping event that is happening and every event that starts next', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-11-24T15:10:00Z'));
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json(eventDay('UTC', '2026-11-24', [
+    event('long', 'Open studio', '2026-11-24T14:00:00Z', 120),
+    event('short', 'Care team meeting', '2026-11-24T15:00:00Z', 30),
+    event('walk', 'Walking group', '2026-11-24T16:00:00Z', 30),
+    event('art', 'Art group', '2026-11-24T16:00:00Z', 45),
+    event('dinner', 'Dinner', '2026-11-24T18:00:00Z', 30),
+  ]))));
+  await act(async () => { render(<MyDay />); });
+  expect(eventNames('Happening now')).toEqual(['Open studio', 'Care team meeting']);
+  expect(eventNames('Next Event')).toEqual(['Walking group', 'Art group']);
+});
+
+it('says no more events are coming while the last one is still happening', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-11-24T15:10:00Z'));
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json(eventDay('UTC', '2026-11-24', [
+    event('now', 'Care team meeting', '2026-11-24T15:00:00Z', 30),
+  ]))));
+  await act(async () => { render(<MyDay />); });
+  expect(eventNames('Happening now')).toEqual(['Care team meeting']);
+  expect(within(screen.getByRole('region', { name: 'Next Event' })).getByText('No upcoming event today.')).toBeTruthy();
+});
+
+it('measures an event by elapsed time through the hour that repeats when clocks go back', async () => {
+  vi.useFakeTimers();
+  // 1:00 AM PDT is 08:00Z and 1:00 AM PST is 09:00Z.
+  vi.setSystemTime(new Date('2026-11-01T08:45:00Z'));
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json(eventDay('America/Los_Angeles', '2026-11-01', [
+    event('first', 'First round', '2026-11-01T08:30:00Z', 45),
+    event('second', 'Second round', '2026-11-01T09:30:00Z', 45),
+  ]))));
+  await act(async () => { render(<MyDay />); });
+  expect(eventNames('Happening now')).toEqual(['First round']);
+  expect(within(screen.getByRole('region', { name: 'Happening now' })).getByText('1:30 AM -07:00')).toBeTruthy();
+  expect(eventNames('Next Event')).toEqual(['Second round']);
+  expect(within(screen.getByRole('region', { name: 'Next Event' })).getByText('1:30 AM -08:00')).toBeTruthy();
+
+  // 09:15Z reads 1:15 AM again; the first event has ended and the second has not started.
+  await act(() => vi.advanceTimersByTimeAsync(30 * 60_000 + 1));
+  expect(screen.queryByRole('region', { name: 'Happening now' })).toBeNull();
+  expect(eventNames('Next Event')).toEqual(['Second round']);
+  await act(() => vi.advanceTimersByTimeAsync(15 * 60_000));
+  expect(eventNames('Happening now')).toEqual(['Second round']);
 });

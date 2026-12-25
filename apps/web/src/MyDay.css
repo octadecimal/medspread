@@ -46,8 +46,13 @@
 }
 .my-day .my-day-event h3 { font-size: .96875rem; font-weight: 600; line-height: 1.3; }
 .my-day .my-day-event :is(h2, p), .my-day .my-day-summary p { color: var(--ink-2); font-size: .875rem; font-weight: 500; }
+.my-day .my-day-event > div { min-width: 0; }
+.my-day .my-day-event > div:has(ul) { flex: 1; }
+.my-day .my-day-event li { display: flex; align-items: center; gap: 12px; }
+.my-day .my-day-event li + li { margin-top: 8px; }
+.my-day .my-day-event li > p,
 .my-day .my-day-event > p { margin-left: auto; flex: none; max-width: 40%; text-align: right; }
-.my-day .my-day-event > p span { display: inline-block; max-width: 100%; }
+.my-day .my-day-event p span { display: inline-block; max-width: 100%; }
 .my-day .my-day-summary {
   display: flex;
   flex-wrap: wrap;

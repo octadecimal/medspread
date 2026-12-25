@@ -578,31 +578,20 @@ add the list to the axe checks in `visual-accessibility`.
 
 ### Slice 14: Small corrections
 
-- **Status:** in progress
+- **Status:** merged in #33
 - **Merge:** after testing
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/medspread/pull/29 (61c6459854dfad719dd6c302375014d662f89cb2) on Dec 23, 2026.
+My Day now shows events that are happening, a deliberate sign-out returns to the
+start page, and the Week tab sums up a plan that follows an empty day in one
+line.
 
-**Outcome** Three small wrong or noisy results are fixed.
+Rules:
 
-**Changes for members** My Day shows an event that is happening now. Signing out
-returns to the start page, so the next staff member lands on Today. The Week tab
-no longer lists a patient's whole first plan as changes.
-
-The slice covers:
-
-- **Event in progress:** Show an event from its start to its end, labelled as
-  happening now, together with the next one. Handle overlapping events and an
-  event in the hour that repeats when clocks go back.
-- **Sign-out:** Return to `/` after a deliberate sign-out. When a session
-  expires, or someone opens a direct link before signing in, keep the page so
-  they return to it. Notification links keep their destination.
-- **Week:** When the day before had no medications and no events, show one line
-  with the number of each instead of an "Add" line for every item.
-
-**Verify** Component tests cover each case above. Extend `sign-in` with signing
-out from a patient's Settings and in as staff, and rerun `routing` and
-`my-day-live`.
+- An event is happening from its start until, but not including, its end,
+  measured in elapsed time. The next events are those that start soonest after
+  now.
+- A deliberate sign-out, in this tab or another, returns to `/`. An expired
+  session or a direct link keeps its page through sign-in.
 
 ### Slice 15: Change the clinic timezone
 

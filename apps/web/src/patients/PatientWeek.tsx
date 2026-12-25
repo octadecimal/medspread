@@ -62,6 +62,14 @@ function groupDescription({ rules }: Pick<AssignedMeeting, 'rules'>) {
   return `${rules.name} · ${formatTime(rules.startTime)} · ${rules.durationMinutes} min`;
 }
 
+// The first plan after an empty day is one line of counts rather than an Add line for every item.
+function firstPlan({ regimen, groups }: EffectivePlan) {
+  const counts = ([[regimen.medications.length, 'medication'], [groups.meetings.length, 'event']] as const)
+    .filter(([count]) => count)
+    .map(([count, kind]) => `${count} ${kind}${count === 1 ? '' : 's'}`);
+  return counts.length ? [`Add ${counts.join(' · ')}`] : [];
+}
+
 function dayOutcomes(day: Immutable<DayPlan>) {
   const doses = new Map([
     ...day.scheduledCarryovers.map(({ obligation }) => [obligation.id, obligation] as const),
@@ -201,10 +209,11 @@ function WeekDay({ date, path, patientId, current, previous, retry, expanded, to
     current.regimen.version !== previous.regimen.version || current.groups.version !== previous.groups.version
     || current.regimen.version !== current.groups.version
   ));
-  const changes = !plansFailed && current && previous ? [
-    ...planChanges(previous.regimen.medications, current.regimen.medications, (entry) => entry.medicationId, 'medication', medicationDescription),
-    ...planChanges(previous.groups.meetings, current.groups.meetings, (entry) => entry.meetingId, 'event', groupDescription),
-  ] : [];
+  const changes = !plansFailed && current && previous
+    ? !previous.regimen.medications.length && !previous.groups.meetings.length ? firstPlan(current) : [
+      ...planChanges(previous.regimen.medications, current.regimen.medications, (entry) => entry.medicationId, 'medication', medicationDescription),
+      ...planChanges(previous.groups.meetings, current.groups.meetings, (entry) => entry.meetingId, 'event', groupDescription),
+    ] : [];
   const windowChange = day?.refreshReview?.changes.find((change) => change.kind === 'window');
   const localDate = Temporal.PlainDate.from(date);
   const title = localDate.toLocaleString('en-US', { dateStyle: 'full' });
