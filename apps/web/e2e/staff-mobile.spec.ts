@@ -176,7 +176,19 @@ test('staff navigation groups workflow routes and keeps the More account reachab
   await expect(current).toHaveText('Requests');
   await expectNoOverflow();
   await patients.click();
-  const patientRow = page.getByRole('link', { name: patientName, exact: true });
+  const patientRow = page.getByRole('link', { name: new RegExp('^' + patientName) });
+  await page.setViewportSize({ width: 412, height: 800 });
+  const search = page.getByRole('searchbox', { name: 'Find a patient' });
+  await search.fill('mobile staff example');
+  await expect(page.getByRole('status').filter({ hasText: /match/ })).toBeVisible();
+  const clear = page.getByRole('button', { name: 'Clear', exact: true });
+  for (const control of [search, clear, page.getByRole('button', { name: 'Add patient' })]) {
+    expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(412);
+  await clear.click();
+  await expect(search).toBeFocused();
+  await page.setViewportSize({ width: 320, height: 360 });
   await patientRow.click();
   await expect(current).toHaveText('Patients');
   await expect(page.getByRole('heading', { name: patientName })).toBeFocused();

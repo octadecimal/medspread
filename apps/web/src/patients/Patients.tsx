@@ -2,7 +2,7 @@ import { useClinicSettings } from '../clinic-resource';
 import type { Immutable } from '@hookstate/core';
 import { Temporal } from '@js-temporal/polyfill';
 import { defaultPatientUsername, type ClinicSettings, type DaySummary, type NewPatientInput, type Patient, type PatientDaySummary } from '@medspread/contracts';
-import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type FormEvent } from 'react';
+import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type FormEvent } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
 import { Breadcrumb } from '../Breadcrumb';
 import { LoadError, useResource } from '../catalog/resource';
@@ -35,7 +35,8 @@ function validDate(date: string) {
 function PatientInitials({ name }: { name: string }) {
   const initials = name.trim().split(/\s+/).slice(0, 2)
     .map((word) => Array.from(word)[0] ?? '').join('').toLocaleUpperCase();
-  return <span className="patient-avatar" aria-hidden="true">{initials}</span>;
+  // Drawn by CSS, so the initials are not part of the words a row shows.
+  return <span className="patient-avatar" aria-hidden="true" data-initials={initials} />;
 }
 
 type Bounds = { start: number; end: number };
@@ -59,8 +60,8 @@ function useDirectoryScale(today: string, timezone: string) {
   }, [today, timezone, outliers, register]);
 }
 
-function DoseProgress({ day, now, scale }: {
-  day: Immutable<DaySummary>; now: number; scale: NonNullable<ReturnType<typeof useDirectoryScale>>;
+function DoseProgress({ day, now, scale, textId, spreadId }: {
+  textId: string; spreadId: string; day: Immutable<DaySummary>; now: number; scale: NonNullable<ReturnType<typeof useDirectoryScale>>;
 }) {
   const { doses, given, attention } = summarizeDoses(day);
   const dots = doses.map(({ obligation, status }, index) => {
@@ -77,18 +78,25 @@ function DoseProgress({ day, now, scale }: {
     if (first < start || last > end) return register({ start: first, end: last });
   }, [first, last, start, end, register]);
   return <>
-    {slots.length > 0 && <DaySpread date={day.date} timezone={day.timezone} doses={dots} now={now} axis={scale.axis} />}
-    <span className="patient-given">{doses.length ? `${given} of ${doses.length} given` : 'No doses'}</span>
+    {slots.length > 0 && <span className="contents" id={spreadId}>
+      <DaySpread date={day.date} timezone={day.timezone} doses={dots} now={now} axis={scale.axis} />
+    </span>}{' '}
+    <span className="contents" id={textId}><span className="patient-given">{doses.length ? `${given} of ${doses.length} given` : 'No doses'}</span>{' '}
     {(late > 0 || attention.length > 0) && <span className="patient-exceptions">
-      {late > 0 && <span className="patient-attention">{late} past planned time</span>}
-      {attention.map((label) => <span className="patient-attention" key={label}
-        data-tone={label.endsWith('missed') ? 'missed' : label.endsWith('refused') ? 'refused' : undefined}>{label}</span>)}
-    </span>}
+      {late > 0 && <span className="patient-attention">{late} past planned time</span>}{' '}
+      {attention.map((label) => <Fragment key={label}><span className="patient-attention"
+        data-tone={label.endsWith('missed') ? 'missed' : label.endsWith('refused') ? 'refused' : undefined}>{label}</span>{' '}</Fragment>)}
+    </span>}</span>
   </>;
 }
 
-const PatientRow = memo(function PatientRow({ patient, today, clinicStatus, revision, summary, batchLoading, now, scale }: {
-  patient: Patient; today: string; clinicStatus: string; revision: number;
+function matching(patient: Patient, term: string) {
+  const name = patient.name.toLowerCase().includes(term);
+  return { matches: name || Boolean(patient.username?.toLowerCase().includes(term)), byUsername: !name };
+}
+
+const PatientRow = memo(function PatientRow({ patient, today, clinicStatus, revision, summary, batchLoading, now, scale, term }: {
+  term: string; patient: Patient; today: string; clinicStatus: string; revision: number;
   scale: ReturnType<typeof useDirectoryScale>;
   summary: Immutable<PatientDaySummary> | undefined; batchLoading: boolean; now: number;
 }) {
@@ -110,23 +118,30 @@ const PatientRow = memo(function PatientRow({ patient, today, clinicStatus, revi
   const day = current && 'day' in current && current.day.date === today ? current.day : undefined;
   const missing = current && 'issue' in current && current.issue === 'No schedule yet';
   const unavailable = Boolean(today && !archived && !loading && !missing && !day);
-  const descriptionId = useId();
+  const id = useId();
+  const { matches, byUsername } = matching(patient, term);
+  const textId = id + '-text';
 
-  return <li>
-    <Link className="patient-row" id={'patient-row-' + patient.id} aria-label={patient.name}
-      aria-describedby={`${descriptionId}-window ${descriptionId}-summary`} to={patientUrl(patient.id, 'Schedule', today)}>
-      <span className="patient-identity"><PatientInitials name={patient.name} /><span className="patient-name">{patient.name}</span></span>
-      <span className="sr-only" id={descriptionId + '-window'}>
+  return <li hidden={!matches}>
+    {/* The name repeats the row's visible words, so speech input can find it. */}
+    <Link className="patient-row" id={'patient-row-' + patient.id} aria-labelledby={`${id}-name ${textId}`}
+      aria-describedby={`${id}-window ${id}-spread`} to={patientUrl(patient.id, 'Schedule', today)}>
+      <span className="patient-identity"><PatientInitials name={patient.name} />
+        <span className="patient-name" id={id + '-name'}>{patient.name}
+          {matches && byUsername && <> <span className="patient-username">{patient.username}</span></>}
+        </span>
+      </span>{' '}
+      <span className="sr-only" id={id + '-window'}>
         {patient.medicationWindow ? 'Patient default window ' + formatWindow(patient.medicationWindow) : 'Uses clinic window'}
-      </span>
-      <div className="patient-progress" id={descriptionId + '-summary'}>
-        {archived ? <span className="patient-row-state">Archived</span>
-          : !today ? <span className="patient-row-state">{clinicStatus}</span>
-          : loading ? <span className="patient-row-state">Loading doses…</span>
-          : missing ? <span className="patient-row-state">No schedule yet</span>
-          : unavailable ? <span className="patient-row-state patient-attention">Dose summary unavailable</span>
-          : day && scale && <DoseProgress day={day} now={now} scale={scale} />}
-      </div>
+      </span>{' '}
+      <div className="patient-progress">
+        {archived ? <span className="patient-row-state" id={textId}>Archived</span>
+          : !today ? <span className="patient-row-state" id={textId}>{clinicStatus}</span>
+          : loading ? <span className="patient-row-state" id={textId}>Loading doses…</span>
+          : missing ? <span className="patient-row-state" id={textId}>No schedule yet</span>
+          : unavailable ? <span className="patient-row-state patient-attention" id={textId}>Dose summary unavailable</span>
+          : day && scale && <DoseProgress day={day} now={now} scale={scale} textId={textId} spreadId={id + '-spread'} />}
+      </div>{' '}
       <span className="patient-row-arrow" aria-hidden="true">›</span>
     </Link>
     {unavailable && <div className="patient-retry">
@@ -138,9 +153,11 @@ const PatientRow = memo(function PatientRow({ patient, today, clinicStatus, revi
   </li>;
 });
 
-function PatientRows({ rows, today, timezone, clinicStatus, dayRevisions, now }: {
+function PatientRows({ rows, today, timezone, clinicStatus, dayRevisions, now, term, query, archivedOpen, onArchivedToggle, onClear, onSettled }: {
   rows: readonly Patient[]; today: string; timezone: string; clinicStatus: string;
   dayRevisions: Record<string, number>; now: number;
+  term: string; query: string; archivedOpen: boolean; onArchivedToggle: (open: boolean) => void;
+  onClear: () => void; onSettled: () => void;
 }) {
   const path = '/patient-day-summaries?date=' + today;
   const resource = useResource<PatientDaySummary[]>(path, [], Boolean(today) && rows.some((row) => !row.archivedAt));
@@ -149,11 +166,45 @@ function PatientRows({ rows, today, timezone, clinicStatus, dayRevisions, now }:
   const failure = resource.failure.get();
   const summaries = useMemo(() => new Map(results.map((summary) => [summary.patientId, summary])), [results]);
   const scale = useDirectoryScale(today, timezone);
-  return <ul aria-label="Patients">
-    {rows.map((row) => <PatientRow key={row.id} patient={row} today={today} scale={scale}
+  // Row heights change when the summaries arrive, so the caller's scroll position is applied again then.
+  useLayoutEffect(() => { if (!loading) onSettled(); }, [loading, onSettled]);
+  const active = rows.filter((row) => !row.archivedAt);
+  const archived = rows.filter((row) => row.archivedAt);
+  const activeMatches = active.filter((row) => matching(row, term).matches).length;
+  const archivedMatches = archived.filter((row) => matching(row, term).matches).length;
+  const quoted = '“' + query.trim() + '”';
+  const archivedCount = archivedMatches + (archivedMatches === 1 ? ' archived patient' : ' archived patients');
+  const found = !term ? '' : !activeMatches && !archivedMatches ? 'No patients match ' + quoted
+    : (activeMatches ? `${activeMatches} of ${active.length} active patients match ${quoted}` : 'No active patients match ' + quoted)
+      + (archivedMatches ? ' · ' + archivedCount + (activeMatches ? '' : archivedMatches === 1 ? ' does' : ' do') : '');
+  const list = (group: readonly Patient[], label: string, hidden: boolean) => <ul aria-label={label} hidden={hidden}>
+    {group.map((row) => <PatientRow key={row.id} patient={row} today={today} scale={scale} term={term}
       clinicStatus={clinicStatus} now={now} revision={dayRevisions[row.id] ?? 0}
       batchLoading={!row.archivedAt && loading} summary={loading || failure ? undefined : summaries.get(row.id)} />)}
   </ul>;
+  return <>
+    <p className="patient-results" role="status">{found}</p>
+    <div className="patient-list-labels" aria-hidden="true" hidden={!activeMatches}>
+      <span>Patient</span><span>Today’s spread</span><span>Progress</span><span>Exceptions</span>
+    </div>
+    {list(active, 'Active patients', !activeMatches)}
+    {term && !activeMatches && !archivedMatches && <div className="patient-empty">
+      <p>Check the spelling, or clear the search to see everyone.</p>
+      <button type="button" onClick={onClear}>Clear search</button>
+    </div>}
+    {archived.length > 0 && <details className="patient-archived" hidden={Boolean(term) && !archivedMatches}
+      open={archivedOpen} onToggle={(event) => onArchivedToggle(event.currentTarget.open)}>
+      <summary><b>Archived</b> {term ? `· ${archivedMatches} ${archivedMatches === 1 ? 'match' : 'matches'}` : '· ' + archived.length}</summary>
+      {list(archived, 'Archived patients', false)}
+    </details>}
+  </>;
+}
+
+// Puts the list back where it was, unless the row would then be out of view.
+function scrollBack(row: HTMLElement, top: number) {
+  window.scrollTo(0, top);
+  const box = row.getBoundingClientRect();
+  if (box.top < 0 || box.bottom > window.innerHeight) row.scrollIntoView({ block: 'center' });
 }
 
 function PatientForm({ patient, reload, onSaved, onCancel }: {
@@ -346,17 +397,17 @@ function PatientDetails({ patient, active, routeDate, missingTab, reload, onSave
 
 export function Patients() {
   const { patientId, tab } = useParams();
-  const [query] = useSearchParams();
+  const [params] = useSearchParams();
   const navigate = useNavigate();
   const patients = useResource<Patient[]>('/patients', []);
   const rows = patients.data.get({ noproxy: true });
   const selected = rows.find((patient) => patient.id === patientId);
   const active = patientTabs.find((label) => label.toLowerCase() === (tab ?? 'schedule'));
-  const routeDate = query.get('date');
+  const routeDate = params.get('date');
   let routeError = '';
   if (patientId) {
     if (!active) routeError = 'Patient tab not found. Select a patient to open their schedule.';
-    else if (routeDate !== null && (!validDate(routeDate) || query.getAll('date').length > 1)) {
+    else if (routeDate !== null && (!validDate(routeDate) || params.getAll('date').length > 1)) {
       routeError = 'Invalid patient day. Use a valid date in YYYY-MM-DD format.';
     } else if (!selected && !patients.loading.get() && !patients.failure.get()) {
       routeError = 'Patient not found. Select a patient from the list.';
@@ -364,8 +415,23 @@ export function Patients() {
   }
 
   const clinic = useClinicSettings();
+  const searchId = useId();
   const [adding, setAdding] = useState(false);
   const returnFocusId = useRef('');
+  const [query, setQuery] = useState('');
+  const [archivedOpen, setArchivedOpen] = useState(false);
+  const searchField = useRef<HTMLInputElement>(null);
+  // Null until the list has been shown, so there is no position to return to.
+  const listScroll = useRef<number | null>(null);
+  // A return to apply once more when the summaries have changed the row heights.
+  const pendingReturn = useRef<{ id: string; top: number; at: number } | null>(null);
+  const settleReturn = useCallback(() => {
+    const pending = pendingReturn.current;
+    if (!pending) return;
+    pendingReturn.current = null;
+    const row = document.getElementById('patient-row-' + pending.id);
+    if (row) scrollBack(row, pending.top);
+  }, []);
   const [dayRevisions, setDayRevisions] = useState<Record<string, number>>({});
   const clinicFailure = clinic.failure.get();
   const settings = clinic.data.get({ noproxy: true });
@@ -374,15 +440,53 @@ export function Patients() {
   const today = timezone ? clinicDate(timezone, new Date(now)) : '';
   const clinicStatus = clinicFailure ? 'Clinic settings unavailable' : 'Loading clinic settings…';
 
-  useEffect(() => {
+  const returningArchived = Boolean(rows.find((patient) => patient.id === returnFocusId.current)?.archivedAt);
+  // An archived patient's row can only take focus once its section is open.
+  if (!patientId && returningArchived && !archivedOpen) setArchivedOpen(true);
+
+  const summariesDue = Boolean(today) && rows.some((patient) => !patient.archivedAt);
+  useLayoutEffect(() => {
     if (patientId) {
       returnFocusId.current = patientId;
       setAdding(false);
-    } else if (returnFocusId.current) {
-      document.getElementById('patient-row-' + returnFocusId.current)?.focus();
-      returnFocusId.current = '';
+      return;
     }
-  }, [patientId]);
+    const id = returnFocusId.current;
+    returnFocusId.current = '';
+    if (id) {
+      const row = document.getElementById('patient-row-' + id);
+      const top = listScroll.current;
+      // The search can hide the row, such as after a rename.
+      if (!row || row.closest('[hidden]')) searchField.current?.focus();
+      else if (top === null) row.focus();
+      else {
+        scrollBack(row, top);
+        row.focus({ preventScroll: true });
+        if (summariesDue) pendingReturn.current = { id, top, at: window.scrollY };
+      }
+    }
+    listScroll.current = window.scrollY;
+    // Listens only while the list shows, so opening a patient can't overwrite the position.
+    const remember = () => {
+      listScroll.current = window.scrollY;
+      if (pendingReturn.current && window.scrollY !== pendingReturn.current.at) pendingReturn.current = null;
+    };
+    window.addEventListener('scroll', remember, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', remember);
+      pendingReturn.current = null;
+    };
+  }, [patientId, summariesDue]);
+
+  function search(value: string) {
+    pendingReturn.current = null;
+    setQuery(value);
+    setArchivedOpen(Boolean(value.trim()));
+  }
+  function clearSearch() {
+    search('');
+    searchField.current?.focus();
+  }
 
   function refreshSummary(id: string) {
     setDayRevisions((current) => ({ ...current, [id]: (current[id] ?? 0) + 1 }));
@@ -419,11 +523,12 @@ export function Patients() {
     <div className="patients-directory">
       <div className="page-heading">
         <h1>Patients</h1>
-        {rows.length === 0 && addPatient}
+        {addPatient}
       </div>
       {adding && <PatientForm reload={patients.retry} onSaved={(patient) => {
         saved(patient);
         setAdding(false);
+        search('');
         void navigate(patientUrl(patient.id, 'Schedule'));
       }} onCancel={() => setAdding(false)} />}
       {patientError}
@@ -439,12 +544,18 @@ export function Patients() {
               }).format(now)}</time></h2>
               <span className="patient-active-count">{rows.filter((patient) => !patient.archivedAt).length} active</span>
             </div> : <h2>Patient directory</h2>}
-            {addPatient}
+            <div className="patient-search" role="search">
+              <label htmlFor={searchId}>Find a patient</label>
+              <span>
+                <input id={searchId} ref={searchField} type="search" placeholder="Name or username" autoComplete="off"
+                  value={query} onChange={(event) => search(event.target.value)} />
+                {query && <button type="button" onClick={clearSearch}>Clear</button>}
+              </span>
+            </div>
           </div>
-          <div className="patient-list-labels" aria-hidden="true">
-            <span>Patient</span><span>Today’s spread</span><span>Progress</span><span>Exceptions</span>
-          </div>
-          <PatientRows rows={rows} today={today} timezone={timezone ?? 'UTC'} clinicStatus={clinicStatus} dayRevisions={dayRevisions} now={now} />
+          <PatientRows rows={rows} today={today} timezone={timezone ?? 'UTC'} clinicStatus={clinicStatus} dayRevisions={dayRevisions} now={now}
+            term={query.trim().toLowerCase()} query={query} archivedOpen={archivedOpen} onArchivedToggle={setArchivedOpen}
+            onClear={clearSearch} onSettled={settleReturn} />
         </section>
       </>}
     </div>

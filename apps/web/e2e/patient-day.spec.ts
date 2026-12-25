@@ -152,8 +152,8 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
   const medicationSlots = timeline.getByRole('listitem').filter({ hasText: 'Training medication' });
   const dose = (ordinal: number) => timeline.getByRole('listitem', { name: 'Training medication · Dose ' + ordinal });
   const dialog = page.getByRole('dialog');
-  const patientRow = page.getByRole('list', { name: 'Patients', exact: true })
-    .getByRole('link', { name: 'Taylor Example', exact: true });
+  const patientRow = page.getByRole('list', { name: 'Active patients', exact: true })
+    .getByRole('link', { name: /^Taylor Example/ });
   const back = page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Patients', exact: true });
   const openPatient = async () => {
     await patientRow.click();
@@ -505,8 +505,11 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
   await tab('Schedule').click();
   await expect(medicationSlots).toHaveCount(4);
   await back.click();
-  await expect(patientRow.getByText('Archived', { exact: true })).toBeVisible();
-  await expect(patientRow).toBeFocused();
+  // The section opens so that focus can return to the archived row.
+  const archivedRow = page.getByRole('list', { name: 'Archived patients', exact: true })
+    .getByRole('link', { name: /^Taylor Example/ });
+  await expect(archivedRow.getByText('Archived', { exact: true })).toBeVisible();
+  await expect(archivedRow).toBeFocused();
 });
 
 test('reveals the first invalid medication field and saves row drafts across tabs', async ({ page }) => {
@@ -792,7 +795,7 @@ test('generates a full-day schedule around an unrelated recorded dose', async ({
   });
 
   await page.goto('/patients');
-  await page.getByRole('link', { name: patientName, exact: true }).click();
+  await page.getByRole('link', { name: new RegExp('^' + patientName) }).click();
   await page.getByLabel('Patient day', { exact: true }).fill(date);
   await page.getByRole('button', { name: 'Generate schedule', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Schedule status' }).getByText('Schedule ready', { exact: true })).toBeVisible();
