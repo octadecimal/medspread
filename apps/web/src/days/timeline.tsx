@@ -1,7 +1,7 @@
 import type { Immutable } from '@hookstate/core';
 import type { DayPlan } from '@medspread/contracts';
 import { memo, useLayoutEffect, useRef, type ReactNode } from 'react';
-import { formatTime } from '../time';
+import { formatDuration, formatTime } from '../time';
 import { clinicOccurrences, clinicTimestamp, plannedTime } from './clinic-time';
 import { DayRail, doseNode, type RailEntry } from './day-rail';
 import { DaySpread } from './day-spread';
@@ -75,7 +75,7 @@ export const Timeline = memo(function Timeline({ day, highlighted, children, ...
         {conflict && <span className="timing-conflict-marker" aria-hidden="true">Timing conflict</span>}
         {dose.status === 'pending' && <span id={status} className={overdue && !today ? 'rail-late' : 'sr-only'}>Not recorded yet</span>}
         {outstanding && tag}
-        {overdue && today && <p className="rail-late">{elapsed || '<1'} min past planned time</p>}
+        {overdue && today && <p className="rail-late">{formatDuration(elapsed)} past planned time</p>}
         {overdue && !today && dose.status === 'delayed' && <p className="rail-late">Past planned time</p>}
       </div>,
       actions: <>

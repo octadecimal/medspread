@@ -3,7 +3,7 @@ import { Temporal } from '@js-temporal/polyfill';
 import { Fragment } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { LoadError, useResource } from '../catalog/resource';
-import { clinicTimestamp } from '../days/clinic-time';
+import { clinicTimestamp, sameTimeZone } from '../days/clinic-time';
 import { clinicDate } from '../days/day-store';
 import { doseHeadingId, statusLabels } from '../days/dose-checklist';
 import { requestRowId, requestStatusLabel, visitationRowId, visitationSummary, VisitorDetails } from '../requests/RequestList';
@@ -30,6 +30,8 @@ function ActivityRow({ entry, patientId, timezone }: { entry: PatientActivityEnt
   const visitor = entry.kind === 'visitor-request';
   const request = !dose && !schedule;
   const zone = recordingZone(entry, timezone);
+  // A dose is shown in its patient day's timezone, so name it when that isn't the clinic's.
+  const otherZone = !sameTimeZone(zone, timezone) && ' · ' + zone;
   const title = dose ? (entry.eventKind === 'correction' ? 'Corrected outcome' : 'Recorded outcome')
     : schedule ? scheduleLabels[entry.action]
       : visitor ? 'Visitation requested' : entry.kind === 'meal-request' ? 'Meal replacement requested' : 'Message request sent';
@@ -63,8 +65,8 @@ function ActivityRow({ entry, patientId, timezone }: { entry: PatientActivityEnt
     {entry.kind === 'message-request' && <p className="patient-activity-note">{entry.message}</p>}
     <footer>
       <div className="muted">
-        {dose && entry.occurredAt && <p>Actual time <time dateTime={entry.occurredAt}>{clinicTimestamp(entry.occurredAt, zone, true)}</time></p>}
-        <p>{request ? 'Requested' : 'Recorded'} <time dateTime={entry.recordedAt}>{clinicTimestamp(entry.recordedAt, zone, true)}</time>
+        {dose && entry.occurredAt && <p>Actual time <time dateTime={entry.occurredAt}>{clinicTimestamp(entry.occurredAt, zone)}</time>{otherZone}</p>}
+        <p>{request ? 'Requested' : 'Recorded'} <time dateTime={entry.recordedAt}>{clinicTimestamp(entry.recordedAt, zone)}</time>{otherZone}
           {dose && entry.staffDisplayName && ' · ' + entry.staffDisplayName}</p>
       </div>
       <Link className="patient-activity-link" to={link}>

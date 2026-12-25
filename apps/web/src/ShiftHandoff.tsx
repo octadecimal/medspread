@@ -18,7 +18,7 @@ const outcomes: Record<AdministrationStatus, string> = {
 };
 
 function Timestamp({ instant, timezone }: { instant: string; timezone: string }) {
-  return <time dateTime={instant}>{clinicTimestamp(instant, timezone, true)}</time>;
+  return <time dateTime={instant}>{clinicTimestamp(instant, timezone)}</time>;
 }
 
 function Corrections({ since, timezone }: { since: string; timezone: string }) {

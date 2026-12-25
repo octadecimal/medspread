@@ -131,7 +131,7 @@ function OutcomeForm({ history, mode, initialStatus, path, refresh, refreshing, 
 
   return <form onSubmit={(event) => void save(event)} className="dialog-form">
     <fieldset disabled={busy}>
-      {correcting && latest && <p>Correct latest entry · {statusLabels[latest.status]} · {clinicTimestamp(latest.recordedAt, ownerDay.timezone, true)}</p>}
+      {correcting && latest && <p>Correct latest entry · {statusLabels[latest.status]} · {clinicTimestamp(latest.recordedAt, ownerDay.timezone)}</p>}
       <label>Outcome<select value={status} onChange={(event) => {
         const next = event.target.value as AdministrationStatus;
         if (next === 'given' && !givenAt) setGivenAt(startGivenAt());
@@ -209,7 +209,7 @@ export function AdministrationDialog({ patientName, selection, archived, close, 
         <p className="record-time">{obligation.currentPlannedAt
           ? 'Planned ' + plannedTime(obligation.currentPlannedAt, history.ownerDay.date, history.ownerDay.timezone)
           : 'Unscheduled'}</p>
-        {savedOutcome?.event.occurredAt && <p>Actual {clinicTimestamp(savedOutcome.event.occurredAt, history.ownerDay.timezone, true)}</p>}
+        {savedOutcome?.event.occurredAt && <p>Actual {clinicTimestamp(savedOutcome.event.occurredAt, history.ownerDay.timezone)}</p>}
       </div>
       {!savedOutcome && (mode === 'history' ? <HistoryEntries history={history} /> : <details className="disclosure">
         <summary>Administration history</summary>

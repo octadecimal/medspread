@@ -1,8 +1,8 @@
 import type { Immutable } from '@hookstate/core';
 import type { DayPlan, DoseStatus, SchedulePreviewInput, ScheduleProposal } from '@medspread/contracts';
 import { useState, type FormEvent } from 'react';
-import { formatTime, TimeField } from '../time';
-import { clinicOccurrences, ClinicTimeField, clinicTimestamp, plannedTime } from './clinic-time';
+import { formatDuration, formatTime, TimeField } from '../time';
+import { clinicOccurrences, ClinicTimeField, onClinicDay, plannedTime } from './clinic-time';
 import { DayDialog } from './day-dialog';
 import { DaySpread } from './day-spread';
 import { useRecordWrite } from './day-store';
@@ -16,9 +16,9 @@ const doseName = ({ medication, ordinal }: Immutable<DayPlan['obligations'][numb
 function changeLabel(from: number, to: number) {
   if (!Number.isFinite(from)) return 'New';
   if (from === to) return 'No change';
-  const minutes = Math.abs(to - from) / 60000;
-  const duration = [minutes >= 60 && Math.floor(minutes / 60) + ' h', minutes % 60 && minutes % 60 + ' min'];
-  return (to > from ? '+' : '−') + duration.filter(Boolean).join(' ');
+  // Whole minutes. A shorter real difference reads as "<1 min", never as no change.
+  const minutes = Math.floor(Math.abs(to - from) / 60000);
+  return (to > from ? '+' : '−') + formatDuration(minutes);
 }
 
 function Comparison({ day, preview, complete }: { day: Immutable<DayPlan>; preview: Preview; complete: boolean }) {
@@ -132,7 +132,7 @@ export function WhatIfSchedule({ day, trigger, initialResume, close, refresh, up
   const doses = base.obligations.filter(({ status }) => status === 'pending' || status === 'delayed');
   const selectedDose = doses.find(({ id }) => id === doseId);
   const planned = selectedDose?.pinnedAt ?? selectedDose?.currentPlannedAt;
-  const initialPin = planned && clinicTimestamp(planned, base.timezone).startsWith(base.date + ' ') ? planned : undefined;
+  const initialPin = planned && onClinicDay(Date.parse(planned), base.date, base.timezone) ? planned : undefined;
   const result = preview?.proposal.result;
   const canApply = result && (result.status === 'optimal' || result.status === 'feasible') && !result.unresolved.length;
 

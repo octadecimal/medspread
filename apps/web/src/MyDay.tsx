@@ -12,6 +12,7 @@ import { useDisplayClock } from './days/display-clock';
 import { GivenAt, statusLabels } from './days/dose-checklist';
 import { useEventRefresh } from './event-refresh';
 import type { DayNotificationTap } from './native-notifications';
+import { formatDuration } from './time';
 import './MyDay.css';
 
 function itemContent(item: MyDayItem, day: PatientDay) {
@@ -84,8 +85,7 @@ function nextItems(day: DisplayDay, now: number) {
 function timeUntil(when: number, now: number) {
   const minutes = Math.ceil((when - now) / 60000);
   if (!minutes) return 'Due now';
-  const hours = Math.floor(minutes / 60);
-  return ['in', hours && hours + ' h', minutes % 60 && minutes % 60 + ' min'].filter(Boolean).join(' ');
+  return 'in ' + formatDuration(minutes);
 }
 
 function EventTime({ event }: { event: DisplayEvent }) {

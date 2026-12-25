@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import { stubSignedInFetch } from '../staff-test-fetch';
+import { PatientActivity } from './PatientActivity';
 
 const date = '2026-11-24';
 const patient = { id: 'example', name: 'Example patient', username: 'example.patient', version: 1, archivedAt: null, medicationWindow: null };
@@ -15,10 +16,13 @@ const meal = {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
 it('shows ordered records, separates actual time from recording time, and opens the exact linked request', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(date + 'T22:00:00Z'));
   const user = userEvent.setup();
   const fetch = vi.fn<typeof globalThis.fetch>(async (input) => {
     const path = String(input);
@@ -55,8 +59,8 @@ it('shows ordered records, separates actual time from recording time, and opens 
   expect(activity.getByRole('heading', { name: 'Wednesday, November 25, 2026' })).toBeTruthy();
   const correction = within(rows[0]!);
   expect(correction.getByText('Given')).toBeTruthy();
-  expect(correction.getByText(/Actual time/).textContent).toContain('2026-11-25 5:00:00 AM');
-  expect(correction.getByText(/Recorded/).textContent).toContain('2026-11-25 6:15:00 AM');
+  expect(correction.getByText(/Actual time/).textContent).toContain('Nov 25, 5:00 AM · Asia/Tokyo');
+  expect(correction.getByText(/Recorded/).textContent).toContain('Nov 25, 6:15 AM · Asia/Tokyo');
   expect(correction.getByRole('link', { name: 'Open dose record' }).getAttribute('href'))
     .toBe('/patients/example/schedule?date=' + date + '#dose-dose');
   expect(within(rows[1]!).getByRole('link', { name: 'Open patient schedule' }).getAttribute('href'))
@@ -72,6 +76,18 @@ it('shows ordered records, separates actual time from recording time, and opens 
   const inbox = within(await screen.findByRole('tabpanel', { name: 'Meal replacements' }));
   const target = within(await inbox.findByRole('list', { name: 'Meal replacement requests' })).getByText(meal.notes).closest('li');
   expect(document.activeElement).toBe(target);
+});
+
+it('names no timezone for a record kept under an alias of the clinic’s', async () => {
+  vi.stubGlobal('fetch', vi.fn<typeof globalThis.fetch>().mockResolvedValue(Response.json({
+    entries: [{ kind: 'administration', eventKind: 'record', id: 'alias', dayDate: date, obligationId: 'dose',
+      recordedAt: date + 'T21:15:00Z', occurredAt: date + 'T20:00:00Z', status: 'given',
+      medicationName: 'Example tablet', ordinal: 1, staffDisplayName: null, timezone: 'US/Pacific' }],
+    hasMore: false,
+  })));
+  render(<MemoryRouter><PatientActivity patientId="example" timezone="America/Los_Angeles" /></MemoryRouter>);
+  expect((await screen.findByText(/Actual time/)).textContent).not.toContain('US/Pacific');
+  expect(screen.getByText(/Recorded ·|^Recorded(?! outcome)/).textContent).not.toContain('US/Pacific');
 });
 
 it('shows a retryable load error for a malformed page', async () => {

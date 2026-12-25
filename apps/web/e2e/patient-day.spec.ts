@@ -353,7 +353,7 @@ test('plans a patient day, records and corrects outcomes, and inherits ongoing s
   await dose(1).getByRole('button', { name: 'Set dose time' }).click();
   await enterTime(dialog, 'Planned time', '9', '0', 'AM');
   await dialog.getByRole('button', { name: 'Save time' }).click();
-  await expect(dose(1).getByText('Time set for ' + activeDay + ' 9:00 AM +00:00')).toBeVisible();
+  await expect(dose(1).getByText(/^Time set for \w{3} \d{1,2}, (\d{4}, )?9:00 AM$/)).toBeVisible();
   await dose(1).getByRole('button', { name: 'Edit dose time' }).click();
   await dialog.getByRole('button', { name: 'Use automatic scheduling' }).click();
   await expect(dose(1).getByText('Time set for ', { exact: false })).toHaveCount(0);

@@ -292,7 +292,7 @@ it('lists past pending doses with a Record button for each', async () => {
   expect(buttons[1]!.getAttribute('aria-label')).toBe('Record · Alpha · Example medication · Dose 2 · 5:30 PM');
   expect(within(details!).getByText('5:30 PM')).toBeTruthy();
   expect(within(details!).getByText('30 min')).toBeTruthy();
-  expect(within(details!).getByText('60 min')).toBeTruthy();
+  expect(within(details!).getByText('1 h')).toBeTruthy();
 });
 
 it('names unavailable patients, flags unready schedules and clears partial data after Refresh', async () => {

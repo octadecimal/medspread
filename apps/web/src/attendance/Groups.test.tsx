@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -36,7 +36,7 @@ it('opens the clinic group roster from Today and saves a participant outcome bef
   await screen.findByRole('heading', { name: 'Groups' });
   const time = await screen.findByText('9:00 AM');
   expect(time.getAttribute('datetime')).toBe('09:00');
-  expect(within(time.closest('summary')!).getByText('45 min · ' + timezone)).toBeTruthy();
+  expect(within(time.closest('summary')!).getByText('45 min')).toBeTruthy();
   await user.click(time);
   const outcome = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Attendance for Ada Example' });
   await user.selectOptions(outcome, 'attended');
@@ -106,4 +106,33 @@ it('keeps the attendance selection and retries the same write after a server err
   expect(screen.queryByRole('alert')).toBeNull();
   expect(writes).toHaveLength(2);
   expect(writes[1]).toEqual(writes[0]);
+});
+
+it.each([
+  ['matches the clinic', () => Response.json({ timezone }), false],
+  ['is an alias of the clinic’s', () => Response.json({ timezone: 'US/Pacific' }), false],
+  ['differs from the clinic’s', () => Response.json({ timezone: 'America/New_York' }), true],
+  ['cannot be compared because settings failed', () => Response.json({ message: 'Unavailable.' }, { status: 503 }), true],
+] as const)('handles a group timezone that %s on a chosen date', async (_, settings, shown) => {
+  let settle = () => {};
+  const held = new Promise<void>((resolve) => { settle = resolve; });
+  stubSignedInFetch(async (input) => {
+    if (input === '/api/clinic-settings') {
+      await held;
+      return settings();
+    }
+    if (input === '/api/staff/groups?date=' + date) return Response.json([session]);
+    return Response.json([]);
+  });
+  render(<MemoryRouter initialEntries={['/staff/groups?date=' + date]}><App /></MemoryRouter>);
+  const summary = (await screen.findByText('9:00 AM')).closest('summary')!;
+  // Still loading, so the group keeps its timezone line.
+  expect(summary.textContent).toContain(timezone);
+  // Let the released response and the state it causes reach the page before reading it.
+  await act(async () => {
+    settle();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  });
+  expect(summary.textContent.includes(timezone)).toBe(shown);
+  expect(summary.textContent).toContain('45 min');
 });
