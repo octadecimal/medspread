@@ -397,6 +397,16 @@ it('leaves a day whose pinned time has passed', async () => {
   expect(await status(patient.id)).toBe('draft');
 });
 
+it('leaves a day whose fixed time has passed', async () => {
+  await open();
+  await clinic();
+  clock('2027-01-15T20:00:00Z');
+  const patient = await admit({ requiredCount: 1, fixedTimes: ['09:00'] });
+  await settle();
+  expect(solver.calls).toBe(1);
+  expect(await planned(patient.id)).toMatchObject({ status: 'draft', times: [null] });
+});
+
 it('lets a staff edit made during the solve win', async () => {
   await open();
   await clinic();
@@ -460,6 +470,8 @@ it('keeps scheduling other patients when one cannot fit, and does not retry the 
   await pass();
   await restart(path);
   await pass();
+  // The restart starts the wait again, so settle to reach the stored proof.
+  await settle();
   expect(solver.calls).toBe(0);
 });
 

@@ -550,6 +550,8 @@ it.each(['adjustment', 'full day'] as const)('recovers from an adjustment confli
 it.each([
   ['today, rounded up to the minute', '2026-11-24T20:15:30Z', '2026-11-24T20:16:00.000Z'],
   ['the last minute of today, exactly', '2026-11-25T07:59:30Z', '2026-11-25T07:59:30.000Z'],
+  ['today before the window opens, over the whole window', '2026-11-24T15:59:00Z', undefined],
+  ['today as the window opens', '2026-11-24T16:00:00Z', '2026-11-24T16:00:00.000Z'],
   ['a past date, over the whole window', '2026-11-25T20:00:00Z', undefined],
   ['a future date, over the whole window', '2026-11-23T20:00:00Z', undefined],
 ])('plans a day that was not generated for %s', async (_case, now, scheduleFrom) => {

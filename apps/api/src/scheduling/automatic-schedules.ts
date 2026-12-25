@@ -33,16 +33,16 @@ function planningCutoff(day: PlannedDay) {
 
 // Where a schedule made now starts: null plans the whole day. A patient who had a schedule the day
 // before was already in the clinic, so morning doses stay planned for staff to record.
-function scheduleStart(day: PlannedDay, scheduledYesterday: boolean, now = Date.now()) {
+function scheduleStart(day: PlannedDay, scheduledYesterday: boolean, now: number) {
   if (scheduledYesterday || now < planningCutoff(day)) return null;
   const rounded = Math.ceil(now / minute) * minute;
   return iso(rounded < dayBounds(day)[1] ? rounded : now);
 }
 
 // The clinic's zone, while `date` is still today there and matches any saved day.
-async function zoneOfToday(manager: EntityManager, date: string, day: DayPlanEntity | null) {
+async function zoneOfToday(manager: EntityManager, date: string, day: DayPlanEntity | null, now: number) {
   const { timezone } = await clinicSettings(manager);
-  if (localDateAt(Date.now(), timezone) !== date) return null;
+  if (localDateAt(now, timezone) !== date) return null;
   return !day || sameTimeZone(day.timezone, timezone) ? timezone : null;
 }
 
@@ -115,7 +115,7 @@ export class AutomaticSchedules implements OnModuleDestroy {
       if (work?.kind === 'create') {
         const { patientVersion } = work;
         await this.days.create(patientId, date, { idempotencyKey: randomUUID() }, async (manager, patient) => {
-          if (patient.version !== patientVersion || !await zoneOfToday(manager, date, null)) {
+          if (patient.version !== patientVersion || !await zoneOfToday(manager, date, null, Date.now())) {
             throw new ConflictException('This day can no longer be planned automatically.');
           }
         });
@@ -160,14 +160,16 @@ export class AutomaticSchedules implements OnModuleDestroy {
     return onConnection(this.database, () => this.database.transaction(async (manager) => {
       const patient = await findPatient(manager, patientId);
       if (patient.archivedAt) return null;
+      // One reading, so midnight can't fall between the date check and the start.
+      const now = Date.now();
       let seen = this.firstSeen.get(patientId);
       if (seen?.version !== patient.version) {
-        seen = { version: patient.version, at: Date.now() };
+        seen = { version: patient.version, at: now };
         this.firstSeen.set(patientId, seen);
       }
       const day = await manager.findOneBy(DayPlanEntity, { patientId, date });
       if (day && day.scheduleStatus !== 'draft') return null;
-      const timezone = await zoneOfToday(manager, date, day);
+      const timezone = await zoneOfToday(manager, date, day, now);
       if (!timezone) return null;
       const yesterday = await manager.findOne(DayPlanEntity, {
         select: { id: true, scheduleStatus: true },
@@ -175,12 +177,12 @@ export class AutomaticSchedules implements OnModuleDestroy {
       });
       const scheduledYesterday = Boolean(yesterday && yesterday.scheduleStatus !== 'draft');
       // A new arrival's medications may still be going in, so wait for the changes to stop.
-      if (!scheduledYesterday && Date.now() < seen.at + staffEditWaitMs) return null;
-      if (day && await this.blocked(manager, day.id)) return null;
+      if (!scheduledYesterday && now < seen.at + staffEditWaitMs) return null;
+      if (day && await this.blocked(manager, day.id, now)) return null;
       if (!day) return { kind: 'create', patientVersion: patient.version };
 
       const { medicationWindow } = day;
-      const scheduleFrom = scheduleStart({ date, timezone, medicationWindow }, scheduledYesterday);
+      const scheduleFrom = scheduleStart({ date, timezone, medicationWindow }, scheduledYesterday, now);
       // A stored proof for this version of the day still holds, including after a restart. A later
       // start only leaves less time, so it covers the same start or an earlier one and no other.
       const proposals = await manager.findBy(ScheduleProposalEntity, { dayId: day.id, administrationEventId: IsNull() });
@@ -194,7 +196,7 @@ export class AutomaticSchedules implements OnModuleDestroy {
   }
 
   // A recorded outcome leaves the day to staff. A recent staff edit is waited out.
-  private async blocked(manager: EntityManager, dayId: string) {
+  private async blocked(manager: EntityManager, dayId: string, now: number) {
     const [recorded] = await manager.query(`
       SELECT 1 AS found FROM administration_event event
       JOIN dose_obligation dose ON dose.id = event.obligation_id
@@ -207,7 +209,7 @@ export class AutomaticSchedules implements OnModuleDestroy {
       SELECT MAX(recorded_at) AS recordedAt FROM patient_schedule_activity
       WHERE day_id = ? AND action <> 'schedule-generated'
     `, [dayId]) as { recordedAt: string | null }[];
-    return Boolean(edit?.recordedAt && Date.now() < Date.parse(edit.recordedAt) + staffEditWaitMs);
+    return Boolean(edit?.recordedAt && now < Date.parse(edit.recordedAt) + staffEditWaitMs);
   }
 
   private postpone(patientId: string, date: string, version: number | null) {
