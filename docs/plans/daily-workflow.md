@@ -457,32 +457,21 @@ different, loading and failed clinic settings. Update the others affected. Run
 
 ### Slice 13: Find a patient
 
-- **Status:** in progress
+- **Status:** merged in #43
 - **Merge:** on green
 
-Picked for a build by the user on Dec 24, 2026.
+The Patients list now has a search box for any part of a name or username, lists
+active patients first and keeps archived patients in a closed section at the
+bottom. The search, the archived section and the scroll position stay as they
+were when staff come back from a patient.
 
-The user approved the phone and desktop mockup on Dec 24, 2026. Archived
-patients are in a closed section at the bottom, which opens when a search
-matches one. Add patient sits beside the page title.
+Rules:
 
-**Outcome** Staff can search the Patients list, and archived patients are out of
-the way.
-
-**Changes for members** The list shows active patients first, has a search box,
-and keeps archived patients in their own place.
-
-The slice covers:
-
-- Matching any part of a name or username in the browser, ignoring case. The
-  list already loads every patient.
-- Announcing the number of results, with a clear empty state.
-- Keeping the search and scroll position when staff come back from a patient,
-  along with the existing focus return.
-
-**Verify** Component tests cover no match, archived-only matches, clearing the
-search and returning from a patient. Extend `routing` and `staff-mobile`, and
-add the list to the axe checks in `visual-accessibility`.
+- A row's accessible name is made of the words it shows, in order. Draw initials
+  and other decoration with CSS, and keep a space between text elements.
+- Hide rows that don't match instead of removing them, so their dose summaries
+  and the shared day axis stay as they were.
+- The lists are named **Active patients** and **Archived patients**.
 
 ### Slice 14: Small corrections
 
