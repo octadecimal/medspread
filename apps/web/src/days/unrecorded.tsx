@@ -64,11 +64,11 @@ export function UnrecordedNotice({ today, days }: { today: string; days: readonl
   const result = read.summaries && unrecordedDoses(read.patients, read.summaries, date);
   if (result && !result.count && !result.incomplete) return null;
   const { count = 0, incomplete = false } = result ?? {};
-  return <p className="card today-note" role="status">
-    {!result ? 'Yesterday’s unrecorded doses could not be loaded.'
+  return <p className="card today-note today-yesterday" role="status">
+    <span>{!result ? 'Yesterday’s unrecorded doses could not be loaded.'
       : !count ? 'Yesterday’s doses could not all be checked.'
         : (incomplete ? 'At least ' : '') + count + (count === 1 ? ' dose from yesterday has' : ' doses from yesterday have')
-          + ' no outcome.' + (incomplete ? ' Some schedules are unavailable.' : '')}
+          + ' no outcome.' + (incomplete ? ' Some schedules are unavailable.' : '')}</span>
     {' '}<Link className="today-link" to={'/staff/rounds?date=' + date}>Open yesterday’s rounds</Link>
   </p>;
 }

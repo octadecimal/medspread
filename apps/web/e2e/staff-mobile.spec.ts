@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, type APIResponse, type Page } from '@playwright/test';
 import { test } from './patient-fixtures';
+import { openBusyToday } from './today-fixtures';
 
 async function created(response: Promise<APIResponse>) {
   const result = await response;
@@ -85,6 +86,81 @@ test('records outcomes from Today at phone width with the keyboard', async ({ pa
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.screenshot({ path: testInfo.outputPath('today-after-record-desktop.png'), fullPage: true });
+});
+
+test('folds Today at 412px so the next round stays in reach', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 412, height: 915 });
+  const { day, attention, upcoming } = await openBusyToday(page);
+  const rows = attention.locator('.today-person');
+  const more = attention.getByRole('button', { name: 'Show 2 more patients 4 more past planned time' });
+  await expect(more).toBeVisible();
+  await expect(rows.filter({ visible: true })).toHaveCount(3);
+  await expect(attention.getByRole('button', { name: /^Record/ })).toHaveCount(6);
+  await expect(upcoming.getByRole('listitem')).toHaveCount(7);
+  await expect(upcoming).toContainText('Showing 7 of 14 upcoming doses.');
+  await expect(day.getByRole('img')).toHaveCount(0);
+  // Reading order matches what is on screen.
+  const tops = await Promise.all([day, page.getByRole('link', { name: 'Open yesterday’s rounds' }), attention, upcoming]
+    .map(async (part) => (await part.boundingBox())!.y));
+  expect(tops).toEqual([...tops].sort((a, b) => a - b));
+  // The next round starts within two screens.
+  expect(tops[3]!).toBeLessThan(2 * 915);
+  await page.screenshot({ path: testInfo.outputPath('today-folded-phone.png'), fullPage: true });
+
+  await day.getByRole('button', { name: 'Show day chart' }).press('Enter');
+  await expect(day.getByRole('img')).toBeVisible();
+  await expect(day.getByRole('button', { name: 'Hide day chart' })).toHaveAttribute('aria-expanded', 'true');
+  await more.press('Enter');
+  await expect(rows.filter({ visible: true })).toHaveCount(5);
+  await expect(attention.getByRole('button', { name: 'Show fewer patients' })).toBeFocused();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(412);
+
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(attention.getByRole('button', { name: /patients$/ })).toHaveCount(0);
+  await expect(day.getByRole('button')).toHaveCount(0);
+  await expect(upcoming.getByRole('listitem')).toHaveCount(10);
+});
+
+test('moves focus past folded late doses to a visible Record button', async ({ page }) => {
+  await page.setViewportSize({ width: 412, height: 915 });
+  const { attention, summaries } = await openBusyToday(page);
+  const summary = summaries[2]!;
+  if (!('day' in summary)) throw new Error('No stubbed day');
+  const obligation = summary.day.obligations.find(({ id }) => id === '2-10')!;
+  const ownerDay = {
+    ...summary.day, id: 'day', patientId: '2', patientVersion: 1, version: 1, windowSource: 'clinic', medications: [],
+    meetings: [], refreshReview: null, scheduleCarryForward: [], scheduleFrom: null,
+    medicationWindow: { start: '08:00', end: '18:00' },
+  };
+  await page.route('/api/patients/2/days/' + summary.day.date, (route) => route.fulfill({ json: ownerDay }));
+  await page.route('/api/doses/2-10/events', async (route) => {
+    if (route.request().method() !== 'POST') {
+      await route.fulfill({ json: { ownerDay, obligation, latestEventId: null, effectiveEventId: null, receivingDays: [], events: [] } });
+      return;
+    }
+    obligation.status = 'missed';
+    await route.fulfill({ json: {
+      event: { id: 'event', obligationId: '2-10', status: 'missed', occurredAt: null, receivingDate: null },
+      obligation, ownerDayVersion: 2, scheduleStatusBeforeRecord: 'approved',
+    } });
+  });
+  const record = (name: string, time: string) => attention.getByRole('button', { name: new RegExp('^Record · ' + name + ' · .* · ' + time + '$') });
+  await expect(attention.getByRole('button', { name: /^Show 2 more patients/ })).toBeVisible();
+  await record('Sam Example', '10:00 AM').press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Record outcome' });
+  await dialog.getByLabel('Outcome').selectOption('missed');
+  await dialog.getByRole('button', { name: 'Save outcome' }).press('Enter');
+  await expect(record('Sam Example', '10:00 AM')).toHaveCount(0);
+  await expect(record('Alex Example', '8:00 AM')).toBeFocused();
+});
+
+test('keeps the yesterday link large enough to touch on a wider screen', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL: baseURL!, viewport: { width: 900, height: 900 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  await openBusyToday(page);
+  const link = page.getByRole('link', { name: 'Open yesterday’s rounds' });
+  expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await context.close();
 });
 
 test('staff navigation groups workflow routes and keeps the More account reachable on a narrow screen', async ({ page }) => {

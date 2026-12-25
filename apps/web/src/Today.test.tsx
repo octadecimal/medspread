@@ -498,6 +498,58 @@ it('refreshes elapsed slots each minute and switches dates at clinic midnight wi
   expect(attention().getByText('Nothing needs attention.')).toBeTruthy();
 });
 
+describe('what a phone folds', () => {
+  const names = ['Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon'];
+  const more = () => attention().getByRole('button', { name: /^Show \d+ more patient/ });
+  const folded = () => attention().getAllByRole('link', { name: new RegExp('^(' + names.join('|') + ')$') })
+    .filter((link) => link.closest('.today-extra')).map((link) => link.textContent);
+
+  it('folds patients after the third and counts the late doses among them', async () => {
+    const user = userEvent.setup();
+    setup(names.map(patient), (id) => Response.json(day(id, { obligations: [
+      dose(id + '-a', 'pending', '2026-11-25T01:00:00Z'), { ...dose(id + '-b', 'pending', '2026-11-25T01:30:00Z'), ordinal: 2 },
+      dose(id + '-next', 'pending', '2026-11-25T02:30:00Z'), dose(id + '-later', 'pending', '2026-11-25T03:30:00Z'),
+    ] })));
+    await screen.findByRole('button', { name: 'Show 2 more patients 4 more past planned time' });
+    expect(folded()).toEqual(['Delta', 'Epsilon']);
+    const section = screen.getByRole('region', { name: 'Needs attention' });
+    expect(more().getAttribute('aria-expanded')).toBe('false');
+    await user.click(more());
+    expect(section.getAttribute('data-all')).toBe('open');
+    await user.click(attention().getByRole('button', { name: 'Show fewer patients' }));
+    expect(section.getAttribute('data-all')).toBeNull();
+
+    const rows = upcoming().getAllByRole('listitem');
+    expect(rows.map((row) => row.classList.contains('today-later'))).toEqual([...Array<boolean>(5).fill(false), ...Array<boolean>(5).fill(true)]);
+    expect(upcoming().getByText('Showing 5 of 10 upcoming doses.')).toBeTruthy();
+
+    const chart = screen.getByRole('button', { name: 'Show day chart' });
+    await user.click(chart);
+    expect(chart.textContent).toBe('Hide day chart');
+    expect(chart.getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('says when no folded patient is late and offers no button for three rows', async () => {
+    setup(names.map(patient), () => new Response(null, { status: 404 }));
+    await screen.findByRole('button', { name: 'Show 2 more patients none past planned time' });
+    cleanup();
+    setup(names.slice(0, 3).map(patient), () => new Response(null, { status: 404 }));
+    await screen.findAllByText('No schedule yet');
+    expect(attention().queryByRole('button', { name: /more patient/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Show day chart' })).toBeNull();
+  });
+
+  it('folds incomplete summaries without dropping their count', async () => {
+    setup(names.map(patient), (id) => id === 'alpha'
+      ? Response.json(day(id, { obligations: [dose(id, 'pending', '2026-11-25T01:00:00Z')] }))
+      : new Response(null, { status: 503 }));
+    await screen.findByRole('button', { name: 'Show 2 more patients none past planned time' });
+    expect(screen.getByText('Partial totals · available schedules only')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Needs attention' }).parentElement?.textContent).toContain('· 5');
+    expect(folded()).toEqual(['Delta', 'Epsilon']);
+  });
+});
+
 describe('recording an outcome from Today', () => {
   const early = dose('early', 'pending', '2026-11-25T01:00:00Z');
   const later = { ...dose('later', 'pending', '2026-11-25T01:30:00Z'), ordinal: 2 };

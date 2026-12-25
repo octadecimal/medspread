@@ -51,6 +51,7 @@
     .today-overdue { background: var(--ember-50); }
     .today-overdue:last-child { border-radius: 0 0 var(--r-lg) var(--r-lg); }
     .today-avatar {
+      flex: none;
       display: inline-grid;
       place-items: center;
       width: 34px;
@@ -103,6 +104,41 @@
       .today-list summary { padding-block: 12px; }
       .today-list details li { flex-wrap: wrap; }
       .today-record { width: 100%; }
+    }
+
+    .phone-only { display: none; }
+    .today-yesterday { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px; margin-bottom: 1.5rem; padding: 6px var(--card-pad); }
+    .today-yesterday .today-link { margin-left: 0; min-height: 36px; }
+    @media (pointer: coarse) {
+      .today-yesterday .today-link { min-height: 44px; }
+    }
+    @media (max-width: 40rem) {
+      .phone-only { display: flex; }
+      .today-progress { min-height: .75rem; }
+      :is(.today-clinic, .today-list, .today-yesterday) { margin-bottom: 1rem; }
+      .today-yesterday { min-height: 48px; color: var(--ink); }
+      .today-yesterday .today-link { min-height: 44px; }
+      .today-clinic:not([data-chart="open"]) .today-chart { display: none; }
+      .today-clinic .today-note { padding-block: 0 8px; }
+      .today-clinic > .today-note:first-child { padding-block: 14px 0; }
+      .today-toggle { width: 100%; min-height: 48px; justify-content: center; align-items: center; flex-wrap: wrap; gap: 0 6px; border: 0; border-top: 1px solid var(--line); border-radius: 0 0 var(--r-lg) var(--r-lg); background: transparent; box-shadow: none; color: var(--pine-600); font-size: .875rem; font-weight: 600; }
+      .today-toggle small { color: var(--ink-2); font-size: .8125rem; font-weight: 500; }
+      .today-toggle small[data-late] { color: var(--ember-700); font-weight: 600; }
+      .today-list header { padding-block: 12px; }
+      .today-list > ol > li:first-child { padding-top: 14px; }
+      .today-list > :is(ul, ol) > li { padding-block: 8px; }
+      .today-list .today-person > :is(.status-tag, .today-link) { flex: none; }
+      .today-list .today-who { flex: 1 1 8rem; }
+      .today-list details { margin: 0; }
+      .today-list details ul { margin-top: 0; }
+      .today-list details time { white-space: nowrap; }
+      .today-list details li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 10px; padding: 8px 0 8px 10px; }
+      .today-list details li > .status-tag { justify-self: start; }
+      .today-list details li > .today-record { grid-column: 2; grid-row: 1 / span 2; width: auto; min-width: 84px; min-height: 44px; }
+      .today-list:not([data-all="open"]) .today-extra { display: none; }
+      .today-list .today-later, .wide-only { display: none; }
+      /* A button or footer follows the list, so its last row needs square corners. */
+      .today-list > ul:not(:last-child) > .today-overdue:last-child { border-radius: 0; }
     }
   }
 }
