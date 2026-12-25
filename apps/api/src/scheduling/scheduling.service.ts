@@ -16,7 +16,7 @@ import { runScheduler } from './run-scheduler';
 import { ScheduleActuals } from './schedule-actuals';
 import { compareId, outstanding, selectedDoses } from './schedule-context';
 import { ScheduleProposalEntity } from './schedule-proposal.entity';
-import { buildCalendar, iso, localDateAt, localTimeAt, occurrences, sameTimeZone, within } from './schedule-time';
+import { buildCalendar, iso, localDateAt, localTimeAt, occurrences, sameTimeZone, windowOpening, within } from './schedule-time';
 
 function contextFingerprint(
   { day: { scheduleFrom: savedFrom, ...day }, actualAdministrations }: ScheduleInput,
@@ -66,6 +66,14 @@ function proposalDay({ day }: ScheduleInput, scheduleFrom: string | null, overri
     obligations = obligations.map((entry) => entry.id === obligationId ? { ...entry, pinnedAt } : entry);
   }
   return { day: { ...day, scheduleFrom, meetings, obligations }, moved };
+}
+
+// A start as the window opens asks for the whole day, so no start applies and a saved one is dropped.
+function requestedStart({ day }: ScheduleInput, requested: string | undefined, saved: string | null) {
+  if (requested === undefined) return saved;
+  const time = Date.parse(requested);
+  const opens = windowOpening(day);
+  return opens !== undefined && time <= opens && localDateAt(time, day.timezone) === day.date ? null : requested;
 }
 
 function medicationComponent(input: ScheduleInput, startingId: string) {
@@ -182,7 +190,7 @@ export class SchedulingService {
     }));
     if (initial.receipt) return initial.receipt;
     const { day, input, automatic } = initial.context!;
-    const scheduleFrom = request.scheduleFrom ?? day.scheduleFrom;
+    const scheduleFrom = requestedStart(input, request.scheduleFrom, day.scheduleFrom);
     const overrides = request.overrides ?? null;
     const proposed = proposalDay(input, scheduleFrom, overrides);
     const administrationEventId = request.administrationEventId ?? null;

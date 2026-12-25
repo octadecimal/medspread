@@ -36,11 +36,15 @@
   .schedule-review[data-status="approved"] .schedule-state > strong { color: var(--pine-800); }
   .schedule-review :is(h2, h3), .schedule-result :is(h2, h3) { font-size: 1rem; font-weight: 700; }
   .schedule-state p, .schedule-recap p { color: var(--ink-2); font-size: .875rem; }
-  .schedule-review :is(.issue-list, details), .schedule-result .issue-list { margin: 10px 0 0; }
+  .schedule-review .issue-list, .schedule-result .issue-list { margin: 10px 0 0; }
   .schedule-review .issue-list .actions { margin-top: 8px; color: var(--ink); }
   .schedule-review .issue-list button { white-space: normal; overflow-wrap: anywhere; }
   .schedule-review .issue-list:not(ul), .schedule-result .issue-list:not(ul) { background: var(--surface); }
-  .schedule-review summary { width: fit-content; align-content: center; }
+  .schedule-jobs { display: flex; flex-wrap: wrap; gap: 8px; }
+  @media (max-width: 40rem) {
+    .schedule-review .schedule-jobs { width: 100%; }
+    .schedule-review .schedule-jobs > button { flex: 1 1 8rem; }
+  }
   .schedule-recap.record-summary { overflow-wrap: anywhere; background: var(--sunken); }
   .schedule-recap + p, .schedule-preview > p.muted { font-size: .875rem; }
   .day-dialog:has(.schedule-preview, .schedule-recap) .page-heading h2 { font: 500 1.375rem/1.2 var(--serif); }

@@ -12,7 +12,7 @@ import { PatientEntity } from '../patients/patient.entities';
 import { findPatient } from '../patients/patients.service';
 import { ScheduleProposalEntity } from './schedule-proposal.entity';
 import { DEMO_MODE, recordDemoDoses } from './demo-mode';
-import { dayBounds, iso, localDateAt, minute, sameTimeZone, slotGrid, within } from './schedule-time';
+import { dayBounds, iso, localDateAt, minute, sameTimeZone, windowOpening } from './schedule-time';
 import { SchedulingService } from './scheduling.service';
 
 const checkEveryMs = minute;
@@ -29,7 +29,7 @@ type PlannedDay = Pick<ScheduleDay, 'date' | 'timezone' | 'medicationWindow'>;
 // A schedule made before the medication window opens can't start late, so it covers the whole day.
 function planningCutoff(day: PlannedDay) {
   const [dayStart] = dayBounds(day);
-  const opens = slotGrid(day).find(({ localTime }) => within(localTime, day.medicationWindow))?.time ?? dayStart;
+  const opens = windowOpening(day) ?? dayStart;
   // A window that opens at midnight has no time ahead of it, so the start of the day counts as before it.
   return Math.max(opens, dayStart + 30 * minute);
 }

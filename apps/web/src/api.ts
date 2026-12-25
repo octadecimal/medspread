@@ -18,7 +18,8 @@ export function holdSessionRequests() {
 }
 
 export class ApiError extends Error {
-  constructor(readonly status: number, message: string, readonly fields: FieldError[] = [], readonly code?: string, readonly discrepancies: AdministrationDiscrepancy[] = []) {
+  constructor(readonly status: number, message: string, readonly fields: FieldError[] = [], readonly code?: string, readonly discrepancies: AdministrationDiscrepancy[] = [],
+    readonly currentVersion?: number) {
     super(message);
   }
 }
@@ -81,7 +82,7 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch('/api' + path, options);
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
-    throw new ApiError(response.status, body.message ?? 'Request failed. Try again.', body.errors, body.code, body.discrepancies);
+    throw new ApiError(response.status, body.message ?? 'Request failed. Try again.', body.errors, body.code, body.discrepancies, body.currentVersion);
   }
   if (response.status === 204) return undefined as T;
   return response.json();
