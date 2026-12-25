@@ -118,7 +118,15 @@ describe('catalog and clinic configuration', () => {
         .send({ password: 'test', ...key(), name: 'Fictional patient', medicationWindow: null }).expect(201);
       const path = '/api/patients/' + patient.id;
       const dayPath = path + '/days/2026-11-26';
-      const { body: day } = await api.post(dayPath).send(key()).expect(201);
+      // A staff change keeps a plan from being rebuilt in another zone.
+      const useDay = async (on: string) => {
+        await api.put(on).send({
+          ...key(), expectedVersion: 1, kind: 'window', scope: 'today', value: { start: '08:00', end: '19:00' },
+        }).expect(200);
+        return (await api.get(on).expect(200)).body;
+      };
+      await api.post(dayPath).send(key()).expect(201);
+      const day = await useDay(dayPath);
       const alias = { ...defaultSettings, timezone: 'US/Pacific' };
       const replacement = { ...defaultSettings, timezone: 'UTC' };
       await api.put('/api/clinic-settings').send(alias).expect(200, alias);
@@ -131,6 +139,7 @@ describe('catalog and clinic configuration', () => {
       await api.get(dayPath).expect(200, day);
       const nextDay = path + '/days/2026-11-27';
       await api.post(nextDay).send(key()).expect(201);
+      await useDay(nextDay);
       now.mockReturnValue(Date.parse('2026-11-28T01:00:00Z'));
       await api.put('/api/clinic-settings').send(alias).expect(409);
 

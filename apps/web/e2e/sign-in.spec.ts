@@ -1,4 +1,7 @@
-import { expect, test } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
+import type { ClinicSettings, DayPlan, Patient } from '@medspread/contracts';
+import { expect } from '@playwright/test';
+import { test } from './patient-fixtures';
 
 test('sign-in keeps the demo available and reflows at 1000px', async ({ page }) => {
   await page.setViewportSize({ width: 1000, height: 800 });
@@ -36,6 +39,44 @@ test('saving clinic settings updates the header clock across navigation', async 
     await navigation.getByRole('link', { name: 'Settings', exact: true }).click();
     await expect(timezone).toHaveValue(zone);
   }
+});
+
+test('a timezone change is saved until staff have used a current plan', async ({ page, trackPatient }) => {
+  await expect(await page.request.post('/api/auth/login', {
+    data: { username: 'test.doctor', password: 'test' },
+  })).toBeOK();
+  const settings: ClinicSettings = await (await page.request.get('/api/clinic-settings')).json();
+  const next = settings.timezone === 'UTC' ? 'America/Phoenix' : 'UTC';
+  const patient: Patient = await (await page.request.post('/api/patients', {
+    data: { idempotencyKey: randomUUID(), name: 'Example Timezone', password: 'test', medicationWindow: null },
+  })).json();
+  trackPatient(patient.id);
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: settings.timezone }).format(new Date());
+  const day = '/api/patients/' + patient.id + '/days/' + today;
+  await expect(await page.request.post(day, { data: { idempotencyKey: randomUUID() } })).toBeOK();
+
+  await page.goto('/settings');
+  const timezone = page.getByLabel('IANA timezone');
+  const save = async (zone: string) => {
+    await timezone.fill(zone);
+    await page.getByRole('button', { name: 'Save clinic settings' }).click();
+  };
+  for (const zone of [next, settings.timezone]) {
+    await save(zone);
+    await expect(page.getByText('Settings saved.', { exact: true })).toBeVisible();
+    await expect(timezone).toHaveValue(zone);
+  }
+
+  const { version }: DayPlan = await (await page.request.get(day)).json();
+  await expect(await page.request.put(day, {
+    data: {
+      idempotencyKey: randomUUID(), expectedVersion: version, kind: 'window', scope: 'today',
+      value: { start: '09:00', end: '19:00' },
+    },
+  })).toBeOK();
+  await save(next);
+  await expect(page.getByRole('alert')).toContainText('1 patient has a plan that staff have used.');
+  await expect(timezone).toHaveValue(next);
 });
 
 test('switches from named staff to a read-only patient session across tabs', async ({ page, context }) => {
