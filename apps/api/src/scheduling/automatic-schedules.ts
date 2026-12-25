@@ -3,12 +3,15 @@ import { ConflictException, Inject, Injectable, Logger, type OnModuleDestroy } f
 import { Temporal } from '@js-temporal/polyfill';
 import type { ScheduleDay } from '@medspread/contracts';
 import { DataSource, type EntityManager, IsNull } from 'typeorm';
+import { AdministrationService } from '../administrations/administration.service';
+import { readSeededClinic } from '../database/clinic-seed';
 import { onConnection } from '../database/connection-queue';
 import { DayPlanEntity } from '../days/day.entities';
 import { clinicSettings, DaysService, readDay } from '../days/days.service';
 import { PatientEntity } from '../patients/patient.entities';
 import { findPatient } from '../patients/patients.service';
 import { ScheduleProposalEntity } from './schedule-proposal.entity';
+import { DEMO_MODE, recordDemoDoses } from './demo-mode';
 import { dayBounds, iso, localDateAt, minute, sameTimeZone, slotGrid, within } from './schedule-time';
 import { SchedulingService } from './scheduling.service';
 
@@ -32,9 +35,10 @@ function planningCutoff(day: PlannedDay) {
 }
 
 // Where a schedule made now starts: null plans the whole day. A patient who had a schedule the day
-// before was already in the clinic, so morning doses stay planned for staff to record.
-function scheduleStart(day: PlannedDay, scheduledYesterday: boolean, now: number) {
-  if (scheduledYesterday || now < planningCutoff(day)) return null;
+// before was already in the clinic, so morning doses stay planned for staff to record. Demo mode's
+// seeded patients count as already in the clinic.
+function scheduleStart(day: PlannedDay, alreadyHere: boolean, now: number) {
+  if (alreadyHere || now < planningCutoff(day)) return null;
   const rounded = Math.ceil(now / minute) * minute;
   return iso(rounded < dayBounds(day)[1] ? rounded : now);
 }
@@ -60,6 +64,8 @@ export class AutomaticSchedules implements OnModuleDestroy {
     @Inject(DataSource) private readonly database: DataSource,
     @Inject(DaysService) private readonly days: DaysService,
     @Inject(SchedulingService) private readonly scheduling: SchedulingService,
+    @Inject(AdministrationService) private readonly administration: AdministrationService,
+    @Inject(DEMO_MODE) private readonly demoMode: boolean,
   ) {}
 
   start() {
@@ -98,6 +104,15 @@ export class AutomaticSchedules implements OnModuleDestroy {
     for (const { id } of patients) {
       if (this.stopped) return;
       await this.schedulePatient(id, date);
+      if (this.demoMode) await this.recordDemo(id);
+    }
+  }
+
+  private async recordDemo(patientId: string) {
+    try {
+      await recordDemoDoses(this.database, this.administration, patientId);
+    } catch (error) {
+      this.warn('Demo doses could not be recorded.', error);
     }
   }
 
@@ -175,14 +190,15 @@ export class AutomaticSchedules implements OnModuleDestroy {
         select: { id: true, scheduleStatus: true },
         where: { patientId, date: Temporal.PlainDate.from(date).subtract({ days: 1 }).toString() },
       });
-      const scheduledYesterday = Boolean(yesterday && yesterday.scheduleStatus !== 'draft');
+      const alreadyHere = Boolean(yesterday && yesterday.scheduleStatus !== 'draft')
+        || (this.demoMode && Boolean((await readSeededClinic(manager))?.patientIds.has(patientId)));
       // A new arrival's medications may still be going in, so wait for the changes to stop.
-      if (!scheduledYesterday && now < seen.at + staffEditWaitMs) return null;
+      if (!alreadyHere && now < seen.at + staffEditWaitMs) return null;
       if (day && await this.blocked(manager, day.id, now)) return null;
       if (!day) return { kind: 'create', patientVersion: patient.version };
 
       const { medicationWindow } = day;
-      const scheduleFrom = scheduleStart({ date, timezone, medicationWindow }, scheduledYesterday, now);
+      const scheduleFrom = scheduleStart({ date, timezone, medicationWindow }, alreadyHere, now);
       // A stored proof for this version of the day still holds, including after a restart. A later
       // start only leaves less time, so it covers the same start or an earlier one and no other.
       const proposals = await manager.findBy(ScheduleProposalEntity, { dayId: day.id, administrationEventId: IsNull() });
