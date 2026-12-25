@@ -104,13 +104,13 @@ export class AutomaticSchedules implements OnModuleDestroy {
     for (const { id } of patients) {
       if (this.stopped) return;
       await this.schedulePatient(id, date);
-      if (this.demoMode) await this.recordDemo(id, date);
+      if (this.demoMode) await this.recordDemo(id);
     }
   }
 
-  private async recordDemo(patientId: string, date: string) {
+  private async recordDemo(patientId: string) {
     try {
-      await recordDemoDoses(this.database, this.administration, patientId, date);
+      await recordDemoDoses(this.database, this.administration, patientId);
     } catch (error) {
       this.warn('Demo doses could not be recorded.', error);
     }

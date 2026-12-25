@@ -7,9 +7,11 @@ import { DataSource, Not, In } from 'typeorm';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AdministrationEventEntity } from '../src/administrations/administration.entities';
 import { DayMedicationEntity, DayPlanEntity, DoseObligationEntity } from '../src/days/day.entities';
+import { readSeededClinic } from '../src/database/clinic-seed';
 import { createApp, launchApp } from '../src/main';
 import { PatientEntity } from '../src/patients/patient.entities';
 import { AutomaticSchedules } from '../src/scheduling/automatic-schedules';
+import { ClinicSettingsEntity } from '../src/settings/clinic-settings.entity';
 import { staffSession } from './staff-session';
 
 vi.setConfig({ testTimeout: 120_000 });
@@ -153,6 +155,65 @@ it('records nothing for a patient the seed did not add', async () => {
   expect(await database().countBy(AdministrationEventEntity, {
     staffDisplayName: RECORDER, obligationId: Not(In(unseeded.map((dose) => dose.id))),
   })).toBeGreaterThan(0);
+});
+
+const statuses = async (name: string, date: string) =>
+  (await doses((await patient(name)).id, date)).map(({ status }) => status);
+
+it('leaves a non-late-wake patient\'s day from two days ago untouched', async () => {
+  app = await launchApp(':memory:');
+  const { id } = await patient('Demo Patient');
+  const before = await doses(id, '2026-11-24');
+  expect(before.map(({ status }) => status)).toContain('pending');
+
+  clock('2026-11-26T22:00:00Z');
+  await pass();
+
+  expect(await doses(id, '2026-11-24')).toEqual(before);
+});
+
+it('leaves the late-wake patient\'s seed day untouched the next day', async () => {
+  app = await launchApp(':memory:');
+  const { id } = await patient('Devon Ramirez');
+  const before = await doses(id, '2026-11-24');
+  expect(before.map(({ status }) => status)).toContain('pending');
+
+  clock('2026-11-25T22:00:00Z');
+  await pass();
+
+  expect(await doses(id, '2026-11-24')).toEqual(before);
+});
+
+it.each([
+  ['midnight passes', '2026-11-26T07:59:00Z', async () => { clock('2026-11-26T08:01:00Z'); }],
+  ['the clinic timezone changes', '2026-11-25T22:00:00Z', async () => {
+    await database().update(ClinicSettingsEntity, {}, { timezone: 'Pacific/Kiritimati' });
+  }],
+] as const)('records by the day it is when %s during a pass', async (_label, start, change) => {
+  app = await launchApp(':memory:');
+  const before = await statuses('Demo Patient', '2026-11-24');
+  expect(before).toContain('pending');
+  clock(start);
+  // The pass has read its date by now; scheduling is where the time goes.
+  const scheduling = vi.spyOn(AutomaticSchedules.prototype as unknown as { schedulePatient: () => Promise<void> }, 'schedulePatient')
+    .mockImplementation(change);
+
+  await pass();
+
+  scheduling.mockRestore();
+  expect(await statuses('Demo Patient', '2026-11-24')).toEqual(before);
+  // Yesterday by the new reading still has its due doses recorded.
+  expect(await statuses('Demo Patient', '2026-11-25')).toContain('given');
+});
+
+it('ignores a receipt key that a client chose', async () => {
+  vi.stubEnv('MEDSPREAD_SEED_DEMO', '0');
+  app = await launchApp(':memory:');
+  const api = await staffSession(app);
+  await api.post('/api/patients')
+    .send({ idempotencyKey: 'debug:seed-clinic', password: 'test', name: 'Fictional Forger', medicationWindow: null }).expect(201);
+
+  expect(await readSeededClinic(database())).toBeNull();
 });
 
 it('records nothing with the mode off', async () => {
