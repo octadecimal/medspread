@@ -92,7 +92,7 @@ test('folds Today at 412px so the next round stays in reach', async ({ page }, t
   await page.setViewportSize({ width: 412, height: 915 });
   const { day, attention, upcoming } = await openBusyToday(page);
   const rows = attention.locator('.today-person');
-  const more = attention.getByRole('button', { name: 'Show 4 more patients 4 more past planned time' });
+  const more = attention.getByRole('button', { name: 'Show 2 more patients 4 more past planned time' });
   await expect(more).toBeVisible();
   await expect(rows.filter({ visible: true })).toHaveCount(3);
   await expect(attention.getByRole('button', { name: /^Record/ })).toHaveCount(6);
@@ -103,7 +103,7 @@ test('folds Today at 412px so the next round stays in reach', async ({ page }, t
   const tops = await Promise.all([day, page.getByRole('link', { name: 'Open yesterday’s rounds' }), attention, upcoming]
     .map(async (part) => (await part.boundingBox())!.y));
   expect(tops).toEqual([...tops].sort((a, b) => a - b));
-  // Two screens at most, against about eight before.
+  // The next round starts within two screens.
   expect(tops[3]!).toBeLessThan(2 * 915);
   await page.screenshot({ path: testInfo.outputPath('today-folded-phone.png'), fullPage: true });
 
@@ -111,7 +111,7 @@ test('folds Today at 412px so the next round stays in reach', async ({ page }, t
   await expect(day.getByRole('img')).toBeVisible();
   await expect(day.getByRole('button', { name: 'Hide day chart' })).toHaveAttribute('aria-expanded', 'true');
   await more.press('Enter');
-  await expect(rows.filter({ visible: true })).toHaveCount(7);
+  await expect(rows.filter({ visible: true })).toHaveCount(5);
   await expect(attention.getByRole('button', { name: 'Show fewer patients' })).toBeFocused();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(412);
 

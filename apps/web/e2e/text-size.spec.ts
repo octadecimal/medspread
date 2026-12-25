@@ -125,7 +125,7 @@ test('keeps the folded Today readable at the largest text size', async ({ page }
     const { day, attention, upcoming } = await openBusyToday(page);
     await expect(page.locator('html')).toHaveCSS('font-size', '20px');
     await day.getByRole('button', { name: 'Show day chart' }).click();
-    await attention.getByRole('button', { name: /^Show 4 more patients/ }).click();
+    await attention.getByRole('button', { name: /^Show 2 more patients/ }).click();
     await expect(upcoming.getByRole('listitem')).toHaveCount(7);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     // Names keep room beside the tags and Record buttons.

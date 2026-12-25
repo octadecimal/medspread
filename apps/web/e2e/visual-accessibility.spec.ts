@@ -205,6 +205,7 @@ for (const [device, viewport] of [
       const day = page.getByRole('region', { name: 'Clinic day' });
       const attention = page.getByRole('region', { name: 'Needs attention' });
       const upcoming = page.getByRole('region', { name: 'Coming up' });
+      if (phone) await day.getByRole('button', { name: 'Show day chart' }).click();
       await expect(day.getByRole('img')).toHaveAccessibleName(/9 timed doses, 3 past planned time, 6 pending/);
       await expect(day).toContainText('10:00 AM next round · 3 doses');
       await expect(attention.getByRole('link')).toHaveCount(3);
