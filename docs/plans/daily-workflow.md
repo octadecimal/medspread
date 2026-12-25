@@ -500,14 +500,18 @@ Rules:
 
 - A plan is untouched when its activity has only automatic entries or none, it
   has no dose outcome or group attendance, and no dose from another day was
-  received on its date. `apps/api/src/settings/move-clinic-plans.ts` alone
-  decides this. A new way for staff or patients to use a day belongs there
-  unless it adds an activity entry.
+  received on its date. Because plans older than the activity log have no
+  entries, it also must not need review, have its own window, medication or
+  group, or have a pinned dose, and an approved plan needs its automatic entry.
+  `apps/api/src/settings/move-clinic-plans.ts` alone decides this. A new way for
+  staff or patients to use a day belongs there unless it adds an activity entry.
 - The rebuild and the settings save share one transaction, and nothing changes
   if any other current plan blocks it. A date that has passed in the new
   timezone stays as it is.
-- The raised version alone stops a running pass or an open form from writing
-  times for the old timezone.
+- The raised version stops an open form and a running pass from writing to a
+  rebuilt plan. A passed date keeps its version, so the automatic preview and
+  apply also check, in the same write, that the date is still today in the
+  clinic's saved timezone and that the day uses that timezone.
 
 ## Considered and set aside
 

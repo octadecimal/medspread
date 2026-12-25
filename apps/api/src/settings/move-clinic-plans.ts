@@ -6,9 +6,21 @@ import { localDateAt, sameTimeZone } from '../scheduling/schedule-time';
 
 // Staff have used a plan once it has an entry of theirs, a dose outcome or group attendance, or once
 // another day's dose was received on its date. Attendance adds no entry and leaves the version alone.
+// Plans older than the activity log have no entries, so what staff leave on the day counts too.
 async function used(manager: EntityManager, dayId: string) {
   const [row] = await manager.query(`
-    SELECT EXISTS (
+    SELECT day.schedule_status = 'needs-review' OR day.window_source = 'day' OR (
+      day.schedule_status = 'approved' AND NOT EXISTS (
+        SELECT 1 FROM patient_schedule_activity WHERE day_id = day.id AND action = 'schedule-generated'
+      )
+    ) OR EXISTS (
+      SELECT 1 FROM day_medication WHERE day_id = day.id AND overridden
+    ) OR EXISTS (
+      SELECT 1 FROM day_meeting WHERE day_id = day.id AND overridden
+    ) OR EXISTS (
+      SELECT 1 FROM dose_obligation dose JOIN day_medication med ON med.id = dose.day_medication_id
+      WHERE med.day_id = day.id AND dose.pinned_at IS NOT NULL
+    ) OR EXISTS (
       SELECT 1 FROM patient_schedule_activity WHERE day_id = day.id AND action <> 'schedule-generated'
     ) OR EXISTS (
       SELECT 1 FROM administration_event event
