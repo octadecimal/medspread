@@ -187,7 +187,7 @@ it('leaves the late-wake patient\'s seed day untouched the next day', async () =
 it.each([
   ['midnight passes', '2026-11-26T07:59:00Z', async () => { clock('2026-11-26T08:01:00Z'); }],
   ['the clinic timezone changes', '2026-11-25T22:00:00Z', async () => {
-    await database().update(ClinicSettingsEntity, {}, { timezone: 'Pacific/Kiritimati' });
+    await database().update(ClinicSettingsEntity, { timezone: 'America/Los_Angeles' }, { timezone: 'Pacific/Kiritimati' });
   }],
 ] as const)('records by the day it is when %s during a pass', async (_label, start, change) => {
   app = await launchApp(':memory:');
