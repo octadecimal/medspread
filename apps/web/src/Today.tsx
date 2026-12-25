@@ -14,6 +14,7 @@ import { clinicDate } from './days/day-store';
 import { RecordOutcome, type OutcomeSelection } from './days/record-outcome';
 import { doseHeadingId } from './days/dose-checklist';
 import { summarizeDoses } from './days/dose-summary';
+import { UnrecordedNotice } from './days/unrecorded';
 import { patientUrl } from './patients/patient-tabs';
 
 type PatientDay = { patient: Patient } & ({ day: DaySummary } | { issue: 'No schedule yet' | 'Schedule unavailable' });
@@ -355,6 +356,7 @@ export function Today({ children }: { children: ReactNode }) {
     {selected && <RecordOutcome key={selected.attempt} selected={selected} date={selected.date} refresh={refresh}
       setLocked={setLocked} lockWhileOpen={false} returnFocusId={attentionHeadingId} afterSave={afterSave}
       refreshHint="Refresh to see changes." />}
+    {!!days?.length && date && <UnrecordedNotice today={date} patients={days.map(row => row.patient)} request={readAt!} />}
     {patientCount === 0 && <p className="card muted">No active patients. <Link className="today-link" to="/patients">Patients</Link></p>}
     {review && review.available > 0 && clinic && <ClinicDay review={review} clinic={clinic} date={date} now={now} />}
     <div className="today-columns">

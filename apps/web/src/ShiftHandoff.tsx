@@ -4,10 +4,11 @@ import type { AdministrationStatus, CareRequest, HandoffCorrection, Patient, Pat
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { LoadError, useResource } from './catalog/resource';
-import { ClinicTimeField, clinicTimestamp, sameTimeZone } from './days/clinic-time';
+import { ClinicTimeField, clinicTimestamp, plannedTime, sameTimeZone } from './days/clinic-time';
 import { useDayRefresh } from './days/day-refresh';
 import { clinicDate } from './days/day-store';
 import { doseHeadingId } from './days/dose-checklist';
+import { previousDate, unrecordedDoses } from './days/unrecorded';
 import { patientUrl } from './patients/patient-tabs';
 import { groupRequests, requestStatusLabel, visitationRowId, VisitorDetails } from './requests/RequestList';
 import './ShiftHandoff.css';
@@ -39,6 +40,43 @@ function Corrections({ since, timezone }: { since: string; timezone: string }) {
         <p>After correction · {outcomes[row.status]}{row.occurredAt && <> at <Timestamp instant={row.occurredAt} timezone={timezone} /></>}</p>
       </li>)}
     </ol> : <p className="muted">No corrections recorded since the selected start.</p>}
+  </section>;
+}
+
+function Unrecorded({ date }: { date: string }) {
+  const roster = useResource<Patient[]>('/patients', []);
+  const resource = useResource<PatientDaySummary[]>('/patient-day-summaries?date=' + date, []);
+  const loading = roster.loading.get() || resource.loading.get();
+  const failure = roster.failure.get() || resource.failure.get();
+  const { rows, incomplete } = unrecordedDoses(roster.data.get({ noproxy: true }), resource.data.get({ noproxy: true }), date);
+  return <section className="card" aria-labelledby="handoff-unrecorded">
+    <h2 id="handoff-unrecorded">Yesterday’s unrecorded doses</h2>
+    <p className="muted">Previous clinic day · <time dateTime={date}>{date}</time></p>
+    <Link className="nav-link" to={'/staff/rounds?date=' + date}>Record in yesterday’s rounds</Link>
+    {loading ? <p role="status">Loading yesterday’s doses…</p> : failure ? <p role="alert" className="error">
+      Yesterday’s doses could not be loaded. {failure} Use Refresh handoff to retry.
+    </p> : <>
+      {incomplete && <p role="alert" className="error">
+        Some of yesterday’s schedules are unavailable, so doses may be missing here. Use Refresh handoff to retry.
+      </p>}
+      {rows.length ? <ul className="handoff-list">
+        {rows.map(({ patient, timezone, doses }) => <li key={patient.id}>
+          <strong>{patient.name}</strong>
+          <ul aria-label={'Unrecorded doses for ' + patient.name}>
+            {doses.map(({ id, ordinal, status, currentPlannedAt, medication: { rules } }) => <li key={id}>
+              <Link to={patientUrl(patient.id, 'Schedule', date) + '#' + encodeURIComponent(doseHeadingId(id))}
+                aria-label={[patient.name, rules.name, 'Dose ' + ordinal].join(' · ')}>
+                {[rules.name, rules.strengthForm, 'Dose ' + ordinal].filter(Boolean).join(' · ')}
+              </Link>
+              <p className="muted">
+                {currentPlannedAt ? <>Planned <time dateTime={currentPlannedAt}>{plannedTime(currentPlannedAt, date, timezone)}</time></>
+                  : 'No planned time'} · {status === 'delayed' ? 'Delayed' : 'No outcome recorded'}
+              </p>
+            </li>)}
+          </ul>
+        </li>)}
+      </ul> : !incomplete && <p className="muted">No unrecorded doses from yesterday.</p>}
+    </>}
   </section>;
 }
 
@@ -150,6 +188,7 @@ function Handoff({ timezone, refreshSettings, refreshingSettings }: {
       </form>
       <button type="button" onClick={refresh} disabled={refreshingSettings}>Refresh handoff</button>
     </div>
+    <Unrecorded key={'unrecorded' + date + revision} date={previousDate(date)} />
     <Corrections key={since + revision} since={since} timezone={timezone} />
     <ScheduleReview key={date + revision} date={date} timezone={timezone} />
     <OpenRequests key={revision} timezone={timezone} />
