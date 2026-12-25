@@ -14,7 +14,8 @@ const meal = {
 };
 
 afterEach(() => {
-  vi.useRealTimers(); cleanup();
+  cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
