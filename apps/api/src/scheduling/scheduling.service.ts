@@ -9,14 +9,14 @@ import { MedicationEntity } from '../catalog/catalog.entities';
 import { onConnection } from '../database/connection-queue';
 import { checkVersion, idempotentWrite, readReceipt, versionConflict } from '../database/versioned-write';
 import { DayMeetingEntity, DayPlanEntity, DoseObligationEntity } from '../days/day.entities';
-import { findDay, readDay, readScheduleDay } from '../days/days.service';
+import { clinicSettings, findDay, readDay, readScheduleDay } from '../days/days.service';
 import { findPatient, requireActivePatient } from '../patients/patients.service';
 import { badFields } from '../validation';
 import { runScheduler } from './run-scheduler';
 import { ScheduleActuals } from './schedule-actuals';
 import { compareId, outstanding, selectedDoses } from './schedule-context';
 import { ScheduleProposalEntity } from './schedule-proposal.entity';
-import { buildCalendar, iso, localDateAt, localTimeAt, occurrences, windowOpening, within } from './schedule-time';
+import { buildCalendar, iso, localDateAt, localTimeAt, occurrences, sameTimeZone, windowOpening, within } from './schedule-time';
 
 function contextFingerprint(
   { day: { scheduleFrom: savedFrom, ...day }, actualAdministrations }: ScheduleInput,
@@ -169,7 +169,15 @@ export class SchedulingService {
     };
   }
 
-  async preview(dayId: string, request: SchedulePreviewInput): Promise<ScheduleProposal> {
+  // A timezone change leaves a passed date's version alone, so automatic writes check the date too.
+  private async checkStillToday(manager: EntityManager, { date, timezone, version }: DayPlanEntity) {
+    const saved = (await clinicSettings(manager)).timezone;
+    if (localDateAt(Date.now(), saved) !== date || !sameTimeZone(timezone, saved)) {
+      versionConflict(version, 'This day is no longer today in the clinic timezone.', 'schedule-context-changed');
+    }
+  }
+
+  async preview(dayId: string, request: SchedulePreviewInput, origin: 'staff' | 'automatic' = 'staff'): Promise<ScheduleProposal> {
     const route = 'schedule:preview:' + dayId;
     const initial = await onConnection(this.database, () => this.database.transaction(async (manager) => {
       const receipt = await readReceipt<ScheduleProposal>(manager, route, request);
@@ -196,6 +204,7 @@ export class SchedulingService {
     const computed = await solving;
     return idempotentWrite(this.database, route, request, async (manager) => {
       const current = await this.snapshot(manager, dayId, request.expectedVersion);
+      if (origin === 'automatic') await this.checkStillToday(manager, current.day);
       const currentAutomatic = administrationEventId
         ? await this.automaticReplan(manager, current.input, dayId, request.expectedVersion, administrationEventId)
         : null;
@@ -216,6 +225,7 @@ export class SchedulingService {
   apply(dayId: string, request: ScheduleApplyInput, origin: 'staff' | 'automatic' = 'staff') {
     return idempotentWrite(this.database, 'schedule:apply:' + dayId, request, async (manager, changed) => {
       const { day, patient, input } = await this.snapshot(manager, dayId, request.expectedVersion);
+      if (origin === 'automatic') await this.checkStillToday(manager, day);
       // Ongoing settings can change without changing the day's version.
       if (origin === 'automatic' && (await readDay(manager, day, patient)).needsRefresh) {
         versionConflict(day.version, 'The ongoing settings changed. Staff need to review this day.', 'schedule-context-changed');

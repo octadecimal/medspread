@@ -141,7 +141,7 @@ export class AutomaticSchedules implements OnModuleDestroy {
       version = work.version;
       const { id: proposalId, result } = await this.scheduling.preview(dayId, {
         idempotencyKey: randomUUID(), expectedVersion: version, ...(scheduleFrom && { scheduleFrom }),
-      });
+      }, 'automatic');
       if (result.status === 'search-limit') {
         this.postpone(patientId, date, version);
         this.logger.warn('An automatic schedule reached the search limit.');

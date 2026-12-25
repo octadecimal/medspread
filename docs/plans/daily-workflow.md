@@ -408,49 +408,31 @@ Rules:
 
 ### Slice 15: Change the clinic timezone
 
-- **Status:** in progress
+- **Status:** merged in #42
 - **Merge:** after testing
 - **Depends on:** Slice 2
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/medspread/pull/29 (61c6459854dfad719dd6c302375014d662f89cb2) on Dec 23, 2026.
+A clinic can now correct its timezone while patients have schedules that nobody
+has used. Those return to not generated in the new timezone and the next pass
+plans them again. Otherwise Settings says how many patients have plans that
+block the change.
 
-It needs the automatic action from Slice 1 to tell which schedules nobody has
-touched. It needs Slice 2 so they are planned again when the change is made
-after the window opens.
+Rules:
 
-**Outcome** A clinic can correct its timezone even though every patient has a
-schedule for today.
-
-**Changes for members** Settings accepts a timezone change when the current
-schedules were made automatically and nobody has used them. Otherwise it says
-how many patients have plans that block the change.
-
-The slice covers:
-
-- Today's rule, which blocks a change while any active patient has a plan for
-  today or later in either zone. Once Slice 1 runs, that is always true.
-- Treating a plan as untouched when its activity log has only automatic entries
-  or none, no dose outcome or group attendance was ever recorded on it, and no
-  dose from another day was received on its date (Decision 9). This includes a
-  day the automatic run couldn't plan. Check attendance directly, because
-  recording it adds no activity entry and doesn't change the day's version.
-- In one write with the settings change, clearing the original and current
-  planned times and the resume time of untouched plans, moving them to the new
-  timezone, returning them to not generated and raising their version. The next
-  pass plans them again. A plan whose date has already passed in the new
+- A plan is untouched when its activity has only automatic entries or none, it
+  has no dose outcome or group attendance, and no dose from another day was
+  received on its date. Because plans older than the activity log have no
+  entries, it also must not need review, have its own window, medication or
+  group, or have a pinned dose, and an approved plan needs its automatic entry.
+  `apps/api/src/settings/move-clinic-plans.ts` alone decides this. A new way for
+  staff or patients to use a day belongs there unless it adds an activity entry.
+- The rebuild and the settings save share one transaction, and nothing changes
+  if any other current plan blocks it. A date that has passed in the new
   timezone stays as it is.
-- Handling a pass that is already running. The raised version makes it drop its
-  result. Whenever a pass creates a day, it checks in the same write that the
-  date is still today in the clinic's saved timezone.
-- Changing nothing if any other current plan blocks the change.
-- Updating the timezone sentence in README **Daily workflow**.
-
-**Verify** API tests change the zone in both directions across a date line, and
-twice within 10 minutes. Cover only untouched schedules, a day the run couldn't
-plan, one recorded outcome, one attendance entry, one staff edit, and an
-automatic pass that is solving or about to create a day. Check that no recorded
-outcome or attendance changes and that no original time from the old timezone
-remains. Extend `sign-in`, which already covers saving clinic settings.
+- The raised version stops an open form and a running pass from writing to a
+  rebuilt plan. A passed date keeps its version, so the automatic preview and
+  apply also check, in the same write, that the date is still today in the
+  clinic's saved timezone and that the day uses that timezone.
 
 ## Considered and set aside
 
