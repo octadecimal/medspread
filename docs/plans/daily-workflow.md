@@ -320,8 +320,9 @@ finished rounds take little space.
 
 The slice covers:
 
-- Starting at the earliest round today that has a dose with no outcome,
-  otherwise at the next round. Other dates start at the top.
+- Starting at the earliest round that has a dose with no outcome, otherwise at
+  the next round today. It sits right below the closed row of finished rounds,
+  on past dates too, so opening the page needs no scrolling.
 - Collapsing or filtering finished rounds, as the mockup decides. They stay
   reachable by keyboard, and so do corrections.
 - Keeping the page still when a dose is recorded or the data refreshes. The
