@@ -123,10 +123,10 @@ it.each([
   const fetch = renderPatientRoute(path);
   expect((await screen.findByRole('alert')).textContent).toContain(message);
   expect(screen.getByLabelText('Current URL').textContent).toBe(path);
-  expect(screen.queryByRole('list', { name: 'Patients' })).toBeNull();
+  expect(screen.queryByRole('list', { name: 'Active patients' })).toBeNull();
   expect(fetch.mock.calls.every(([input, options]) => !String(input).includes('/days/') && !options?.method)).toBe(true);
   await userEvent.click(screen.getByRole('link', { name: 'Back to patients' }));
-  await screen.findByRole('link', { name: 'First Example' });
+  await screen.findByRole('link', { name: /^First Example/ });
   expect(screen.getByLabelText('Current URL').textContent).toBe('/patients');
 });
 
@@ -209,7 +209,7 @@ const todayPlan: DayPlan = {
 it('focuses the name field when Add patient is activated from a populated list', async () => {
   const user = userEvent.setup();
   renderPatientRoute('/patients');
-  await screen.findByRole('link', { name: 'First Example' });
+  await screen.findByRole('link', { name: /^First Example/ });
   screen.getByRole('button', { name: 'Add patient' }).focus();
   await user.keyboard('{Enter}');
   expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Patient name' }));
@@ -262,13 +262,13 @@ it('summarizes the clinic date, effective outcomes and overlapping carryovers', 
   stubSignedInFetch(requests);
   render(<MemoryRouter initialEntries={['/patients']}><App /></MemoryRouter>);
   await screen.findByRole('heading', { name: 'Today, November 24, 2026' });
-  const row = within(screen.getByRole('link', { name: 'Example patient' }));
+  const row = within(screen.getByRole('link', { name: /^Example patient/ }));
   expect(await row.findByText('2 of 6 given')).toBeTruthy();
   expect(row.getByRole('img', { name: /Planned placements 7:00 AM to 12:00 PM.*3 timed doses.*2 given.*1 past planned time.*3 without a planned slot/ })).toBeTruthy();
   for (const exception of ['1 past planned time', '1 delayed', '1 missed', '1 refused', 'Schedule needs updating']) {
     expect(row.getByText(exception)).toBeTruthy();
   }
-  expect(within(screen.getByRole('link', { name: 'Archived example' })).getByText('Archived')).toBeTruthy();
+  expect(within(screen.getByRole('link', { name: /^Archived example/ })).getByText('Archived')).toBeTruthy();
   expect(requests.mock.calls.filter(([url]) => String(url).includes('/patient-day-summaries'))).toHaveLength(1);
   expect(requests.mock.calls.some(([url]) => String(url).includes('/days/'))).toBe(false);
 });
@@ -326,7 +326,7 @@ it('distinguishes missing schedules, no doses and failed reads, and retries the 
   render(<MemoryRouter initialEntries={['/patients']}><App /></MemoryRouter>);
   await screen.findByText('No schedule yet');
   await screen.findByText('No doses');
-  const failed = within(screen.getByRole('link', { name: 'Failed patient' }));
+  const failed = within(screen.getByRole('link', { name: /^Failed patient/ }));
   await failed.findByText('Dose summary unavailable');
   unavailable = false;
   await user.click(screen.getByRole('button', { name: 'Retry dose summary for Failed patient' }));
@@ -366,14 +366,14 @@ it('refreshes after creating a day across Back navigation and clears the summary
   render(<MemoryRouter initialEntries={['/patients']}><App /></MemoryRouter>);
   await screen.findByText('No schedule yet');
   expect(requests.mock.calls.every(([, options]) => !options?.method || options.method === 'GET')).toBe(true);
-  await user.click(screen.getByRole('link', { name: 'Example patient' }));
+  await user.click(screen.getByRole('link', { name: /^Example patient/ }));
   await user.click(await screen.findByRole('button', { name: 'Create patient day' }));
   expect(requests.mock.calls.some(([, options]) => options?.method === 'POST')).toBe(true);
   await user.click(breadcrumb().getByRole('link', { name: 'Patients' }));
   await screen.findByText('No schedule yet');
   finishCreation();
   await screen.findByText('0 of 1 given');
-  await user.click(screen.getByRole('link', { name: 'Example patient' }));
+  await user.click(screen.getByRole('link', { name: /^Example patient/ }));
   const date = screen.getByLabelText<HTMLInputElement>('Patient day');
   expect(date.value).toBe('2026-11-24');
   vi.setSystemTime(new Date('2026-11-25T08:00:00Z'));
@@ -381,7 +381,7 @@ it('refreshes after creating a day across Back navigation and clears the summary
   expect(date.value).toBe('2026-11-24');
   await user.click(breadcrumb().getByRole('link', { name: 'Patients' }));
   await screen.findByRole('heading', { name: 'Today, November 25, 2026' });
-  const row = within(screen.getByRole('link', { name: 'Example patient' }));
+  const row = within(screen.getByRole('link', { name: /^Example patient/ }));
   await row.findByText('No schedule yet');
   expect(row.queryByText('0 of 1 given')).toBeNull();
 });
@@ -410,7 +410,7 @@ it('preserves an ongoing meeting draft when the conflict reload fails', async ()
     return Response.json([]);
   }));
   render(<MemoryRouter initialEntries={['/patients']}><App /></MemoryRouter>);
-  await user.click(await screen.findByRole('link', { name: 'Example patient' }));
+  await user.click(await screen.findByRole('link', { name: /^Example patient/ }));
   const schedule = await screen.findByRole('tab', { name: 'Schedule', selected: true });
   expect(screen.getByRole('tabpanel', { name: 'Schedule' })).toBeTruthy();
   await screen.findByRole('button', { name: 'Create patient day' });
@@ -459,13 +459,13 @@ it('updates the patient breadcrumb across tabs and restores list focus when clin
     return Response.json(null);
   }));
   render(<MemoryRouter initialEntries={['/patients']}><App /></MemoryRouter>);
-  const row = within(await screen.findByRole('link', { name: 'Example patient' }));
+  const row = within(await screen.findByRole('link', { name: /^Example patient/ }));
   await row.findByText('Clinic settings unavailable');
   expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Add patient' }));
   expect(screen.getByRole('textbox', { name: 'Patient name' })).toBeTruthy();
-  await user.click(screen.getByRole('link', { name: 'Example patient' }));
-  expect(screen.queryByRole('list', { name: 'Patients' })).toBeNull();
+  await user.click(screen.getByRole('link', { name: /^Example patient/ }));
+  expect(screen.queryByRole('list', { name: 'Active patients' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Add patient' })).toBeNull();
   expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: 'Example patient' }));
   expect(screen.getByText('Clinic settings could not be loaded.')).toBeTruthy();
@@ -481,13 +481,13 @@ it('updates the patient breadcrumb across tabs and restores list focus when clin
   expect(screen.getByRole('textbox', { name: 'Patient name' })).toBeTruthy();
   await user.click(breadcrumb().getByRole('link', { name: 'Patients' }));
   expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull();
-  const openingRow = screen.getByRole('link', { name: 'Example patient' });
+  const openingRow = screen.getByRole('link', { name: /^Example patient/ });
   expect(document.activeElement).toBe(openingRow);
   expect(openingRow.hasAttribute('aria-pressed')).toBe(false);
   expect(screen.getByRole('heading', { level: 1, name: 'Patients' })).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Add patient' })).toBeTruthy();
   expect(screen.queryByRole('textbox', { name: 'Patient name' })).toBeNull();
-  await user.click(screen.getByRole('link', { name: 'Other patient' }));
+  await user.click(screen.getByRole('link', { name: /^Other patient/ }));
   expect(screen.getByRole('tab', { name: 'Schedule', selected: true })).toBeTruthy();
   expect(breadcrumb().getByText('Other patient')).toBeTruthy();
   expect(breadcrumb().getByText('Schedule').getAttribute('aria-current')).toBe('page');
@@ -517,7 +517,7 @@ it('opens the dedicated screen for today after saving a new patient across clini
   expect(screen.queryByRole('button', { name: 'Add patient' })).toBeNull();
   expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: examplePatient.name }));
   await user.click(breadcrumb().getByRole('link', { name: 'Patients' }));
-  expect(screen.getByRole('link', { name: examplePatient.name })).toBeTruthy();
+  expect(screen.getByRole('link', { name: new RegExp('^' + examplePatient.name) })).toBeTruthy();
 });
 
 it.each(['today', 'future'])('preserves a %s draft after conflict and requires reopening current values', async (scope) => {
@@ -546,7 +546,7 @@ it.each(['today', 'future'])('preserves a %s draft after conflict and requires r
     return Response.json([]);
   }));
   render(<MemoryRouter initialEntries={['/patients']}><App /></MemoryRouter>);
-  await user.click(await screen.findByRole('link', { name: 'Example patient' }));
+  await user.click(await screen.findByRole('link', { name: /^Example patient/ }));
   await user.click(await screen.findByRole('tab', { name: 'Settings' }));
   await user.click(await screen.findByRole('button', { name: 'Edit daily window' }));
   const start = screen.getByLabelText<HTMLInputElement>('Medication window start minute');
@@ -608,4 +608,70 @@ it('defaults to the selected date only and sends future scope only when selected
     { kind: 'window', scope: 'today', expectedVersion: 1, idempotencyKey: expect.any(String) },
     { kind: 'window', scope: 'future', expectedVersion: 2, expectedPatientVersion: 1, idempotencyKey: expect.any(String) },
   ]);
+});
+
+it('searches names and usernames, announces the count and keeps archived matches apart', async () => {
+  const user = userEvent.setup();
+  const base = { version: 1, archivedAt: null, medicationWindow: null };
+  stubSignedInFetch(vi.fn<typeof fetch>(async (input) => input === '/api/patients' ? Response.json([
+    { ...base, id: 'maya', name: 'Maya Patel', username: 'maya.patel' },
+    { ...base, id: 'demo', name: 'Demo Person', username: 'demo.patient' },
+    { ...base, id: 'kim', name: 'Avery Kim', username: 'avery.kim', archivedAt: '2026-01-01T00:00:00Z' },
+  ]) : new Response(null, { status: 404 })));
+  render(<MemoryRouter initialEntries={['/patients']}><App /></MemoryRouter>);
+  const field = await screen.findByRole('searchbox', { name: 'Find a patient' });
+  const archived = () => screen.getByText('Archived', { selector: 'summary b' }).closest('details')!;
+  const results = () => document.querySelector('.patient-results')!.textContent;
+  const names = (label: string) => within(screen.getByRole('list', { name: label }))
+    .queryAllByRole('link').map((link) => link.querySelector('.patient-name')!.textContent);
+  expect(archived().open).toBe(false);
+  expect(archived().querySelector('summary')!.textContent).toBe('Archived · 1');
+  expect(results()).toBe('');
+
+  await user.type(field, 'MA');
+  expect(names('Active patients')).toEqual(['Maya Patel']);
+  expect(results()).toBe('1 of 2 active patients match “MA”');
+
+  await user.clear(field);
+  await user.type(field, '.pat');
+  expect(names('Active patients')).toEqual(['Maya Patel maya.patel', 'Demo Person demo.patient']);
+
+  await user.clear(field);
+  await user.type(field, 'kim');
+  expect(results()).toBe('No active patients match “kim” · 1 archived patient does');
+  expect(screen.queryByRole('list', { name: 'Active patients' })).toBeNull();
+  expect(archived().open).toBe(true);
+  expect(names('Archived patients')).toEqual(['Avery Kim']);
+
+  await user.click(screen.getByRole('link', { name: /^Avery Kim/ }));
+  await user.click(breadcrumb().getByRole('link', { name: 'Patients' }));
+  expect(screen.getByRole<HTMLInputElement>('searchbox', { name: 'Find a patient' }).value).toBe('kim');
+  expect(archived().open).toBe(true);
+  expect(document.activeElement).toBe(screen.getByRole('link', { name: /^Avery Kim/ }));
+
+  const again = screen.getByRole<HTMLInputElement>('searchbox', { name: 'Find a patient' });
+  await user.clear(again);
+  await user.type(again, 'zz');
+  expect(results()).toBe('No patients match “zz”');
+  await user.click(screen.getByRole('button', { name: 'Clear search' }));
+  expect(again.value).toBe('');
+  expect(document.activeElement).toBe(again);
+  expect(archived().open).toBe(false);
+  expect(names('Active patients')).toEqual(['Maya Patel', 'Demo Person']);
+  expect(screen.queryByRole('button', { name: 'Clear' })).toBeNull();
+});
+
+it('restores the list scroll position on return from a patient', async () => {
+  const user = userEvent.setup();
+  const scrollTo = vi.fn();
+  vi.stubGlobal('scrollTo', scrollTo);
+  renderPatientRoute('/patients');
+  const row = await screen.findByRole('link', { name: /^First Example/ });
+  vi.spyOn(window, 'scrollY', 'get').mockReturnValue(420);
+  fireEvent.scroll(window);
+  await user.click(row);
+  scrollTo.mockClear();
+  await user.click(breadcrumb().getByRole('link', { name: 'Patients' }));
+  await waitFor(() => expect(scrollTo).toHaveBeenLastCalledWith(0, 420));
+  expect(document.activeElement).toBe(screen.getByRole('link', { name: /^First Example/ }));
 });

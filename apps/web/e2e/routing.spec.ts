@@ -23,9 +23,9 @@ test('restores the patient, date, and tab across direct loads and browser histor
 
   const date = page.getByLabel('Patient day', { exact: true });
   const breadcrumb = page.getByRole('navigation', { name: 'Breadcrumb' });
-  const patients = page.getByRole('list', { name: 'Patients', exact: true });
-  const firstRow = patients.getByRole('link', { name: 'Routing First Example', exact: true });
-  const secondRow = patients.getByRole('link', { name: secondName, exact: true });
+  const patients = page.getByRole('list', { name: 'Active patients', exact: true });
+  const firstRow = patients.getByRole('link', { name: /^Routing First Example/ });
+  const secondRow = patients.getByRole('link', { name: new RegExp('^' + secondName) });
   async function expectPatient(path: string, name: string, day: string, tab: string) {
     await expect(page).toHaveURL(path + '/' + (tab === 'Events' ? 'meetings' : tab.toLowerCase()) + '?date=' + day);
     await expect(page.getByRole('heading', { name })).toBeVisible();
@@ -118,7 +118,7 @@ test('restores the patient, date, and tab across direct loads and browser histor
     await page.goto(path);
     await expect(page.getByRole('alert')).toContainText(message);
     await expect(page).toHaveURL(path);
-    await expect(page.getByRole('list', { name: 'Patients' })).toHaveCount(0);
+    await expect(page.getByRole('list', { name: 'Active patients' })).toHaveCount(0);
     await expect(date).toHaveCount(0);
   }
   expect(dayRequests).toEqual([]);
@@ -126,4 +126,20 @@ test('restores the patient, date, and tab across direct loads and browser histor
   await page.getByRole('link', { name: 'Back to patients' }).click();
   await expect(page).toHaveURL('/patients');
   await expect(firstRow.getByText('No schedule yet')).toBeVisible();
+
+  const search = page.getByRole('searchbox', { name: 'Find a patient' });
+  await search.fill('routing second');
+  await expect(firstRow).toBeHidden();
+  await page.setViewportSize({ width: 390, height: 400 });
+  await secondRow.scrollIntoViewIfNeeded();
+  await page.evaluate(() => window.scrollBy(0, 40));
+  const scrolled = await page.evaluate(() => window.scrollY);
+  expect(scrolled).toBeGreaterThan(0);
+  // A programmatic click keeps the position: Playwright would scroll the row into view first.
+  await secondRow.evaluate((row: HTMLElement) => row.click());
+  await expect(page.getByRole('heading', { name: secondName })).toBeFocused();
+  await page.goBack();
+  await expect(search).toHaveValue('routing second');
+  await expect(secondRow).toBeFocused();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(scrolled);
 });
