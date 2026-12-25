@@ -110,7 +110,7 @@ test('updates an existing schedule after pin, unpin and timing edits', async ({ 
   await expect(page.getByRole('listitem', { name: 'Automatic update medication · Dose 3' }).getByText(/^\d{1,2}:\d{2} (AM|PM)$/)).toBeVisible();
 });
 
-test('returns visible focus to Medication rounds after a mouse save', async ({ page, trackPatient }, testInfo) => {
+test('returns visible focus to the round heading after a mouse save without scrolling', async ({ page, trackPatient }, testInfo) => {
   const date = utcDate(-1);
   const { id } = await create(page, '/patients', { ...key(), name: 'Rounds Example', password: 'test', medicationWindow: null });
   trackPatient(id);
@@ -123,16 +123,23 @@ test('returns visible focus to Medication rounds after a mouse save', async ({ p
   })).toBeOK();
   await create(page, '/patients/' + id + '/days/' + date, key());
   await page.goto('/staff/rounds?date=' + date);
-  const heading = page.getByRole('heading', { name: 'Medication rounds' });
+  const heading = page.getByRole('heading', { name: 'Unscheduled doses' });
+  await expect(page.getByRole('heading', { name: 'Medication rounds' })).toBeFocused();
   for (const [width, ordinal] of [[390, 1], [1440, 2]] as const) {
     await page.setViewportSize({ width, height: 900 });
     const action = page.getByRole('button', { name: 'Record outcome for Rounds Example · Rounds example medication · Dose ' + ordinal });
+    await action.scrollIntoViewIfNeeded();
+    const scrolled = await page.evaluate(() => window.scrollY);
     await action.click();
     const dialog = page.getByRole('dialog', { name: 'Record outcome' });
-    await dialog.getByLabel('Outcome').selectOption('missed');
+    await dialog.getByRole('button', { name: 'Close' }).click();
+    await expect(action).toBeFocused();
+    await action.click();
+    await dialog.getByLabel('Outcome').selectOption('refused');
     await dialog.getByRole('button', { name: 'Save outcome' }).click();
     await expect(action).toHaveCount(0);
     await expect(heading).toBeFocused();
+    expect(await page.evaluate(() => window.scrollY)).toBe(scrolled);
     await expect(heading).toHaveCSS('outline-style', 'solid');
     await expect(heading).toHaveCSS('outline-width', '2px');
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);

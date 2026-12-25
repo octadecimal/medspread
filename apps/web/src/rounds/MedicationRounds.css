@@ -75,6 +75,116 @@
   margin-top: .25rem;
 }
 
+.rounds-page .rounds-tools {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: .75rem;
+}
+
+.rounds-page .rounds-tools label {
+  margin: 0;
+}
+
+.rounds-page .rounds-zone {
+  margin: .5rem 0 0;
+}
+
+.rounds-page .rounds-all,
+.rounds-page .rounds-finished {
+  margin-top: 1.25rem;
+}
+
+.rounds-page .rounds-finished {
+  padding-block: 0;
+}
+
+.rounds-page :is(.rounds-finished, .rounds-done) > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .125rem .5rem;
+  min-height: 48px;
+  cursor: pointer;
+  color: var(--ink-2);
+  list-style: none;
+}
+
+.rounds-page :is(.rounds-finished, .rounds-done) > summary::-webkit-details-marker {
+  display: none;
+}
+
+.rounds-page :is(.rounds-finished, .rounds-done) > summary::before {
+  content: "▶" / "";
+  width: .75rem;
+  font-size: .625rem;
+}
+
+.rounds-page :is(.rounds-finished, .rounds-done)[open] > summary::before {
+  content: "▼" / "";
+}
+
+.rounds-page :is(.rounds-finished, .rounds-done) > summary:focus-visible {
+  outline: 2px solid var(--pine-500);
+  outline-offset: -2px;
+  border-radius: var(--r-sm);
+}
+
+.rounds-page .rounds-finished > summary {
+  padding-block: .5rem;
+}
+
+.rounds-page .rounds-finished > summary b {
+  color: var(--ink);
+  font-weight: 650;
+}
+
+.rounds-page .rounds-finished > summary > span {
+  margin-left: auto;
+  font-size: .875rem;
+}
+
+.rounds-page .rounds-finished section {
+  border-top: 1px solid var(--line);
+}
+
+.rounds-page .rounds-finished .rounds-time {
+  margin: 1rem 0 0;
+}
+
+.rounds-page .rounds-finished .rounds-card {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.rounds-page .rounds-done {
+  border-top: 1px solid var(--line);
+  font-size: .875rem;
+}
+
+.rounds-page .rounds-done .rounds-list {
+  font-size: 1rem;
+}
+
+.rounds-page .rounds-done .rounds-list > li {
+  border-top: 1px solid var(--line);
+}
+
+/* Focus moves here after a save, by mouse as well as keyboard. */
+.rounds-page h2:focus {
+  outline: 2px solid var(--pine-500);
+  outline-offset: 2px;
+}
+
+@media (max-width: 40rem) {
+  .rounds-page .rounds-finished > summary > span {
+    flex-basis: 100%;
+    padding-left: 1.25rem;
+  }
+}
+
 @media (max-width: 40rem), (pointer: coarse) {
   .rounds-page .rounds-dose-action,
   .rounds-page .rounds-dose-action button {

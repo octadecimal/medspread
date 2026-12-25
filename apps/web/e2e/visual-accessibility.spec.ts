@@ -212,6 +212,37 @@ for (const [device, viewport] of [
       await expect(page.getByRole('link', { name: 'Medication rounds' })).toBeInViewport({ ratio: 1 });
     });
 
+    test('medication rounds with finished rounds and doses folded', async ({ page }) => {
+      await login(page, 'test.doctor');
+      await page.clock.setFixedTime(now);
+      const patients: Patient[] = ['Alex Example', 'Taylor Example'].map((name, i) => ({
+        name, id: String(i), username: 'patient' + i, version: 1, archivedAt: null, medicationWindow: null,
+      }));
+      const summaries: PatientDaySummary[] = patients.map(({ id }, patient) => ({
+        patientId: id, day: {
+          date, timezone: 'UTC', scheduleStatus: 'approved', needsRefresh: false,
+          receivedAdministrations: [], scheduledCarryovers: [],
+          obligations: ['07', '08', '14'].map((hour, i) => ({
+            id: id + '-' + hour, ordinal: i + 1, currentPlannedAt: date + 'T' + hour + ':00:00Z',
+            status: hour === '07' || (hour === '08' && !patient) ? 'given' : 'pending', medication: { rules: medication },
+          })),
+        },
+      }));
+      const clinic: ClinicSettings = { timezone: 'UTC', medicationWindow: { start: '07:00', end: '18:00' } };
+      await page.route('/api/clinic-settings', (route) => route.fulfill({ json: clinic }));
+      await page.route('/api/patients', (route) => route.fulfill({ json: patients }));
+      await page.route('/api/patient-day-summaries?date=' + date, (route) => route.fulfill({ json: summaries }));
+      await page.goto('/staff/rounds?date=' + date);
+      const finished = page.locator('summary').filter({ hasText: 'Finished rounds' });
+      const done = page.locator('summary').filter({ hasText: '1 finished dose' });
+      await expect(done).toBeVisible();
+      await checkAccessibility(page);
+      await finished.press('Enter');
+      await done.press('Enter');
+      await expect(page.getByRole('heading', { name: '7:00 AM' })).toBeVisible();
+      await checkAccessibility(page);
+    });
+
     test('staff More accessibility and appearance', async ({ page }) => {
       await login(page, 'test.doctor');
       await page.goto('/staff/more');

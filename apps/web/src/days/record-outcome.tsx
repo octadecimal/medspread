@@ -13,9 +13,9 @@ export type OutcomeSelection = { patient: Patient; doseId: string; trigger: HTML
 
 // Records one dose from a worklist and keeps its schedule update on the page after the dialog closes.
 // Give it a new key for each selection.
-export function RecordOutcome({ selected, date, refresh, setLocked, lockWhileOpen = true, returnFocusId, afterSave, refreshHint }: {
+export function RecordOutcome({ selected, date, refresh, setLocked, lockWhileOpen = true, returnFocusId, keepScroll = false, afterSave, refreshHint }: {
   selected: OutcomeSelection; date: string; refresh: () => void; setLocked: (locked: boolean) => void;
-  lockWhileOpen?: boolean; returnFocusId?: string; afterSave?: () => void; refreshHint: string;
+  lockWhileOpen?: boolean; returnFocusId?: string; keepScroll?: boolean; afterSave?: () => void; refreshHint: string;
 }) {
   const { patient, doseId, trigger } = selected;
   const path = '/patients/' + encodeURIComponent(patient.id) + '/days/' + date;
@@ -67,13 +67,13 @@ export function RecordOutcome({ selected, date, refresh, setLocked, lockWhileOpe
       </section>}
     {open && (day && current
       ? <AdministrationDialog patientName={patient.name} selection={{ id: doseId, ownerDayId: day.id, mode: 'record', trigger }}
-          archived={false} close={close} refreshDay={refreshDay} updatingSchedule={schedule.busy} returnFocusId={returnFocusId}
+          archived={false} close={close} refreshDay={refreshDay} updatingSchedule={schedule.busy} returnFocusId={returnFocusId} keepScroll={keepScroll}
           onSaved={(outcome, replan) => {
             saved.current = true;
             setRecorded(true);
             return schedule.administrationSaved(outcome, replan);
           }} />
-      : <DayDialog title="Record outcome" trigger={trigger} close={close} returnFocusId={returnFocusId}>
+      : <DayDialog title="Record outcome" trigger={trigger} close={close} returnFocusId={returnFocusId} keepScroll={keepScroll}>
           {owner.loading.get() ? <p role="status">Loading patient schedule…</p>
             : failure ? <LoadError message={failure} retry={owner.retry} />
               : <p role="alert">This dose is no longer on the patient schedule. {refreshHint}</p>}
