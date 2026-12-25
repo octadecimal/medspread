@@ -793,3 +793,14 @@ it('gives staff the first cause from the last failed attempt on the current vers
   await api.put(path + '/days/' + date).send({ ...write(day.version), kind: 'window', value: { start: '08:00', end: '11:00' } }).expect(200);
   expect(await cause()).toBeUndefined();
 });
+
+it('leaves an unreadable proposal out of the causes instead of failing every summary', async () => {
+  const { day } = await setup();
+  await app.get(DataSource).query(`
+    INSERT INTO schedule_proposal (id, day_id, created_at, context_fingerprint, solver_ms, result)
+    VALUES ('broken', ?, '2099-01-02T00:00:00Z', 'x', 0, 'not json')
+  `, [day.id]);
+  const { body } = await api.get('/api/patient-day-summaries?date=' + date).expect(200);
+  expect(body).toMatchObject([{ day: { scheduleStatus: 'draft' } }]);
+  expect(body[0].day.scheduleCause).toBeUndefined();
+});

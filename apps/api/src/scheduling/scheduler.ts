@@ -124,6 +124,8 @@ function solve(
     ({ dose }) => dose.medication.medicationId);
   const selectedGroups = Map.groupBy(selected, ({ dose }) => dose.medication.medicationId);
   const fixed = new Map<string, Set<string>>();
+  // A full-day retry lets a medication use times before another medication's later recorded dose.
+  const earliestFor = (id: string) => fullDay ? anchorsByMed.get(id)?.at(-1)?.time ?? earliest : earliest;
 
   for (const anchor of anchors) {
     const { dose, time } = anchor;
@@ -190,7 +192,7 @@ function solve(
       continue;
     }
     const immovable = anchorsByMed.get(id) ?? [];
-    const earliestForMedication = fullDay ? immovable.at(-1)?.time ?? earliest : earliest;
+    const earliestForMedication = earliestFor(id);
     if (group.length + immovable.length > receiving.rules.dailyMaximum) report(conflicts, 'daily-maximum', [...group, ...immovable]);
     const requiredTimes = fixed.get(id)!;
     let firstCandidate = Infinity;
@@ -237,7 +239,7 @@ function solve(
       report(conflicts, 'minimum-interval', group);
     }
   }
-  const explanation = { day, calendar, earliest, anchors, selectedIds };
+  const explanation = { day, calendar, earliestFor, anchors, selectedIds };
   const result = (status: ScheduleResult['status'], issues: Map<string, ScheduleIssue>): ScheduleResult => ({
     status, inputVersion: day.version, optimalityProven: status === 'optimal', assignments: [],
     unresolved: selected.map(({ dose }) => dose.id),

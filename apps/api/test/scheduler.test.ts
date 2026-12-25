@@ -1,9 +1,10 @@
-import type { DoseObligation, MedicationInput, ScheduleInput } from '@medspread/contracts';
+import type { DoseObligation, MedicationInput, ScheduleInput, ScheduleIssue } from '@medspread/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { generateSchedule as solve, searchSchedule } from '../src/scheduling/scheduler';
 import { runScheduler } from '../src/scheduling/run-scheduler';
-import { effectiveMedicationWindow } from '../src/scheduling/schedule-time';
+import { explainConflict } from '../src/scheduling/schedule-explanations';
+import { buildCalendar, effectiveMedicationWindow } from '../src/scheduling/schedule-time';
 
 const rules: MedicationInput = {
   name: 'Example A', strengthForm: 'Example form', doseInstructions: 'Example instructions',
@@ -633,6 +634,74 @@ describe('scheduling rule wording', () => {
       'No half-hour time for Gabapentin falls between 8:10 AM and 8:20 AM.'],
   ])('names the medication and limit for %s', (ruleId, fixture, message) => {
     expect(solve(fixture).conflicts).toContainEqual(expect.objectContaining({ ruleId, message }));
+  });
+
+  it.each<[string, Partial<MedicationInput>, [string, string], Partial<ScheduleInput['day']>, string]>([
+    ['past-slot', { requiredCount: 2 }, ['22:15', '22:20'], {},
+      'Gabapentin has no time left. Planning starts at 10:15 PM, and this day ends at 10:00 PM.'],
+    ['minimum-interval', { requiredCount: 3, minIntervalMinutes: 240 }, ['12:00', '13:00'],
+      { medicationWindow: { start: '08:00', end: '18:00' } }, 'Gabapentin needs 4 h between doses. 1 dose can’t fit before 6:00 PM.'],
+  ])('uses the medication’s own recorded dose as the start in a full-day retry: %s', (ruleId, edit, [own, later], extra, message) => {
+    const med = named('g', edit);
+    const other = medication('h');
+    const doses = Array.from({ length: med.rules.requiredCount }, (_, index) =>
+      dose(med, index + 1, index ? {} : { status: 'given' }));
+    const fixture = day([med, other], [...doses, dose(other, 1, { status: 'given' })], extra);
+    fixture.actualAdministrations = [['g1', own], ['h1', later]]
+      .map(([obligationId, time]) => ({ obligationId: obligationId!, eventId: obligationId!, occurredAt: at(time!) }));
+    expect(solve(fixture).conflicts).toContainEqual(expect.objectContaining({ ruleId, message }));
+  });
+
+  // The first dose was recorded under stricter rules than the medication has now.
+  const stricter = (snapshot: Partial<MedicationInput>, current: Partial<MedicationInput> = {}, other = medication('h')) => {
+    const med = named('g', { requiredCount: 2, ...current });
+    const recorded = named('g', { requiredCount: 2, ...current, ...snapshot });
+    const fixture = day([med, other], [dose(recorded, 1, { status: 'given' }), dose(med, 2), dose(other)]);
+    fixture.actualAdministrations = [{ obligationId: 'g1', eventId: 'e', occurredAt: at('11:00') }];
+    return fixture;
+  };
+
+  it.each<[string, ScheduleInput, string]>([
+    ['minimum-interval', stricter({ minIntervalMinutes: 720 }),
+      'Gabapentin needs 12 h between doses. 1 dose can’t fit before 10:00 PM.'],
+    ['maximum-interval', stricter({ maxIntervalMinutes: 60 }, { fixedTimes: ['20:00'] }),
+      'Gabapentin allows at most 1 h between doses, and they can’t be planned that close together.'],
+    ['pair-separation', stricter({ separations: [{ medicationId: 'h', minimumMinutes: 720 }] }, { requiredCount: 2 },
+      medication('h', { name: 'Aspirin' })), 'Gabapentin and Aspirin must be 12 h apart, and they can’t both fit before 10:00 PM.'],
+  ])('cites the limit kept on the recorded dose for %s', (ruleId, fixture, message) => {
+    expect(solve(fixture).conflicts).toContainEqual(expect.objectContaining({ ruleId, message }));
+  });
+
+  it.each<[string, Partial<MedicationInput>, string]>([
+    ['minimum-interval', { minIntervalMinutes: 240 }, 'Recorded Gabapentin doses are less than 4 h apart.'],
+    ['maximum-interval', { maxIntervalMinutes: 30 }, 'Gabapentin doses are more than 30 min apart.'],
+    ['pair-separation', { separations: [{ medicationId: 'h', minimumMinutes: 120 }] },
+      'Recorded Gabapentin and Aspirin doses are less than 2 h apart.'],
+  ])('describes recorded doses by their own limit for %s', (ruleId, snapshot, message) => {
+    const med = named('g', { requiredCount: 2 });
+    const recorded = named('g', { requiredCount: 2, ...snapshot });
+    const other = medication('h', { name: 'Aspirin' });
+    const fixture = day([med, other], [dose(recorded, 1, { status: 'given' }), dose(recorded, 2, { status: 'given' }),
+      dose(other, 1, { status: 'given' })]);
+    fixture.actualAdministrations = [['g1', '09:00'], ['g2', '10:00'], ['h1', '10:30']]
+      .map(([obligationId, time]) => ({ obligationId: obligationId!, eventId: obligationId!, occurredAt: at(time!) }));
+    expect(solve(fixture).discrepancies).toContainEqual(expect.objectContaining({ ruleId, message }));
+  });
+
+  const explain = (fixture: ScheduleInput, ruleId: ScheduleIssue['ruleId'], from: string) => explainConflict({
+    day: fixture.day, calendar: buildCalendar(fixture), earliestFor: () => Date.parse(at(from)), anchors: [],
+    selectedIds: new Set(fixture.day.obligations.map(({ id }) => id)),
+  }, { ruleId, medicationIds: ['g'], obligationIds: ['g1'], message: 'generic' });
+
+  it('blames the end of the day, not the medication window, once the day is over', () => {
+    expect(explain(day([morning]), 'past-slot', '23:00'))
+      .toBe('Gabapentin has no time left. Planning starts at 11:00 PM, and this day ends at 10:00 PM.');
+  });
+
+  it('words a single dose without an allowed window', () => {
+    expect(explain(day(), 'medication-window', '08:00')).toBe('1 dose of Gabapentin can’t fit before 10:00 PM.');
+    expect(explain(day([named('g', { minIntervalMinutes: 240 })]), 'minimum-interval', '08:00'))
+      .toBe('Gabapentin needs 4 h between doses. 1 dose can’t fit before 10:00 PM.');
   });
 
   it('does not call a passed time the cause while a later one is open', () => {

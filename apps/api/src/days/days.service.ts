@@ -194,19 +194,23 @@ export async function readDay(manager: EntityManager, day: DayPlanEntity, patien
 }
 
 // The first cause from the last failed attempt at each unapproved day's current version. A preview with
-// trial changes tests times nobody has saved, so it says nothing about the day.
-async function readScheduleCauses(manager: EntityManager, date: string) {
+// trial changes tests times nobody has saved, so it says nothing about the day. An unreadable result is
+// passed over, so it can't fail the summaries of every patient.
+async function readScheduleCauses(manager: EntityManager, date: string, patientId?: string) {
+  const validResult = 'CASE WHEN json_valid(proposal.result) THEN proposal.result END';
   const rows = await manager.query(`
-    SELECT proposal.day_id AS dayId, json_extract(proposal.result, '$.conflicts[0].message') AS cause
+    SELECT proposal.day_id AS dayId, json_extract(${validResult}, '$.conflicts[0].message') AS cause
     FROM schedule_proposal proposal
     JOIN day_plan day ON day.id = proposal.day_id
+    JOIN patient ON patient.id = day.patient_id AND patient.archived_at IS NULL
     WHERE day.date = ? AND day.schedule_status <> 'approved' AND proposal.overrides IS NULL
-      AND json_extract(proposal.result, '$.status') IN ('infeasible', 'context-required', 'search-limit')
-      AND json_extract(proposal.result, '$.inputVersion') = day.version
+      AND json_extract(${validResult}, '$.status') IN ('infeasible', 'context-required', 'search-limit')
+      AND json_extract(${validResult}, '$.inputVersion') = day.version
+      ${patientId ? 'AND day.patient_id = ?' : ''}
     ORDER BY proposal.created_at, proposal.rowid
-  `, [date]) as { dayId: string; cause: string | null }[];
+  `, patientId ? [date, patientId] : [date]) as { dayId: string; cause: unknown }[];
   // Later attempts replace earlier ones.
-  return new Map(rows.map(({ dayId, cause }) => [dayId, cause]));
+  return new Map(rows.map(({ dayId, cause }) => [dayId, typeof cause === 'string' ? cause : undefined]));
 }
 
 function readSummaryObligations(manager: EntityManager, date: string, patientId?: string) {
@@ -376,7 +380,7 @@ export class DaysService {
       const clinic = await clinicSettings(manager);
       const dosesByDay = Map.groupBy(await readSummaryObligations(manager, date, patientId), (dose) => dose.dayId);
       const receivedByPatient = Map.groupBy(await readReceivedAdministrationIds(manager, date, patientId), (event) => event.patientId);
-      const causes = await readScheduleCauses(manager, date);
+      const causes = await readScheduleCauses(manager, date, patientId);
       const summaries: PatientDaySummary[] = [];
       for (const patient of patients) {
         const day = byPatient.get(patient.id);
