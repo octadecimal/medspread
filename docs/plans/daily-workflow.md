@@ -270,39 +270,22 @@ Rules:
 
 ### Slice 7: Open rounds where the work is
 
-- **Status:** in progress
+- **Status:** merged in #45
 - **Merge:** on green
 
-Picked for a build by the user on Dec 24, 2026.
+Medication rounds now opens at the first round with work left. Finished rounds
+fold into one closed row above it, and finished doses fold inside a round that
+still has work. What counts as finished is fixed when the page opens. After a
+save, focus moves to the heading above the dose without scrolling.
 
-The user approved the phone and desktop mockup on Dec 24, 2026. Finished rounds
-fold into one closed row at the top. Finished doses also fold inside a round
-that still has work. A round finished during the visit stays in place until the
-page is next opened.
+Rules:
 
-**Outcome** Medication rounds opens at the first round with work left, and
-finished rounds take little space.
-
-**Changes for members** Staff no longer scroll past completed rounds.
-
-The slice covers:
-
-- Starting at the earliest round that has a dose with no outcome, otherwise at
-  the next round today. It sits right below the closed row of finished rounds,
-  on past dates too, so opening the page needs no scrolling.
-- Collapsing or filtering finished rounds, as the mockup decides. They stay
-  reachable by keyboard, and so do corrections.
-- Keeping the page still when a dose is recorded or the data refreshes. The
-  Record button is gone after a save, so move focus to the heading above that
-  dose (its round, or Unscheduled doses) without scrolling, or to the page
-  heading if that section is gone. Cancel still returns focus to the button, and
-  opening the page still focuses the page heading.
-
-**Verify** Component tests cover a morning, an evening and a finished day, plus
-a past date. Extend `patient-day` and `staff-mobile` to check the first visible
-round at 412px and the position after recording. The `patient-day` check that
-the page heading has focus after a save changes to match. Add rounds to the axe
-checks in `visual-accessibility`.
+- A dose is finished when it is neither pending nor delayed. Never fold one that
+  is pending or delayed.
+- Say every planned dose has an outcome only when no dose is left and every
+  patient's schedule was read.
+- A page that must not scroll when focus moves after a save passes
+  `keepScroll` to `RecordOutcome` with `returnFocusId`.
 
 ### Slice 8: Today on a phone
 
