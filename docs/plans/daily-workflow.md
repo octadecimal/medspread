@@ -361,8 +361,10 @@ The user approved the phone and desktop mockup on Dec 24, 2026. A day with a
 schedule shows two buttons. **Plan again** replaces "Adjust remaining day", and
 "Generate schedule" on these days. **Try a change** replaces "Preview changes".
 A day with no schedule keeps **Generate schedule** beside **Try a change**, with
-a line saying what generating will plan. A day that needs review keeps its
-recovery button and conflicts link, with the two buttons directly below.
+a line saying what generating will plan. A schedule that needs review keeps its
+recovery button and conflicts link, with the two buttons directly below. When
+the doses didn't fit on a day with no schedule, **Generate schedule** stays
+beside the conflicts link, with only **Try a change** below.
 
 Slice 2 decides what the manual button does for today, so the actions can't be
 combined before it merges.
