@@ -28,6 +28,7 @@ function itemContent(item: MyDayItem, day: PatientDay) {
 }
 
 type DisplayItem = MyDayItem & { content: ReturnType<typeof itemContent>; when: number; windowEnd: number };
+type DisplayEvent = Extract<DisplayItem, { kind: 'meeting' }>;
 type DisplayDay = Omit<PatientDay, 'items'> & { items: DisplayItem[] };
 
 function displayDay(day: PatientDay): DisplayDay {
@@ -42,27 +43,39 @@ function outstanding(item: DisplayItem) {
   return item.kind === 'medication' && (item.status === 'pending' || item.status === 'delayed');
 }
 
+// Elapsed minutes from the start instant, so a clock change doesn't stretch or shorten an event.
+function eventEnd(item: DisplayEvent) {
+  return item.when + item.durationMinutes * 60_000;
+}
+
 // Match the patient feed's order without treating an actual time as a planned slot.
 function railTime(item: DisplayItem) {
   return item.kind === 'medication' && !item.scheduledAt && item.occurredAt ? Date.parse(item.occurredAt) : item.when;
 }
 
 function nextItems(day: DisplayDay, now: number) {
-  const next: Partial<Record<MyDayItem['kind'], DisplayItem>> = {};
+  let medication: DisplayItem | undefined;
   let additional = 0;
+  const current: DisplayEvent[] = [];
+  let upcoming: DisplayEvent[] = [];
   if (day.scheduleStatus === 'approved') {
     for (const item of day.items) {
-      if (!item.scheduledAt || item.when < now || item.windowEnd < now) continue;
-      if (item.kind === 'medication' && !outstanding(item)) continue;
-      if (item.when < (next[item.kind]?.when ?? Infinity)) {
-        next[item.kind] = item;
-        if (item.kind === 'medication') additional = 0;
-      } else if (item.kind === 'medication' && item.when === next.medication?.when) {
-        additional++;
+      if (!item.scheduledAt) continue;
+      if (item.kind === 'meeting') {
+        // An event is happening from its start until, but not including, its end.
+        if (item.when <= now) {
+          if (now < eventEnd(item)) current.push(item);
+        } else if (item.when < (upcoming[0]?.when ?? Infinity)) upcoming = [item];
+        else if (item.when === upcoming[0]?.when) upcoming.push(item);
+      } else if (item.when >= now && item.windowEnd >= now && outstanding(item)) {
+        if (item.when < (medication?.when ?? Infinity)) {
+          medication = item;
+          additional = 0;
+        } else if (item.when === medication?.when) additional++;
       }
     }
   }
-  return { ...next, additional };
+  return { medication, additional, current: current.sort((a, b) => a.when - b.when), upcoming };
 }
 
 function timeUntil(when: number, now: number) {
@@ -72,8 +85,34 @@ function timeUntil(when: number, now: number) {
   return ['in', hours && hours + ' h', minutes % 60 && minutes % 60 + ' min'].filter(Boolean).join(' ');
 }
 
+function EventTime({ event }: { event: DisplayEvent }) {
+  return <p>
+    <span><time dateTime={event.scheduledAt}>{event.content.scheduledTime}</time> ·</span>{' '}
+    <span>{event.durationMinutes} min</span>
+  </p>;
+}
+
+function EventCard({ id, title, events, empty }: { id: string; title: string; events: DisplayEvent[]; empty?: string }) {
+  const only = events.length === 1 ? events[0] : undefined;
+  return <section className="my-day-event card" aria-labelledby={id}>
+    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round">
+      <path d="M3 21v-3a6 6 0 0 1 12 0v3M16 4a3 3 0 0 1 0 6M18 14a5 5 0 0 1 3 4v3M9 4a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z" />
+    </svg>
+    <div>
+      <h2 id={id}>{title}</h2>
+      {only ? <h3>{only.name}</h3> : events.length ? <ul>
+        {events.map(event => <li key={event.id}>
+          <h3>{event.name}</h3>
+          <EventTime event={event} />
+        </li>)}
+      </ul> : <p>{empty}</p>}
+    </div>
+    {only && <EventTime event={only} />}
+  </section>;
+}
+
 function NextItems({ day, now }: { day: DisplayDay; now: number }) {
-  const { medication, meeting, additional } = nextItems(day, now);
+  const { medication, additional, current, upcoming } = nextItems(day, now);
   const clock = medication?.content.scheduledTime.match(/^(\d+:\d+) (.+)$/);
   const remaining = day.items.filter(item => item.scheduledAt && outstanding(item));
   const closed = remaining.length > 0 && remaining.every(item => item.windowEnd < now);
@@ -91,19 +130,8 @@ function NextItems({ day, now }: { day: DisplayDay; now: number }) {
         {medication.content.status === 'delayed' && <span className="status-tag" data-status="delayed">Delayed</span>}
       </> : <p>{closed ? 'Medication window closed.' : 'No upcoming medication today.'}</p>}
     </section>
-    <section className="my-day-event card" aria-labelledby="my-day-next-meeting">
-      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round">
-        <path d="M3 21v-3a6 6 0 0 1 12 0v3M16 4a3 3 0 0 1 0 6M18 14a5 5 0 0 1 3 4v3M9 4a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z" />
-      </svg>
-      <div>
-        <h2 id="my-day-next-meeting">Next Event</h2>
-        {meeting?.kind === 'meeting' ? <h3>{meeting.name}</h3> : <p>No upcoming event today.</p>}
-      </div>
-      {meeting?.kind === 'meeting' && <p>
-        <span><time dateTime={meeting.scheduledAt}>{meeting.content.scheduledTime}</time> ·</span>{' '}
-        <span>{meeting.durationMinutes} min</span>
-      </p>}
-    </section>
+    {current.length > 0 && <EventCard id="my-day-current-event" title="Happening now" events={current} />}
+    <EventCard id="my-day-next-meeting" title="Next Event" events={upcoming} empty="No upcoming event today." />
   </>;
 }
 
@@ -184,13 +212,14 @@ const Schedule = memo(function Schedule({ day, now, selectedTarget }: {
 });
 
 function visibleSchedule(day: DisplayDay, now: number) {
-  const { medication, meeting, additional } = nextItems(day, now);
+  const { medication, additional, current, upcoming } = nextItems(day, now);
   return JSON.stringify([
     day.scheduleStatus,
     day.items.map(({ content, windowEnd }) => [content, windowEnd]),
     medication?.content,
     additional,
-    meeting?.content,
+    current.map(({ content }) => content),
+    upcoming.map(({ content }) => content),
   ]);
 }
 
@@ -275,7 +304,8 @@ export function MyDay({ dayTap, onDayTapHandled }: { dayTap?: DayNotificationTap
   }, [ready, request, setRequest]);
   useDayRefresh(snapshot?.day.timezone, request, pending, setRequest);
 
-  const slots = day?.items.flatMap(item => [railTime(item), item.windowEnd]).filter(Number.isFinite);
+  const slots = day?.items.flatMap(item => [railTime(item), item.windowEnd, item.kind === 'meeting' ? eventEnd(item) : Infinity])
+    .filter(Number.isFinite);
   const now = useDisplayClock(day?.timezone ?? 'UTC', day?.date, slots);
   const updatedAt = snapshot?.updatedAt;
   const { date, timezone } = day ?? {};

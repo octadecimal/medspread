@@ -204,9 +204,14 @@ export class SchedulingService {
     });
   }
 
-  apply(dayId: string, request: ScheduleApplyInput) {
+  // The origin is chosen by the caller inside the API. No HTTP request can set it.
+  apply(dayId: string, request: ScheduleApplyInput, origin: 'staff' | 'automatic' = 'staff') {
     return idempotentWrite(this.database, 'schedule:apply:' + dayId, request, async (manager, changed) => {
       const { day, patient, input } = await this.snapshot(manager, dayId, request.expectedVersion);
+      // Ongoing settings can change without changing the day's version.
+      if (origin === 'automatic' && (await readDay(manager, day, patient)).needsRefresh) {
+        versionConflict(day.version, 'The ongoing settings changed. Staff need to review this day.', 'schedule-context-changed');
+      }
       const proposal = await manager.findOneBy(ScheduleProposalEntity, { id: request.proposalId, dayId });
       if (!proposal) throw new NotFoundException('Schedule proposal not found on this day.');
       const { result } = proposal;
@@ -252,7 +257,7 @@ export class SchedulingService {
       await manager.update(DayPlanEntity, day.id, {
         version: day.version, scheduleStatus: day.scheduleStatus, scheduleFrom: day.scheduleFrom,
       });
-      await appendScheduleActivity(manager, day, 'schedule-applied');
+      await appendScheduleActivity(manager, day, origin === 'automatic' ? 'schedule-generated' : 'schedule-applied');
       changed(day.patientId);
       return readDay(manager, day, patient);
     });

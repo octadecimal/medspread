@@ -32,6 +32,7 @@ it('shows ordered records, separates actual time from recording time, and opens 
         { kind: 'schedule', action: 'schedule-applied', id: 'schedule', dayDate: date, recordedAt: date + 'T20:30:00.000Z', obligationId: null },
         { kind: 'meal-request', id: meal.id, status: meal.status, meal: meal.meal, mealDate: meal.mealDate,
           notes: meal.notes, recordedAt: '2026-11-24T07:30:00Z' },
+        { kind: 'schedule', action: 'schedule-generated', id: 'generated', dayDate: date, recordedAt: '2026-11-24T07:00:00Z', obligationId: null },
       ],
       hasMore: true,
     });
@@ -47,7 +48,7 @@ it('shows ordered records, separates actual time from recording time, and opens 
   const activity = within(await screen.findByRole('tabpanel', { name: 'Activity' }));
   const rows = within(await activity.findByRole('list', { name: 'Activity entries' })).getAllByRole('listitem');
   expect(rows.map((row) => within(row).getByRole('heading').textContent)).toEqual([
-    'Corrected outcome', 'Schedule applied', 'Meal replacement requested',
+    'Corrected outcome', 'Schedule applied', 'Meal replacement requested', 'Schedule generated automatically',
   ]);
   expect(activity.getByRole('heading', { name: 'Tuesday, November 24, 2026' })).toBeTruthy();
   expect(activity.getByRole('heading', { name: 'Monday, November 23, 2026' })).toBeTruthy();

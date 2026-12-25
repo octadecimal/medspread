@@ -132,5 +132,6 @@ test('keeps an explicit choice through logout and sign-in when storage is blocke
   await expect(page.locator('html')).toHaveCSS('font-size', '20px');
   await page.getByRole('combobox', { name: 'Account' }).selectOption({ label: '[Doctor] Test Doctor' });
   await login.click();
+  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Settings' }).click();
   await expect(large).toBeChecked();
 });

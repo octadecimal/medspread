@@ -1,4 +1,4 @@
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, useLocation } from 'react-router';
 import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -56,7 +56,7 @@ it('defaults to staff and signs a patient into only their own day', async () => 
     }
   });
   vi.stubGlobal('fetch', fetch);
-  render(<MemoryRouter initialEntries={['/settings']}><App /></MemoryRouter>);
+  render(<MemoryRouter><App /></MemoryRouter>);
   const account = await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Account' });
   expect(document.documentElement.dataset.textSize).toBe('small');
   expect(account.value).toBe(staff.username);
@@ -840,4 +840,78 @@ it('rejects an already cancelled clinic reader without starting a request', asyn
   const signal = AbortSignal.abort();
   await expect(result.current.session.read(signal)).rejects.toBe(signal.reason);
   expect(request).toHaveBeenCalledOnce();
+});
+
+const ShownPath = () => <output data-testid="path">{useLocation().pathname}</output>;
+const shownPath = () => screen.getByTestId('path').textContent;
+
+function sessionServer(initial: typeof staff | typeof patient | null, logout: () => Promise<Response> = async () => new Response(null, { status: 204 }),
+  signsIn: typeof staff | typeof patient = staff) {
+  let account = initial;
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (path) => {
+    switch (String(path)) {
+      case '/api/auth/session': return Response.json(account);
+      case '/api/auth/accounts': return Response.json([signsIn]);
+      case '/api/auth/login': return Response.json(account = signsIn);
+      case '/api/auth/logout': {
+        // The server ends the session even when the client never gets the response.
+        account = null;
+        return logout();
+      }
+      default: return new Response(null, { status: 404 });
+    }
+  }));
+  return { expire: () => { account = null; } };
+}
+
+const renderAt = (path: string) => render(<MemoryRouter initialEntries={[path]}><App /><ShownPath /></MemoryRouter>);
+
+it.each([
+  ['a confirmed sign-out', async () => new Response(null, { status: 204 })],
+  ['a sign-out whose response was lost', async () => { throw new TypeError('Lost logout response'); }],
+])('returns to the start page after %s, so the next staff member lands on Today', async (_, logout) => {
+  sessionServer(patient, logout);
+  renderAt('/settings');
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'Sign out' }));
+  await screen.findByRole('heading', { name: 'Sign in' });
+  expect(shownPath()).toBe('/');
+  await user.click(await screen.findByRole('button', { name: 'Sign in' }));
+  await screen.findByRole('heading', { name: 'Today', level: 1 });
+});
+
+it('returns to the start page when another tab signs out deliberately', async () => {
+  const server = sessionServer(patient);
+  renderAt('/requests');
+  await screen.findByRole('button', { name: 'Sign out' });
+  server.expire();
+  fireEvent(window, new StorageEvent('storage', { key: 'medspread:session-changed', newValue: 'signed-out' }));
+  await screen.findByRole('heading', { name: 'Sign in' });
+  expect(shownPath()).toBe('/');
+});
+
+const returnCases = [
+  ['patient', patient, '/requests', 'Requests'],
+  ['staff', staff, '/staff/handoff', 'Shift handoff'],
+] as const;
+
+it.each(returnCases)('returns a %s to their page after their session expires', async (_, who, path, heading) => {
+  const server = sessionServer(who, undefined, who);
+  renderAt(path);
+  await screen.findByRole('button', { name: 'Sign out' });
+  server.expire();
+  fireEvent(window, new Event('medspread:session-expired'));
+  await screen.findByRole('heading', { name: 'Sign in' });
+  expect(shownPath()).toBe(path);
+  await userEvent.click(await screen.findByRole('button', { name: 'Sign in' }));
+  await screen.findByRole('heading', { name: heading, level: 1 });
+  expect(shownPath()).toBe(path);
+});
+
+it.each(returnCases)('keeps a %s direct link through signing in', async (_, who, path, heading) => {
+  sessionServer(null, undefined, who);
+  renderAt(path);
+  await userEvent.click(await screen.findByRole('button', { name: 'Sign in' }));
+  await screen.findByRole('heading', { name: heading, level: 1 });
+  expect(shownPath()).toBe(path);
 });

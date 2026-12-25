@@ -6,8 +6,11 @@ import { Logger } from '@nestjs/common';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { afterEach, expect, it, vi } from 'vitest';
+import { DayPlanEntity } from '../src/days/day.entities';
 import { launchApp } from '../src/main';
 import { PatientEntity } from '../src/patients/patient.entities';
+import { AutomaticSchedules } from '../src/scheduling/automatic-schedules';
+import { ScheduleProposalEntity } from '../src/scheduling/schedule-proposal.entity';
 import { staffSession } from './staff-session';
 
 let app: Awaited<ReturnType<typeof launchApp>> | undefined;
@@ -28,6 +31,7 @@ async function databaseFile() {
 afterEach(async () => {
   await app?.close();
   app = undefined;
+  vi.useRealTimers();
   if (directory) await rm(directory, { recursive: true, force: true });
   directory = undefined;
   vi.unstubAllEnvs();
@@ -40,6 +44,24 @@ it('seeds an empty database so both demo accounts can sign in at once', async ()
   for (const username of ['demo', 'demo.patient']) {
     await request(server).post('/api/auth/login').send({ username, password: 'demo' }).expect(200);
   }
+});
+
+it('gives the first automatic pass the whole clinic, which changes only the intake patient', async () => {
+  // 5 AM clinic time, so the medication window is still ahead and the run acts.
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-11-26T13:00:00Z'));
+  expect(await launch()).toBe(14);
+  const database = app!.get(DataSource);
+  const days = () => database.manager.find(DayPlanEntity, { order: { id: 'ASC' } });
+  const seeded = await days();
+
+  await app!.get(AutomaticSchedules).pass();
+
+  expect(await days()).toEqual(seeded);
+  const intake = await database.manager.findOneByOrFail(PatientEntity, { name: 'Caleb Washington' });
+  const results = await database.manager.find(ScheduleProposalEntity);
+  expect(results.map(({ result }) => result.status)).toEqual(['infeasible']);
+  expect(results[0]!.dayId).toBe(seeded.find(({ patientId }) => patientId === intake.id)!.id);
 });
 
 it('leaves a database that has a patient alone', async () => {

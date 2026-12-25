@@ -2,7 +2,7 @@ import type { ClinicSettings, DayPlan, DoseObligation, Patient } from '@medsprea
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import { stubSignedInFetch } from './staff-test-fetch';
 
@@ -32,9 +32,14 @@ function day(name: string, overrides: Partial<DayPlan> = {}): DayPlan {
   };
 }
 
-function setup(patients: Patient[], readDay: (id: string, date: string) => Response | Promise<Response>, settings: ClinicSettings | null = clinic) {
-  const requests = vi.fn<typeof fetch>(async (input) => {
+function setup(
+  patients: Patient[], readDay: (id: string, date: string) => Response | Promise<Response>, settings: ClinicSettings | null = clinic,
+  handle?: (path: string, options?: RequestInit) => Response | undefined,
+) {
+  const requests = vi.fn<typeof fetch>(async (input, options) => {
     const path = String(input);
+    const handled = handle?.(path, options);
+    if (handled) return handled;
     if (path === '/api/runtime-config') return Response.json({ allowFutureAdministrations: false });
     if (path === '/api/staff/requests') return Response.json([]);
     if (path === '/api/clinic-settings') return settings ? Response.json(settings) : new Response(null, { status: 503 });
@@ -258,7 +263,7 @@ it('focuses the selected upcoming dose on the requested patient day once it load
   expect(requests.mock.calls.some(([, options]) => options?.method && options.method !== 'GET')).toBe(false);
 });
 
-it('expands past pending doses and focuses the selected timeline entry', async () => {
+it('lists past pending doses with a Record button for each', async () => {
   const user = userEvent.setup();
   const schedule = day('alpha', {
     obligations: [dose('later', 'pending', '2026-11-25T02:15:00Z'),
@@ -276,21 +281,13 @@ it('expands past pending doses and focuses the selected timeline entry', async (
   expect(details?.open).toBe(false);
   await user.click(toggle);
   expect(details?.open).toBe(true);
-  const links = within(details!).getAllByRole('link');
-  expect(links.map((link) => link.getAttribute('href'))).toEqual([
-    '/patients/alpha/schedule?date=' + today,
-    '/patients/alpha/schedule?date=' + today + '#dose-overdue',
-  ]);
+  expect(within(details!).queryByRole('link')).toBeNull();
+  const buttons = within(details!).getAllByRole('button');
+  expect(buttons.map((button) => button.textContent)).toEqual(['Record', 'Record']);
+  expect(buttons[1]!.getAttribute('aria-label')).toBe('Record · Alpha · Example medication · Dose 2 · 5:30 PM');
   expect(within(details!).getByText('5:30 PM')).toBeTruthy();
-  expect(links[1]!.textContent).toBe('Record');
-  expect(links[1]!.getAttribute('aria-label')).toContain('Example medication · Dose 2');
   expect(within(details!).getByText('30 min')).toBeTruthy();
   expect(within(details!).getByText('60 min')).toBeTruthy();
-  await user.click(links[1]!);
-
-  const timeline = within(await screen.findByRole('region', { name: 'Daily timeline' }));
-  expect(document.activeElement).toBe(timeline.getByRole('heading', { name: 'Example medication · Dose 2' }));
-  expect(screen.getByLabelText<HTMLInputElement>('Patient day').value).toBe(today);
 });
 
 it('names unavailable patients, flags unready schedules and clears partial data after Refresh', async () => {
@@ -489,4 +486,142 @@ it('refreshes elapsed slots each minute and switches dates at clinic midnight wi
   await act(async () => vi.advanceTimersByTimeAsync(15_000));
   expect(screen.getByText('November 25, 2026')).toBeTruthy();
   expect(attention().getByText('Nothing needs attention.')).toBeTruthy();
+});
+
+describe('recording an outcome from Today', () => {
+  const early = dose('early', 'pending', '2026-11-25T01:00:00Z');
+  const later = { ...dose('later', 'pending', '2026-11-25T01:30:00Z'), ordinal: 2 };
+
+  beforeEach(() => {
+    Object.defineProperties(HTMLDialogElement.prototype, {
+      showModal: { configurable: true, value(this: HTMLDialogElement) { this.open = true; } },
+      close: { configurable: true, value(this: HTMLDialogElement) { this.open = false; } },
+    });
+  });
+
+  function setupRecording({ stale = false, previewFails = false } = {}) {
+    let current = day('alpha', { obligations: [early, later] });
+    const writes: string[] = [];
+    const requests = setup([patient('Alpha')], () => Response.json(current), clinic, (path, options) => {
+      if (options?.method === 'POST') writes.push(path);
+      const [, id, events] = /^\/api\/doses\/([^/]+)(\/events)$/.exec(path) ?? [];
+      if (id && events) {
+        const obligation = current.obligations.find((item) => item.id === id)!;
+        if (options?.method !== 'POST') {
+          return Response.json({ ownerDay: current, obligation, latestEventId: null, effectiveEventId: null, receivingDays: [], events: [] });
+        }
+        if (stale) {
+          current = { ...current, version: current.version + 1 };
+          return Response.json({ message: 'Day changed.' }, { status: 409 });
+        }
+        const { status, occurredAt } = JSON.parse(String(options.body)) as { status: DoseObligation['status']; occurredAt: string | null };
+        current = {
+          ...current, version: current.version + 1, scheduleStatus: status === 'given' ? 'needs-review' : 'approved',
+          obligations: current.obligations.map((item) => item.id === id ? { ...item, status } : item),
+        };
+        return Response.json({
+          event: { id: 'event-' + id, obligationId: id, status, occurredAt, receivingDate: occurredAt && today },
+          obligation: { ...obligation, status }, ownerDayVersion: current.version, scheduleStatusBeforeRecord: 'approved',
+        });
+      }
+      if (path === '/api/days/alpha/schedule-preview') {
+        return previewFails ? Response.json({ message: 'Solver stopped.' }, { status: 500 }) : undefined;
+      }
+      return undefined;
+    });
+    return { requests, writes, user: userEvent.setup() };
+  }
+
+  const record = (ordinal: number) => attention().getByRole<HTMLButtonElement>('button', {
+    name: new RegExp('^Record · Alpha · Example medication · Dose ' + ordinal),
+  });
+  const needsAttention = () => screen.getByRole('heading', { name: 'Needs attention' });
+  const dialog = async () => within(await screen.findByRole('dialog', { name: 'Record outcome' }));
+
+  it('opens the outcome dialog and returns focus to the button on cancel', async () => {
+    const { user, writes } = setupRecording();
+    await screen.findByText('Past planned time — no outcome recorded (2)');
+    record(1).focus();
+    await user.keyboard('{Enter}');
+    const modal = await dialog();
+    await modal.findByLabelText('Outcome');
+    expect(modal.getByText('Alpha')).toBeTruthy();
+    await user.click(modal.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(record(1));
+    expect(writes).toEqual([]);
+  });
+
+  it('refreshes after a save and moves focus to the next Record button, then the heading', async () => {
+    const { user } = setupRecording();
+    await screen.findByText('Past planned time — no outcome recorded (2)');
+    for (const [ordinal, left] of [[1, 2], [2, 0]] as const) {
+      await user.click(record(ordinal));
+      const modal = await dialog();
+      await user.selectOptions(await modal.findByLabelText('Outcome'), 'missed');
+      await user.click(modal.getByRole('button', { name: 'Save outcome' }));
+      await vi.waitFor(() => expect(attention().queryByRole('button', { name: new RegExp('Dose ' + ordinal) })).toBeNull());
+      expect(screen.queryByRole('dialog')).toBeNull();
+      await vi.waitFor(() => expect(document.activeElement).toBe(left ? record(left) : needsAttention()));
+    }
+  });
+
+  it('wraps to an earlier Record button after saving the last one', async () => {
+    const { user } = setupRecording();
+    await screen.findByText('Past planned time — no outcome recorded (2)');
+    await user.click(record(2));
+    const modal = await dialog();
+    await user.selectOptions(await modal.findByLabelText('Outcome'), 'refused');
+    await user.click(modal.getByRole('button', { name: 'Save outcome' }));
+    await vi.waitFor(() => expect(attention().queryByRole('button', { name: /Dose 2/ })).toBeNull());
+    await vi.waitFor(() => expect(document.activeElement).toBe(record(1)));
+  });
+
+  it('keeps the draft after a version conflict', async () => {
+    const { user } = setupRecording({ stale: true });
+    await screen.findByText('Past planned time — no outcome recorded (2)');
+    await user.click(record(1));
+    const modal = await dialog();
+    await user.type(await modal.findByLabelText('Notes (optional)'), 'draft note');
+    await user.click(modal.getByRole('button', { name: 'Save outcome' }));
+    expect((await modal.findByRole('alert')).textContent).toContain('Your draft is still here');
+    expect(modal.getByLabelText<HTMLTextAreaElement>('Notes (optional)').value).toBe('draft note');
+  });
+
+  it('keeps a failed schedule update on the page with a retry', async () => {
+    const { user } = setupRecording({ previewFails: true });
+    await screen.findByText('Past planned time — no outcome recorded (2)');
+    await user.click(record(1));
+    const modal = await dialog();
+    await user.click(await modal.findByRole('button', { name: 'Save outcome' }));
+    const notice = within(await screen.findByRole('region', { name: 'Schedule update' }));
+    expect(notice.getByText('Alpha · Schedule needs review.')).toBeTruthy();
+    expect(notice.getByText('Solver stopped.')).toBeTruthy();
+    expect(notice.getByRole('button', { name: 'Retry schedule update' })).toBeTruthy();
+    await vi.waitFor(() => expect(attention().queryByRole('button', { name: /Dose 1/ })).toBeNull());
+    await vi.waitFor(() => expect(document.activeElement).toBe(record(2)));
+    expect(record(2).disabled).toBe(false);
+  });
+
+  it('keeps the dialog and its draft through a refresh that removes the dose', async () => {
+    let recorded = false;
+    const requests = setup([patient('Alpha')], () => Response.json(day('alpha', {
+      obligations: [recorded ? { ...early, status: 'given' } : early],
+    })), clinic, (path) => path === '/api/doses/early/events' ? Response.json({
+      ownerDay: day('alpha', { obligations: [early] }), obligation: early, latestEventId: null, effectiveEventId: null,
+      receivingDays: [], events: [],
+    }) : undefined);
+    const user = userEvent.setup();
+    await screen.findByText('Past planned time — no outcome recorded (1)');
+    await user.click(record(1));
+    const modal = await dialog();
+    await user.type(await modal.findByLabelText('Notes (optional)'), 'draft note');
+    recorded = true;
+    fireEvent(window, new Event('focus'));
+    await vi.waitFor(() => expect(attention().queryByRole('button', { name: /Record/ })).toBeNull());
+    expect(requests.mock.calls.filter(([url]) => String(url).startsWith(summaryPath))).toHaveLength(2);
+    expect(modal.getByLabelText<HTMLTextAreaElement>('Notes (optional)').value).toBe('draft note');
+    await user.click(modal.getByRole('button', { name: 'Close' }));
+    expect(document.activeElement).toBe(needsAttention());
+  });
 });

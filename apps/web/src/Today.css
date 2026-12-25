@@ -74,7 +74,8 @@
     .today-list details li { display: flex; align-items: center; gap: 10px; padding: 5px 0 5px 14px; font-size: .875rem; color: var(--ink); }
     .today-list details li > :first-child { flex: 1; }
     .today-record { justify-content: center; color: var(--pine-700); border-color: var(--pine-200); }
-    .today-record:hover { background: var(--pine-50); }
+    .today-record:hover:enabled { background: var(--pine-50); }
+    .today-list h2:focus { outline: 2px solid var(--pine-500); outline-offset: 2px; }
 
     @media (max-width: 62.5rem) {
       .today-columns, .today-clinic { grid-template-columns: minmax(0, 1fr); gap: 0; }

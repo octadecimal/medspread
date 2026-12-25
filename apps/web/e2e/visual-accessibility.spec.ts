@@ -192,15 +192,14 @@ for (const [device, viewport] of [
       const upcoming = page.getByRole('region', { name: 'Coming up' });
       await expect(day.getByRole('img')).toHaveAccessibleName(/9 timed doses, 3 past planned time, 6 pending/);
       await expect(day).toContainText('10:00 AM next round · 3 doses');
-      await expect(attention.getByRole('link')).toHaveCount(6);
+      await expect(attention.getByRole('link')).toHaveCount(3);
+      await expect(attention.getByRole('button', { name: /^Record/ })).toHaveCount(3);
       for (const { id, name } of patients) {
         const schedule = `/patients/${id}/schedule?date=${date}`;
         await expect(attention.getByRole('link', { name, exact: true })).toHaveAttribute('href', schedule);
-        const record = attention.getByRole('link', {
+        await expect(attention.getByRole('button', {
           name: `Record · ${name} · ${medication.name} · Dose 1 · 8:00 AM`, exact: true,
-        });
-        await expect(record).toBeVisible();
-        await expect(record).toHaveAttribute('href', schedule + '#dose-' + id + '-08');
+        })).toBeVisible();
       }
       await expect(upcoming.getByRole('listitem')).toHaveCount(6);
       await expect(page.getByText(request.message)).toBeVisible();

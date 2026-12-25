@@ -5,19 +5,15 @@ import type { DaySummaryObligation, Patient, PatientDaySummary } from '@medsprea
 import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { LoadError, useResource } from '../catalog/resource';
-import { AdministrationDialog } from '../days/administration-dialog';
 import { plannedTime, sameTimeZone } from '../days/clinic-time';
-import { DayDialog } from '../days/day-dialog';
-import { clinicDate, useDay } from '../days/day-store';
+import { clinicDate } from '../days/day-store';
 import { useDisplayClock } from '../days/display-clock';
 import { doseHeadingId, statusLabels } from '../days/dose-checklist';
-import { ScheduleProblems } from '../days/schedule-problems';
-import { useScheduleUpdates } from '../days/schedule-updates';
+import { RecordOutcome, type OutcomeSelection } from '../days/record-outcome';
 import { patientUrl } from '../patients/patient-tabs';
 import './MedicationRounds.css';
 
 type RoundDose = { patient: Patient; dose: DaySummaryObligation; timezone: string };
-type RoundSelection = Omit<RoundDose, 'timezone'> & { trigger: HTMLElement; attempt: number };
 
 function outstanding(status: DaySummaryObligation['status']) {
   return status === 'pending' || status === 'delayed';
@@ -72,60 +68,12 @@ function roundRows(patients: readonly Patient[], summaries: Immutable<PatientDay
   return { times: [...times].sort(([, left], [, right]) => left.time - right.time), issues, unscheduled };
 }
 
-function RoundOutcome({ selected, date, refreshRounds, setLocked }: {
-  selected: RoundSelection; date: string; refreshRounds: () => void; setLocked: (locked: boolean) => void;
-}) {
-  const { patient, dose, trigger } = selected;
-  const path = '/patients/' + encodeURIComponent(patient.id) + '/days/' + date;
-  const owner = useDay(path, true);
-  const day = owner.data.get({ noproxy: true });
-  const schedule = useScheduleUpdates(day, path, owner.replace, owner.retry);
-  const [open, setOpen] = useState(true);
-  const previousBusy = useRef(false);
-  const close = () => setOpen(false);
-  const refresh = () => { owner.retry(); refreshRounds(); };
-
-  useEffect(() => {
-    if (previousBusy.current && !schedule.busy) refreshRounds();
-    previousBusy.current = schedule.busy;
-    setLocked(open || schedule.busy);
-  }, [open, schedule.busy, refreshRounds, setLocked]);
-  useEffect(() => () => setLocked(false), [setLocked]);
-
-  const current = day?.obligations.find(({ id }) => id === dose.id);
-  const failure = owner.failure.get();
-  const recalculateAll = !schedule.failure || schedule.failure.fullDayRetry;
-  return <>
-    <div role="status" aria-label="Schedule updates" className="schedule-toast">
-      {schedule.notice && <div>{schedule.notice.message}</div>}
-    </div>
-    {schedule.busy && <p role="status">Updating the remaining schedule…</p>}
-    {!open && day && !schedule.busy && (day.scheduleStatus === 'needs-review' || schedule.failure) &&
-      <section className="day-notice" aria-label="Schedule update">
-        <p role="alert"><strong>{patient.name} · Schedule needs review.</strong></p>
-        {schedule.failure?.message && <p>{schedule.failure.message}</p>}
-        {schedule.failure?.result && <ScheduleProblems day={day} result={schedule.failure.result} />}
-        <button type="button" onClick={recalculateAll ? schedule.recalculateRemaining : schedule.retry}>
-          {recalculateAll ? 'Recalculate all remaining doses' : 'Retry schedule update'}
-        </button>
-      </section>}
-    {open && (day && current
-      ? <AdministrationDialog patientName={patient.name} selection={{ id: dose.id, ownerDayId: day.id, mode: 'record', trigger }}
-          archived={false} close={close} refreshDay={refresh} updatingSchedule={schedule.busy} onSaved={schedule.administrationSaved} />
-      : <DayDialog title="Record outcome" trigger={trigger} close={close}>
-          {owner.loading.get() ? <p role="status">Loading patient schedule…</p>
-            : failure ? <LoadError message={failure} retry={owner.retry} />
-              : <p role="alert">This dose is no longer on the patient schedule. Refresh rounds to see changes.</p>}
-        </DayDialog>)}
-  </>;
-}
-
 function RoundsForDate({ date, timezone, locked, setLocked }: {
   date: string; timezone: string; locked: boolean; setLocked: (locked: boolean) => void;
 }) {
   const roster = useResource<Patient[]>('/patients', []);
   const summaries = useResource<PatientDaySummary[]>('/patient-day-summaries?date=' + date, []);
-  const [selected, setSelected] = useState<RoundSelection>();
+  const [selected, setSelected] = useState<OutcomeSelection>();
   const loading = roster.loading.get() || summaries.loading.get();
   const failure = roster.failure.get() || summaries.failure.get();
   const { times, issues, unscheduled } = roundRows(
@@ -164,7 +112,7 @@ function RoundsForDate({ date, timezone, locked, setLocked }: {
               aria-describedby={statusId + ' ' + heading}
               disabled={locked || loading} onClick={(event) => {
                 setLocked(true);
-                setSelected({ patient, dose, trigger: event.currentTarget, attempt: (selected?.attempt ?? 0) + 1 });
+                setSelected({ patient, doseId: dose.id, trigger: event.currentTarget, attempt: (selected?.attempt ?? 0) + 1 });
               }}>Record outcome</button>}
           </div>
         </li>;
@@ -177,8 +125,8 @@ function RoundsForDate({ date, timezone, locked, setLocked }: {
       <p className="muted text-xs">Clinic time · {timezone}</p>
       <button type="button" disabled={locked || loading} onClick={refresh}>Refresh rounds</button>
     </div>
-    {selected && <RoundOutcome key={selected.attempt} selected={selected} date={date}
-      refreshRounds={summaries.retry} setLocked={setLocked} />}
+    {selected && <RecordOutcome key={selected.attempt} selected={selected} date={date}
+      refresh={summaries.retry} setLocked={setLocked} refreshHint="Refresh rounds to see changes." />}
     {loading && <p role="status">Loading medication rounds…</p>}
     {failure ? <p className="error" role="alert">Medication rounds could not be loaded. {failure} Use Refresh rounds to retry.</p> : <>
       {times.map(([key, { time, timezone: displayZone, rows }]) => {

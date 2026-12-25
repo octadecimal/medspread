@@ -2,8 +2,10 @@ const assert = require('node:assert/strict');
 const { execFile } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
 const { once } = require('node:events');
+const { mkdtemp, rm } = require('node:fs/promises');
 const { createServer } = require('node:net');
-const { resolve } = require('node:path');
+const { tmpdir } = require('node:os');
+const { join, resolve } = require('node:path');
 const { test } = require('node:test');
 const { setTimeout: delay } = require('node:timers/promises');
 const { promisify } = require('node:util');
@@ -13,31 +15,46 @@ const apiDirectory = resolve(__dirname, '..');
 const entry = process.argv[2];
 const testEnv = { ...process.env, NODE_ENV: 'development', MEDSPREAD_FCM_ENABLED: '0', MEDSPREAD_ALLOW_FUTURE_ADMINISTRATIONS: '0' };
 
+async function freePort() {
+  const probe = createServer().listen(0, '127.0.0.1');
+  await once(probe, 'listening');
+  const { port } = probe.address();
+  probe.close();
+  await once(probe, 'close');
+  return port;
+}
+
+function client(base) {
+  let cookie;
+  return async function call(path, method, status, body) {
+    const response = await fetch(base + path, {
+      method,
+      headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}) },
+      body: JSON.stringify(body),
+    });
+    const setCookie = response.headers.get('set-cookie');
+    if (setCookie) cookie = setCookie.split(';')[0];
+    const data = await response.json();
+    assert.equal(response.status, status, JSON.stringify(data));
+    return data;
+  };
+}
+
+const signIn = (call) => call('/auth/login', 'POST', 200, { username: 'test.doctor', password: 'test' });
+
 async function exercise(modulePath) {
   const { createApp } = require(modulePath);
   const app = await createApp(':memory:');
   try {
     await app.listen(0, '127.0.0.1');
     const base = 'http://127.0.0.1:' + app.getHttpServer().address().port + '/api';
-    let cookie;
-    async function call(path, method, status, body) {
-      const response = await fetch(base + path, {
-        method,
-        headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}) },
-        body: JSON.stringify(body),
-      });
-      const setCookie = response.headers.get('set-cookie');
-      if (setCookie) cookie = setCookie.split(';')[0];
-      const data = await response.json();
-      assert.equal(response.status, status, JSON.stringify(data));
-      return data;
-    }
+    const call = client(base);
 
     const write = () => ({ idempotencyKey: randomUUID() });
     const occurredAt = new Date(Date.now() - 1000).toISOString();
     const date = occurredAt.slice(0, 10);
     await call('/health', 'GET', 200);
-    await call('/auth/login', 'POST', 200, { username: 'test.doctor', password: 'test' });
+    await signIn(call);
     await call('/clinic-settings', 'PUT', 200, { timezone: 'UTC', medicationWindow: { start: '08:00', end: '09:00' } });
     const { id: patientId } = await call('/patients', 'POST', 201, {
       password: 'test', name: 'Fictional runtime patient', medicationWindow: null, ...write(),
@@ -76,11 +93,7 @@ if (entry) {
   });
 } else {
   test('the built API launcher listens on the configured port', async () => {
-    const probe = createServer().listen(0, '127.0.0.1');
-    await once(probe, 'listening');
-    const { port } = probe.address();
-    probe.close();
-    await once(probe, 'close');
+    const port = await freePort();
 
     const child = execFile(process.execPath, ['dist/main.js'], {
       cwd: apiDirectory,
@@ -102,6 +115,68 @@ if (entry) {
     } finally {
       if (child.exitCode === null) child.kill();
       await exited;
+    }
+  });
+
+  test('the built API launcher generates today\'s schedule without a request that creates one', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'medspread-smoke-'));
+    const database = join(directory, 'clinic.sqlite');
+    // The window opens at 23:00, so choose a zone where that is still ahead whenever this runs.
+    const [timezone, offsetHours] = new Date().getUTCHours() < 22 ? ['UTC', 0] : ['Etc/GMT+12', -12];
+    const date = new Date(Date.now() + offsetHours * 3_600_000).toISOString().slice(0, 10);
+    const { createApp } = require('../dist/main.js');
+    // Signing in as staff needs development mode in this process too.
+    const environment = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'development';
+    const app = await createApp(database);
+    let patientId;
+    try {
+      await app.listen(0, '127.0.0.1');
+      const call = client('http://127.0.0.1:' + app.getHttpServer().address().port + '/api');
+      const write = () => ({ idempotencyKey: randomUUID() });
+      await signIn(call);
+      await call('/clinic-settings', 'PUT', 200, { timezone, medicationWindow: { start: '23:00', end: '23:30' } });
+      ({ id: patientId } = await call('/patients', 'POST', 201, {
+        password: 'test', name: 'Fictional launcher patient', medicationWindow: null, ...write(),
+      }));
+      const { id: medicationId } = await call('/medications', 'POST', 201, {
+        name: 'Fictional launcher medication', strengthForm: 'Example form', doseInstructions: 'Example directions',
+        requiredCount: 1, dailyMaximum: 1, allowedWindows: [], fixedTimes: [], minIntervalMinutes: null,
+        maxIntervalMinutes: null, separations: [],
+      });
+      await call('/patients/' + patientId + '/regimen/' + date, 'PUT', 200, { ...write(), expectedVersion: 1, medicationId });
+    } finally {
+      await app.close();
+      if (environment === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = environment;
+    }
+
+    const port = await freePort();
+    const child = execFile(process.execPath, ['dist/main.js'], {
+      cwd: apiDirectory,
+      env: { ...testEnv, MEDSPREAD_DATABASE: database, MEDSPREAD_API_PORT: String(port) },
+    });
+    const exited = once(child, 'exit');
+    let stderr = '';
+    child.stderr.on('data', (chunk) => { stderr += chunk; });
+    try {
+      const base = 'http://127.0.0.1:' + port + '/api';
+      const call = client(base);
+      const deadline = Date.now() + 15_000;
+      let summary;
+      while (child.exitCode === null && Date.now() < deadline && summary?.day?.scheduleStatus !== 'approved') {
+        if ((await fetch(base + '/health', { signal: AbortSignal.timeout(500) }).catch(() => undefined))?.ok) {
+          if (!summary) await signIn(call);
+          [summary] = await call('/patient-day-summaries?date=' + date, 'GET', 200);
+        }
+        await delay(100);
+      }
+      assert.equal(summary?.day?.scheduleStatus, 'approved', stderr);
+      assert.ok(summary.day.obligations[0].currentPlannedAt, stderr);
+    } finally {
+      if (child.exitCode === null) child.kill();
+      await exited;
+      await rm(directory, { recursive: true, force: true });
     }
   });
 
