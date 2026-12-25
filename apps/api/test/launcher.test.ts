@@ -56,6 +56,9 @@ it('gives the first automatic pass the whole clinic, which changes only the inta
   const seeded = await days();
 
   await app!.get(AutomaticSchedules).pass();
+  // The intake patient had no schedule yesterday, so the run waits for entries to stop.
+  vi.setSystemTime(Date.now() + 10 * 60_000);
+  await app!.get(AutomaticSchedules).pass();
 
   expect(await days()).toEqual(seeded);
   const intake = await database.manager.findOneByOrFail(PatientEntity, { name: 'Caleb Washington' });

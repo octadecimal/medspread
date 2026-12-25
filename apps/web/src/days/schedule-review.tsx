@@ -66,6 +66,29 @@ function splitScheduleConflicts(day: Immutable<DayPlan>, conflicts: ScheduleIssu
   return { rows, other };
 }
 
+// Until this instant a plan can't start late, so it covers the whole day. Matches the API's automatic run.
+function planningCutoff({ date, timezone, medicationWindow: { start, end } }: Immutable<DayPlan>) {
+  const slots = Array.from({ length: 48 }, (_, index) => {
+    const time = String(Math.floor(index / 2)).padStart(2, '0') + (index % 2 ? ':30' : ':00');
+    return clinicOccurrences(date + 'T' + time, timezone).map(({ epochMilliseconds }) => ({ time, epochMilliseconds }));
+  }).flat().sort((a, b) => a.epochMilliseconds - b.epochMilliseconds);
+  const dayStart = slots[0]?.epochMilliseconds ?? 0;
+  const opens = slots.find(({ time }) => start <= time && time <= end)?.epochMilliseconds ?? dayStart;
+  // A window that opens at midnight has no time ahead of it, so the first half hour counts as before it.
+  return Math.max(opens, dayStart + 30 * 60_000);
+}
+
+// A schedule first made today starts from now, so none of its doses starts out late.
+function startOfFirstPlan(day: Immutable<DayPlan>) {
+  const { scheduleStatus, date, timezone } = day;
+  if (scheduleStatus !== 'draft') return undefined;
+  const now = Date.now();
+  const onDay = (time: number) => clinicTimestamp(new Date(time).toISOString(), timezone).startsWith(date + ' ');
+  if (!onDay(now) || now < planningCutoff(day)) return undefined;
+  const rounded = Math.ceil(now / 60_000) * 60_000;
+  return new Date(onDay(rounded) ? rounded : now).toISOString();
+}
+
 function suggestedResume({ scheduleFrom, date, timezone, medicationWindow }: Immutable<DayPlan>) {
   const now = new Date().toISOString();
   const today = clinicTimestamp(now, timezone).startsWith(date + ' ');
@@ -100,8 +123,9 @@ export function useScheduleReview({ day: currentDay, archived, busy, onScheduleT
     setCompleted(null);
     setGenerating(true);
     try {
+      const start = scheduleFrom ?? startOfFirstPlan(day);
       const proposal = await saveSchedule(write.submit, day.id, day.version,
-        scheduleFrom === undefined ? {} : { scheduleFrom }, () => schedule.isCurrent(day.id, day.version));
+        start === undefined ? {} : { scheduleFrom: start }, () => schedule.isCurrent(day.id, day.version));
       if (!proposal) return;
       const { result, updated, attemptedApply } = proposal;
       if (updated) {
@@ -235,7 +259,7 @@ export function useScheduleReview({ day: currentDay, archived, busy, onScheduleT
         <strong>End of day remains {formatTime(day.medicationWindow.end)}.</strong>
         <p>{day.date} · {day.timezone}</p>
       </div>
-      <p className="muted">Set a later start for the remaining doses on this day.</p>
+      <p className="muted">Choose when the remaining doses can start. Any time on this day works, including the start of the medication window.</p>
       <form className="dialog-form" onSubmit={adjust}>
         <fieldset disabled={generating}>
           <ClinicTimeField label="Resume medications at" timezone={day.timezone} date={day.date} initial={adjusting.initial} step={60} />
