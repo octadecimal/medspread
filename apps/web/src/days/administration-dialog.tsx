@@ -168,13 +168,14 @@ function OutcomeForm({ history, mode, initialStatus, path, refresh, refreshing, 
   </form>;
 }
 
-export function AdministrationDialog({ patientName, selection, archived, close, refreshDay, updatingSchedule, onSaved, returnFocusId }: {
+export function AdministrationDialog({ patientName, selection, archived, close, refreshDay, updatingSchedule, onSaved, returnFocusId, keepScroll }: {
   patientName: string;
   selection: DoseDialogSelection; archived: boolean;
   close: () => void; refreshDay: () => void;
   updatingSchedule: boolean;
   onSaved: (outcome: AdministrationResult, replan: boolean) => boolean;
   returnFocusId?: string | undefined;
+  keepScroll?: boolean;
 }) {
   const path = '/doses/' + selection.id + '/events';
   const resource = useResource<AdministrationHistory | null>(path, null);
@@ -195,7 +196,7 @@ export function AdministrationDialog({ patientName, selection, archived, close, 
   const failure = resource.failure.get();
   const loading = resource.loading.get();
   return <DayDialog title={title} trigger={selection.trigger} close={finish} busy={working} restoreTrigger={restoreTrigger}
-    returnFocusId={returnFocusId}>
+    returnFocusId={returnFocusId} keepScroll={keepScroll}>
     {loading && <p role="status">Loading dose record…</p>}
     {failure && <LoadError message={failure} retry={resource.retry} />}
     {history && obligation && rules && <div className="administration">

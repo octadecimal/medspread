@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { DayPlan } from '@medspread/contracts';
 import { expect, type APIResponse, type Page } from '@playwright/test';
 import { test } from './patient-fixtures';
 import { openBusyToday } from './today-fixtures';
@@ -86,6 +87,85 @@ test('records outcomes from Today at phone width with the keyboard', async ({ pa
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.screenshot({ path: testInfo.outputPath('today-after-record-desktop.png'), fullPage: true });
+});
+
+test('opens rounds at the first round with work and stays there after recording', async ({ page, trackPatient }, testInfo) => {
+  await expect(await page.request.post('/api/auth/login', {
+    data: { username: 'test.doctor', password: 'test' },
+  })).toBeOK();
+  await expect(await page.request.put('/api/clinic-settings', {
+    data: { timezone: 'UTC', medicationWindow: { start: '08:00', end: '19:00' } },
+  })).toBeOK();
+  const { id, name, date } = await patientWithPastDoses(page);
+  trackPatient(id);
+  const { obligations, version } = await (await page.request.get('/api/patients/' + id + '/days/' + date)).json() as DayPlan;
+  const first = obligations.find(({ ordinal }) => ordinal === 1);
+  await expect(await page.request.post('/api/doses/' + first!.id + '/events', {
+    data: { expectedVersion: version, status: 'refused', idempotencyKey: randomUUID() },
+  })).toBeOK();
+  await page.setViewportSize({ width: 412, height: 915 });
+  await page.goto('/staff/rounds?date=' + date);
+
+  const action = page.getByRole('button', { name: new RegExp('^Record outcome for ' + name + ' .* Dose 2$') });
+  const round = page.locator('.rounds-page section').filter({ has: action });
+  const title = round.getByRole('heading');
+  await expect(page.getByText('Finished rounds')).toBeInViewport();
+  await expect(title).toBeInViewport();
+  await expect(action).toBeInViewport();
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  const label = await title.textContent();
+  await page.screenshot({ path: testInfo.outputPath('rounds-phone.png') });
+
+  await action.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Record outcome' });
+  await dialog.getByLabel('Outcome').selectOption('refused');
+  const kept = page.getByRole('region', { name: label!, exact: true }).getByRole('heading');
+  await dialog.getByRole('button', { name: 'Save outcome' }).press('Enter');
+  await expect(kept).toBeFocused();
+  await expect(kept).toBeInViewport();
+  await expect(page.getByRole('button', { name: new RegExp('^Record outcome for ' + name) })).toHaveCount(0);
+  await expect(page.getByText('Updating the remaining schedule…')).toHaveCount(0);
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(412);
+});
+
+test('keeps rounds still while a given dose updates the schedule', async ({ page, trackPatient }) => {
+  await expect(await page.request.post('/api/auth/login', {
+    data: { username: 'test.doctor', password: 'test' },
+  })).toBeOK();
+  await expect(await page.request.put('/api/clinic-settings', {
+    data: { timezone: 'UTC', medicationWindow: { start: '08:00', end: '19:00' } },
+  })).toBeOK();
+  const { id, name, date } = await patientWithPastDoses(page);
+  trackPatient(id);
+  // Hold the schedule update so the page can be measured while it runs.
+  let finish!: () => void;
+  const held = new Promise<void>((resolve) => { finish = resolve; });
+  await page.route('**/schedule-preview', async (route) => { await held; await route.continue(); });
+  await page.setViewportSize({ width: 412, height: 915 });
+  await page.goto('/staff/rounds?date=' + date);
+
+  const action = page.getByRole('button', { name: new RegExp('^Record outcome for ' + name + ' .* Dose 1$') });
+  const round = page.locator('.rounds-page section').filter({ has: action });
+  const label = (await round.getByRole('heading').textContent())!;
+  const title = page.getByRole('region', { name: label, exact: true }).getByRole('heading');
+  const before = (await title.boundingBox())!.y;
+  await action.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Record outcome' });
+  await dialog.getByRole('spinbutton', { name: 'Given at hour' }).fill('8');
+  await dialog.getByRole('spinbutton', { name: 'Given at minute' }).fill('0');
+  await dialog.getByLabel('Given at AM/PM').selectOption('AM');
+  await dialog.getByRole('button', { name: 'Save outcome' }).press('Enter');
+
+  const updates = page.getByRole('status', { name: 'Schedule updates' });
+  await expect(updates).toContainText('Updating the remaining schedule…');
+  await expect(title).toBeFocused();
+  expect((await title.boundingBox())!.y).toBe(before);
+  finish();
+  await expect(updates).not.toContainText('Updating the remaining schedule…');
+  await expect(page.getByRole('button', { name: 'Refresh rounds' })).toBeEnabled();
+  expect((await title.boundingBox())!.y).toBe(before);
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
 });
 
 test('folds Today at 412px so the next round stays in reach', async ({ page }, testInfo) => {
