@@ -4,9 +4,9 @@ import { DataSource, IsNull } from 'typeorm';
 import { readRecordedAdministrations } from '../administrations/administration.reads';
 import { onConnection } from '../database/connection-queue';
 import { PatientEntity } from '../patients/patient.entities';
-import { effectiveMedicationWindow, iso, localDateAt, meetingOccurrences } from '../scheduling/schedule-time';
+import { effectiveMedicationWindow, iso, localDateAt, meetingOccurrences, sameTimeZone } from '../scheduling/schedule-time';
 import { DayPlanEntity } from './day.entities';
-import { clinicSettings, readApprovedSchedule } from './days.service';
+import { clinicSettings, readApprovedSchedule, readScheduleDay } from './days.service';
 
 type MedicationItem = Extract<MyDayItem, { kind: 'medication' }>;
 
@@ -38,25 +38,31 @@ export class MyDayService {
       const date = localDateAt(Date.now(), timezone);
       const day = await manager.findOneBy(DayPlanEntity, { patientId, date });
       const plan = await readApprovedSchedule(manager, day, patient, timezone);
+      // Events stay visible while staff review the day. Its planned dose times don't leave the API.
+      const held = !plan && day && sameTimeZone(day.timezone, timezone) ? await readScheduleDay(manager, day) : null;
       const records = await readRecordedAdministrations(manager, patientId, date);
       const medications = new Map(records.map(({ id, medication, status, scheduledAt, occurredAt, ownerDate }) => [id, {
-        ...medicationItem(id, JSON.parse(medication) as RegimenMedication, status, scheduledAt, occurredAt),
+        // A delayed dose is still to be given, so only an approved plan below may say when.
+        ...medicationItem(id, JSON.parse(medication) as RegimenMedication, status,
+          status === 'delayed' ? null : scheduledAt, occurredAt),
         ...(status === 'given' && occurredAt && ownerDate !== date && { ownerDate }),
       }]));
       const items: MyDayItem[] = [];
 
       if (plan) {
-        const { meetings, obligations } = plan;
-        for (const { id, medication, status, currentPlannedAt } of obligations) {
+        for (const { id, medication, status, currentPlannedAt } of plan.obligations) {
           if (currentPlannedAt && (status === 'pending' || status === 'delayed' || status === 'cancelled')) {
             const window = status === 'cancelled' ? null
               : effectiveMedicationWindow(plan, medication.rules.allowedWindows, Date.parse(currentPlannedAt));
             medications.set(id, medicationItem(id, medication, status, currentPlannedAt, null, window ? iso(window.end) : null));
           }
         }
-        for (const meeting of meetings) {
+      }
+      const events = plan ?? held;
+      if (events) {
+        for (const meeting of events.meetings) {
           const { name, durationMinutes } = meeting.rules;
-          for (const { itemId, epochMilliseconds } of meetingOccurrences(plan, meeting)) {
+          for (const { itemId, epochMilliseconds } of meetingOccurrences(events, meeting)) {
             items.push({ kind: 'meeting', id: itemId, name, scheduledAt: iso(epochMilliseconds), durationMinutes });
           }
         }
@@ -68,6 +74,7 @@ export class MyDayService {
         ...(day && { dayId: day.id }),
         date, timezone,
         scheduleStatus: plan ? 'approved' : 'unavailable',
+        ...(held && { unavailableReason: 'staff-updating' }),
         items,
       };
     });
