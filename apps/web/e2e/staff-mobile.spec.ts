@@ -98,7 +98,7 @@ test('opens rounds at the first round with work and stays there after recording'
   const { id, name, date } = await patientWithPastDoses(page);
   trackPatient(id);
   const { obligations, version } = await (await page.request.get('/api/patients/' + id + '/days/' + date)).json() as DayPlan;
-  const [first] = obligations.toSorted((left, right) => left.ordinal - right.ordinal);
+  const first = obligations.find(({ ordinal }) => ordinal === 1);
   await expect(await page.request.post('/api/doses/' + first!.id + '/events', {
     data: { expectedVersion: version, status: 'refused', idempotencyKey: randomUUID() },
   })).toBeOK();
