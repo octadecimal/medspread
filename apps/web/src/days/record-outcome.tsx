@@ -47,11 +47,12 @@ export function RecordOutcome({ selected, date, refresh, setLocked, lockWhileOpe
   const retry = schedule.failure && !schedule.failure.fullDayRetry
     && (!schedule.failure.result || schedule.failure.result.status === 'search-limit');
   const recalculateAll = !retry && (!schedule.failure?.administrationScoped || schedule.failure.fullDayRetry);
+  const updating = 'Updating the remaining schedule…';
   return <>
     <div role="status" aria-label="Schedule updates" className="schedule-toast">
-      {schedule.notice && <div>{schedule.notice.message}</div>}
+      {keepScroll && schedule.busy ? <div>{updating}</div> : schedule.notice && <div>{schedule.notice.message}</div>}
     </div>
-    {schedule.busy && <p role="status">Updating the remaining schedule…</p>}
+    {!keepScroll && schedule.busy && <p role="status">{updating}</p>}
     {!open && day && !schedule.busy && (day.scheduleStatus === 'needs-review' || schedule.failure) &&
       <section className="day-notice" aria-label="Schedule update">
         <p role="alert"><strong>{patient.name} · Schedule needs review.</strong></p>

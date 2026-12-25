@@ -86,6 +86,7 @@ function RoundsForDate({ date, timezone, tools, locked, setLocked }: {
   // The dose whose dialog is open. Its button stays enabled so that cancelling can return focus to it.
   const [dialogDose, setDialogDose] = useState('');
   const savedUnder = useRef('');
+  useEffect(() => { if (!locked) setDialogDose(''); }, [locked]);
   // What had an outcome when the page opened. Only that folds away, so nothing moves while staff work.
   const [opened, setOpened] = useState<{ rounds: Set<string>; doses: Set<string> }>();
   const loading = roster.loading.get() || summaries.loading.get();
@@ -101,6 +102,17 @@ function RoundsForDate({ date, timezone, tools, locked, setLocked }: {
       doses: new Set(times.flatMap(([, { rows }]) => rows).filter(({ dose }) => !outstanding(dose.status)).map(doseKey)),
     });
   }
+  // A round or dose that gets work again stays unfolded after it is recorded.
+  if (opened) {
+    const rounds = times.filter(([key, { rows }]) => opened.rounds.has(key) && rows.some(({ dose }) => outstanding(dose.status)));
+    const doses = times.flatMap(([, { rows }]) => rows).filter((row) => outstanding(row.dose.status) && opened.doses.has(doseKey(row)));
+    if (rounds.length || doses.length) {
+      const next = { rounds: new Set(opened.rounds), doses: new Set(opened.doses) };
+      for (const [key] of rounds) next.rounds.delete(key);
+      for (const row of doses) next.doses.delete(doseKey(row));
+      setOpened(next);
+    }
+  }
   const finished = times.filter(([key, { rows }]) => opened?.rounds.has(key) && rows.every(({ dose }) => !outstanding(dose.status)));
   const current = times.filter((round) => !finished.includes(round));
   const allRecorded = finished.length > 0 && !current.length && !issues.length
@@ -108,9 +120,11 @@ function RoundsForDate({ date, timezone, tools, locked, setLocked }: {
 
   // A save can take the recorded dose's whole section away, and focus with it.
   useLayoutEffect(() => {
-    if (!savedUnder.current || document.getElementById(savedUnder.current)) return;
+    if (!savedUnder.current) return;
+    const section = document.getElementById(savedUnder.current);
+    if (section && !section.closest('details:not([open])')) return;
     savedUnder.current = '';
-    if (document.activeElement === document.body) {
+    if (document.activeElement === document.body || document.activeElement === section) {
       document.getElementById('dose-checklist-heading')?.focus({ preventScroll: true });
     }
   });
@@ -201,7 +215,7 @@ function RoundsForDate({ date, timezone, tools, locked, setLocked }: {
       : opened && <>
         {allRecorded && <p className="card rounds-all" role="status">Every planned dose on this date has an outcome.</p>}
         {finished.length > 0 && <details className="card rounds-finished">
-          <summary><b>Finished rounds</b> · {finished.length}<span>{finishedRange()}</span></summary>
+          <summary><b>Finished rounds</b> · {finished.length}<span className="sr-only">, </span><span>{finishedRange()}</span></summary>
           {finished.map((round) => renderRound(round, true))}
         </details>}
         {current.map((round) => renderRound(round, false))}
@@ -227,7 +241,10 @@ export function MedicationRounds() {
   const [params, setParams] = useSearchParams();
   const settings = useClinicSettings();
   const timezone = settings.data.get({ noproxy: true })?.timezone;
-  const date = params.get('date') ?? (timezone ? clinicDate(timezone, new Date()) : '');
+  // Without a date in the address, keep the one the page opened with past midnight.
+  const [openedDate, setOpenedDate] = useState('');
+  if (!openedDate && timezone) setOpenedDate(clinicDate(timezone, new Date()));
+  const date = params.get('date') ?? openedDate;
   const [locked, setLocked] = useState(false);
   const [tools, setTools] = useState<HTMLDivElement | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);

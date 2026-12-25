@@ -297,7 +297,7 @@ it('folds finished rounds into one closed row and finished doses inside an unfin
   const summary = await screen.findByText('Finished rounds');
   const fold = summary.closest('details')!;
   expect(fold.open).toBe(false);
-  expect(fold.querySelector('summary')!.textContent).toBe('Finished rounds · 26:00 AM to 10:00 AM');
+  expect(fold.querySelector('summary')!.textContent).toBe('Finished rounds · 2, 6:00 AM to 10:00 AM');
   expect(within(fold).getAllByRole('heading').map((heading) => heading.textContent)).toEqual(['6:00 AM', '10:00 AM']);
   expect(within(fold).getAllByText('1 dose')).toHaveLength(2);
   expect(visibleRounds()).toEqual(['7:00 AM', '8:00 AM', '12:00 PM']);
@@ -325,7 +325,7 @@ it.each([
   render(<MemoryRouter initialEntries={[entry]}><App /></MemoryRouter>);
   expect(await screen.findByText('Every planned dose on this date has an outcome.')).toBeTruthy();
   expect(screen.getByText('Finished rounds').closest('details')!.querySelector('summary')!.textContent)
-    .toBe('Finished rounds · 18:00 AM');
+    .toBe('Finished rounds · 1, 8:00 AM');
   expect(visibleRounds()).toEqual([]);
 });
 
@@ -360,4 +360,120 @@ it('keeps a round finished during the visit in place and focuses its heading', a
   expect(eight.closest('.rounds-finished')).toBeNull();
   // Only what was finished when the page opened stays folded.
   expect(eight.querySelector('details')!.textContent).not.toContain('Amara');
+});
+
+// One or more of Amara's days on their own, with whatever writes the test needs.
+function setupAmara(
+  getDay: () => DayPlan, handle?: (path: string, options?: RequestInit) => Response | Promise<Response> | undefined,
+  entry = roundsPage, patients = roster.slice(0, 1),
+) {
+  const request = vi.fn<typeof fetch>(async (input, options) => {
+    const path = String(input);
+    if (path === '/api/clinic-settings') return Response.json(clinic);
+    if (path === '/api/patients') return Response.json(patients);
+    if (path.startsWith('/api/patient-day-summaries?')) return Response.json([{ patientId: 'amara', day: getDay() }]);
+    const handled = await handle?.(path, options);
+    if (handled) return handled;
+    if (path === '/api/patients/amara/days/' + date) return Response.json(getDay());
+    if (path.startsWith('/api/doses/')) return Response.json({
+      ownerDay: getDay(), obligation: getDay().obligations[0]!, latestEventId: null, effectiveEventId: null,
+      receivingDays: [], events: [],
+    } satisfies AdministrationHistory);
+    return Response.json(path === '/api/staff/requests' ? [] : {});
+  });
+  stubSignedInFetch(request);
+  render(<MemoryRouter initialEntries={[entry]}><App /></MemoryRouter>);
+  return { request, user: userEvent.setup() };
+}
+
+const recordName = (ordinal = 'First') => ({ name: 'Record outcome for Amara · ' + ordinal + ' tablet · Dose 1' });
+const everyDose = 'Every planned dose on this date has an outcome.';
+
+it('disables a cancelled dose again while a recalculation runs', async () => {
+  const day: DayPlan = { ...amara, scheduleStatus: 'needs-review', obligations: [first] };
+  const { user } = setupAmara(() => day, (path) => path === '/api/days/day-amara/schedule-preview'
+    ? new Promise<Response>(() => undefined) : undefined);
+  const button = await screen.findByRole<HTMLButtonElement>('button', recordName());
+  await user.click(button);
+  await user.click(await screen.findByRole('button', { name: 'Close' }));
+  await user.click(await screen.findByRole('button', { name: 'Recalculate all remaining doses' }));
+  await screen.findByText('Updating the remaining schedule…');
+  expect(button.disabled).toBe(true);
+});
+
+it('keeps a round that a refresh reopened in place after it is recorded', async () => {
+  let day: DayPlan = { ...amara, obligations: [given('First', '16:00'), next] };
+  const { user } = setupAmara(() => day, (path, options) => {
+    if (path !== '/api/doses/First/events' || options?.method !== 'POST') return undefined;
+    day = { ...day, version: 5, obligations: [{ ...first, status: 'given' }, next] };
+    return Response.json({
+      event: { id: 'event', status: 'given', occurredAt: date + 'T17:00:00Z', receivingDate: date },
+      obligation: day.obligations[0], ownerDayVersion: 5, scheduleStatusBeforeRecord: 'approved',
+    });
+  });
+  await screen.findByText('Finished rounds');
+  day = { ...day, version: 4, obligations: [first, next] };
+  await user.click(screen.getByRole('button', { name: 'Refresh rounds' }));
+  await user.click(await screen.findByRole('button', recordName()));
+  await user.click(await within(await screen.findByRole('dialog')).findByRole('button', { name: 'Save outcome' }));
+  await screen.findByText('Given');
+  const eight = screen.getByRole('region', { name: '8:00 AM' });
+  expect(eight.closest('.rounds-finished')).toBeNull();
+  expect(screen.queryByText('Finished rounds')).toBeNull();
+});
+
+it('leaves a round with only a delayed dose unfolded', async () => {
+  setupAmara(() => ({ ...amara, obligations: [{ ...first, status: 'delayed' }] }));
+  expect((await screen.findByRole('region', { name: '8:00 AM' })).querySelector('details')).toBeNull();
+  expect(screen.queryByText('Finished rounds')).toBeNull();
+  expect(screen.queryByText(everyDose)).toBeNull();
+});
+
+it.each([
+  { scenario: 'a patient has no schedule', obligations: [given('First', '16:00')], patients: roster.slice(0, 2) },
+  { scenario: 'an unscheduled dose has no outcome', obligations: [given('First', '16:00'), dose('Extra', null)], patients: roster.slice(0, 1) },
+])('does not say every dose has an outcome when $scenario', async ({ obligations, patients }) => {
+  setupAmara(() => ({ ...amara, obligations }), undefined, roundsPage, patients);
+  await screen.findByText('Finished rounds');
+  expect(screen.queryByText(everyDose)).toBeNull();
+});
+
+it('focuses the page heading when saving takes the section away', async () => {
+  let day: DayPlan = { ...amara, obligations: [first, next] };
+  const { user } = setupAmara(() => day, (path, options) => {
+    if (path !== '/api/doses/First/events' || options?.method !== 'POST') return undefined;
+    day = { ...day, version: 4, obligations: [next] };
+    return Response.json({
+      event: { id: 'event', status: 'given', occurredAt: date + 'T17:00:00Z', receivingDate: date },
+      obligation: { ...first, status: 'given' }, ownerDayVersion: 4, scheduleStatusBeforeRecord: 'approved',
+    });
+  });
+  await user.click(await screen.findByRole('button', recordName()));
+  await user.click(await within(await screen.findByRole('dialog')).findByRole('button', { name: 'Save outcome' }));
+  await waitFor(() => expect(screen.queryByRole('region', { name: '8:00 AM' })).toBeNull());
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 })));
+});
+
+it('keeps both rounds of a repeated hour apart', async () => {
+  const repeated = '2026-11-01';
+  setupAmara(() => ({ ...amara, date: repeated, obligations: [
+    { ...first, currentPlannedAt: repeated + 'T08:30:00Z', status: 'given' },
+    { ...next, currentPlannedAt: repeated + 'T09:30:00Z' },
+  ] }), undefined, '/staff/rounds?date=' + repeated);
+  await screen.findByText('Finished rounds');
+  const times = [...document.querySelectorAll('.rounds-page h2 time')];
+  expect(times.map((time) => time.getAttribute('datetime')))
+    .toEqual([repeated + 'T08:30:00.000Z', repeated + 'T09:30:00.000Z']);
+  expect(new Set(times.map((time) => time.textContent)).size).toBe(2);
+});
+
+it('keeps the date the page opened with after midnight', async () => {
+  vi.setSystemTime(new Date('2026-11-25T07:59:00Z'));
+  const { user, request } = setupAmara(() => ({ ...amara, obligations: [first] }), undefined, '/staff/rounds');
+  const button = await screen.findByRole('button', recordName());
+  vi.setSystemTime(new Date('2026-11-25T08:01:00Z'));
+  await user.click(button);
+  await screen.findByRole('dialog');
+  expect(screen.getByLabelText<HTMLInputElement>('Clinic date').value).toBe(date);
+  expect(request.mock.calls.some(([url]) => String(url).includes('2026-11-25'))).toBe(false);
 });

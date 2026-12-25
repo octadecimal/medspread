@@ -128,6 +128,45 @@ test('opens rounds at the first round with work and stays there after recording'
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(412);
 });
 
+test('keeps rounds still while a given dose updates the schedule', async ({ page, trackPatient }) => {
+  await expect(await page.request.post('/api/auth/login', {
+    data: { username: 'test.doctor', password: 'test' },
+  })).toBeOK();
+  await expect(await page.request.put('/api/clinic-settings', {
+    data: { timezone: 'UTC', medicationWindow: { start: '08:00', end: '19:00' } },
+  })).toBeOK();
+  const { id, name, date } = await patientWithPastDoses(page);
+  trackPatient(id);
+  // Hold the schedule update so the page can be measured while it runs.
+  let finish!: () => void;
+  const held = new Promise<void>((resolve) => { finish = resolve; });
+  await page.route('**/schedule-preview', async (route) => { await held; await route.continue(); });
+  await page.setViewportSize({ width: 412, height: 915 });
+  await page.goto('/staff/rounds?date=' + date);
+
+  const action = page.getByRole('button', { name: new RegExp('^Record outcome for ' + name + ' .* Dose 1$') });
+  const round = page.locator('.rounds-page section').filter({ has: action });
+  const label = (await round.getByRole('heading').textContent())!;
+  const title = page.getByRole('region', { name: label, exact: true }).getByRole('heading');
+  const before = (await title.boundingBox())!.y;
+  await action.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Record outcome' });
+  await dialog.getByRole('spinbutton', { name: 'Given at hour' }).fill('8');
+  await dialog.getByRole('spinbutton', { name: 'Given at minute' }).fill('0');
+  await dialog.getByLabel('Given at AM/PM').selectOption('AM');
+  await dialog.getByRole('button', { name: 'Save outcome' }).press('Enter');
+
+  const updates = page.getByRole('status', { name: 'Schedule updates' });
+  await expect(updates).toContainText('Updating the remaining schedule…');
+  await expect(title).toBeFocused();
+  expect((await title.boundingBox())!.y).toBe(before);
+  finish();
+  await expect(updates).not.toContainText('Updating the remaining schedule…');
+  await expect(page.getByRole('button', { name: 'Refresh rounds' })).toBeEnabled();
+  expect((await title.boundingBox())!.y).toBe(before);
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+});
+
 test('staff navigation groups workflow routes and keeps the More account reachable on a narrow screen', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 360 });
   await expect(await page.request.post('/api/auth/login', {

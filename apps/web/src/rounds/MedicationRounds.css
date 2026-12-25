@@ -78,6 +78,7 @@
 .rounds-page .rounds-tools {
   display: flex;
   align-items: end;
+  flex-wrap: wrap;
   justify-content: space-between;
   gap: .75rem;
 }
@@ -139,7 +140,7 @@
   font-weight: 650;
 }
 
-.rounds-page .rounds-finished > summary > span {
+.rounds-page .rounds-finished > summary > span:not(.sr-only) {
   margin-left: auto;
   font-size: .875rem;
 }
@@ -179,7 +180,7 @@
 }
 
 @media (max-width: 40rem) {
-  .rounds-page .rounds-finished > summary > span {
+  .rounds-page .rounds-finished > summary > span:not(.sr-only) {
     flex-basis: 100%;
     padding-left: 1.25rem;
   }
