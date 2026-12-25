@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -113,17 +113,26 @@ it.each([
   ['is an alias of the clinic’s', () => Response.json({ timezone: 'US/Pacific' }), false],
   ['differs from the clinic’s', () => Response.json({ timezone: 'America/New_York' }), true],
   ['cannot be compared because settings failed', () => Response.json({ message: 'Unavailable.' }, { status: 503 }), true],
-  ['cannot be compared while settings load', () => new Promise<Response>(() => {}), true],
 ] as const)('handles a group timezone that %s on a chosen date', async (_, settings, shown) => {
-  const fetch = vi.fn<typeof globalThis.fetch>(async (input) => {
-    if (input === '/api/clinic-settings') return settings();
+  let settle = () => {};
+  const held = new Promise<void>((resolve) => { settle = resolve; });
+  stubSignedInFetch(async (input) => {
+    if (input === '/api/clinic-settings') {
+      await held;
+      return settings();
+    }
     if (input === '/api/staff/groups?date=' + date) return Response.json([session]);
     return Response.json([]);
   });
-  stubSignedInFetch(fetch);
   render(<MemoryRouter initialEntries={['/staff/groups?date=' + date]}><App /></MemoryRouter>);
   const summary = (await screen.findByText('9:00 AM')).closest('summary')!;
-  await waitFor(() => expect(fetch.mock.calls.some(([url]) => url === '/api/clinic-settings')).toBe(true));
-  await waitFor(() => expect(summary.textContent.includes(timezone)).toBe(shown));
+  // Still loading, so the group keeps its timezone line.
+  expect(summary.textContent).toContain(timezone);
+  // Let the released response and the state it causes reach the page before reading it.
+  await act(async () => {
+    settle();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  });
+  expect(summary.textContent.includes(timezone)).toBe(shown);
   expect(summary.textContent).toContain('45 min');
 });

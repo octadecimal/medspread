@@ -197,3 +197,19 @@ it('retries the reviewed proposal after a failed apply and retires it on conflic
   expect(dialog.queryByRole('table')).toBeNull();
   expect(update).not.toHaveBeenCalled();
 });
+
+it.each([
+  ['08:30:30', '+1 h 59 min'],
+  ['10:29:30', '+<1 min'],
+  ['10:30:30', '−<1 min'],
+])('compares a slot planned at %s in whole minutes', async (planned, change) => {
+  const at = date + 'T' + planned + 'Z';
+  const { user } = setup({ ...result, assignments: [{ ...result.assignments[0]!, previousAt: at }] },
+    { ...day, obligations: [{ ...day.obligations[0]!, currentPlannedAt: at }] });
+  await user.click(screen.getByRole('button', { name: 'Try a change' }));
+  const dialog = within(screen.getByRole('dialog'));
+  await user.selectOptions(dialog.getByRole('combobox', { name: 'Move event' }), 'group');
+  await user.click(dialog.getByRole('button', { name: 'Preview schedule' }));
+  const row = within(await dialog.findByRole('table')).getByRole('row', { name: /Practice tablet/ });
+  expect(row.textContent).toContain(change);
+});

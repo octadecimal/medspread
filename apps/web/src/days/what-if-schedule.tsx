@@ -16,7 +16,8 @@ const doseName = ({ medication, ordinal }: Immutable<DayPlan['obligations'][numb
 function changeLabel(from: number, to: number) {
   if (!Number.isFinite(from)) return 'New';
   if (from === to) return 'No change';
-  const minutes = Math.abs(to - from) / 60000;
+  // Whole minutes. A shorter real difference reads as "<1 min", never as no change.
+  const minutes = Math.floor(Math.abs(to - from) / 60000);
   return (to > from ? '+' : '−') + formatDuration(minutes);
 }
 
