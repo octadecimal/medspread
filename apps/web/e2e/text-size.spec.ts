@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
+import { openBusyToday } from './today-fixtures';
 
 for (const hasTouch of [true, false]) {
   test.describe(hasTouch ? 'touch' : 'mouse', () => {
@@ -116,6 +117,33 @@ test('text size updates immediately and stays on the device across reloads and a
   await page.reload();
   await expect(heading).toHaveCSS('font-size', '30px');
 });
+
+for (const size of ['small', 'large'] as const) {
+  test('keeps the folded Today readable at ' + size + ' text', async ({ page }, testInfo) => {
+    await page.addInitScript((value) => localStorage.setItem('medspread:text-size', value), size);
+    for (const width of [412, 320]) {
+      await page.setViewportSize({ width, height: 800 });
+      const { day, attention, upcoming } = await openBusyToday(page, { crowded: true });
+      await expect(page.locator('html')).toHaveCSS('font-size', size === 'large' ? '20px' : '16px');
+      await day.getByRole('button', { name: 'Show day chart' }).click();
+      await attention.getByRole('button', { name: /^Show 3 more patients/ }).click();
+      await expect(upcoming.getByRole('listitem')).toHaveCount(7);
+      await expect(attention).toContainText('1 dose can’t fit');
+      await page.screenshot({ path: testInfo.outputPath('today-' + size + '-text-' + width + '.png'), fullPage: true });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+      // Nothing in a row is squeezed or pushed past the card.
+      const card = (await attention.boundingBox())!;
+      for (const part of await attention.locator('.today-person > *').all()) {
+        const box = (await part.boundingBox())!;
+        expect(box.x + box.width).toBeLessThanOrEqual(card.x + card.width + .5);
+      }
+      for (const name of await attention.locator('.today-who').all()) expect((await name.boundingBox())!.width).toBeGreaterThan(120);
+      for (const avatar of await attention.locator('.today-person > .today-avatar').all()) {
+        expect((await avatar.boundingBox())!.width).toBe(34);
+      }
+    }
+  });
+}
 
 test('keeps an explicit choice through logout and sign-in when storage is blocked', async ({ page }) => {
   await page.addInitScript(() => {

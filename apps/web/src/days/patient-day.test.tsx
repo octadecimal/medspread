@@ -55,7 +55,7 @@ function setup(handler: (path: string, options?: RequestInit) => Response | Prom
   });
   stubSignedInFetch(request);
   render(<MemoryRouter initialEntries={['/patients']}><App /></MemoryRouter>);
-  return { user, request, open: async () => user.click(await screen.findByRole('link', { name: 'Example patient' })) };
+  return { user, request, open: async () => user.click(await screen.findByRole('link', { name: /^Example patient/ })) };
 }
 
 it('does not clear a stored regimen start when editing visible medication details', async () => {

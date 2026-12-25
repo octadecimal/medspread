@@ -205,6 +205,7 @@ for (const [device, viewport] of [
       const day = page.getByRole('region', { name: 'Clinic day' });
       const attention = page.getByRole('region', { name: 'Needs attention' });
       const upcoming = page.getByRole('region', { name: 'Coming up' });
+      if (phone) await day.getByRole('button', { name: 'Show day chart' }).click();
       await expect(day.getByRole('img')).toHaveAccessibleName(/9 timed doses, 3 past planned time, 6 pending/);
       await expect(day).toContainText('10:00 AM next round · 3 doses');
       await expect(attention.getByRole('link')).toHaveCount(3);
@@ -216,11 +217,44 @@ for (const [device, viewport] of [
           name: `Record · ${name} · ${medication.name} · Dose 1 · 8:00 AM`, exact: true,
         })).toBeVisible();
       }
-      await expect(upcoming.getByRole('listitem')).toHaveCount(6);
+      // Phones show only the next round.
+      await expect(upcoming.getByRole('listitem')).toHaveCount(phone ? 3 : 6);
       await expect(page.getByRole('link', { name: 'Open yesterday’s rounds' })).toBeVisible();
       await expect(page.getByText(request.message)).toBeVisible();
       await checkAccessibility(page);
       await expect(page.getByRole('link', { name: 'Medication rounds' })).toBeInViewport({ ratio: 1 });
+    });
+
+    test('staff Patients list accessibility', async ({ page }) => {
+      await login(page, 'test.doctor');
+      await page.clock.setFixedTime(now);
+      const patients: Patient[] = ['Alex Example', 'Taylor Example', 'Sam Archived'].map((name, i) => ({
+        name, id: String(i), username: name.toLowerCase().replace(' ', '.'), version: 1,
+        archivedAt: i === 2 ? date + 'T00:00:00Z' : null, medicationWindow: null,
+      }));
+      const summaries: PatientDaySummary[] = [
+        { patientId: '0', day: {
+          date, timezone: 'UTC', scheduleStatus: 'approved', needsRefresh: false,
+          receivedAdministrations: [], scheduledCarryovers: [],
+          obligations: ['08', '14'].map((hour, i) => ({
+            id: 'dose-' + hour, ordinal: i + 1, status: 'pending', currentPlannedAt: date + 'T' + hour + ':00:00Z',
+            medication: { rules: medication },
+          })),
+        } },
+        { patientId: '1', issue: 'No schedule yet' },
+      ];
+      await page.route('/api/clinic-settings', (route) => route.fulfill({
+        json: { timezone: 'UTC', medicationWindow: { start: '08:00', end: '18:00' } } satisfies ClinicSettings,
+      }));
+      await page.route('/api/patients', (route) => route.fulfill({ json: patients }));
+      await page.route('/api/patient-day-summaries?date=' + date, (route) => route.fulfill({ json: summaries }));
+      await page.goto('/patients');
+      const active = page.getByRole('list', { name: 'Active patients' });
+      await expect(active.getByRole('link', { name: /^Alex Example 0 of 2 given 1 past planned time/ })).toBeVisible();
+      await checkAccessibility(page);
+      await page.getByRole('searchbox', { name: 'Find a patient' }).fill('.ar');
+      await expect(page.getByRole('link', { name: /^Sam Archived sam\.archived Archived/ })).toBeVisible();
+      await checkAccessibility(page);
     });
 
     test('staff More accessibility and appearance', async ({ page }) => {
