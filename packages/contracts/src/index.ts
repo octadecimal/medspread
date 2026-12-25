@@ -376,6 +376,8 @@ export type DaySummary = Pick<DayPlan, 'date' | 'timezone' | 'scheduleStatus' | 
   obligations: DaySummaryObligation[];
   scheduledCarryovers: { obligation: DaySummaryObligation }[];
   receivedAdministrations: Pick<ReceivedAdministration, 'obligationId'>[];
+  /** Why the last attempt to schedule this version of the day failed. */
+  scheduleCause?: string;
 };
 
 export type PatientDaySummary = { patientId: string } & (

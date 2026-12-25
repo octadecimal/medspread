@@ -768,3 +768,28 @@ it('benchmarks 20 medications, 60 administrations and 48 slots while serving HTT
     expect(times[2]! - times[1]!).toBeGreaterThanOrEqual(90 * 60_000);
   }
 }, 15000);
+
+it('gives staff the first cause from the last failed attempt on the current version, leaving trials out', async () => {
+  // Three doses 4 h apart can't fit two hours.
+  const { day, path } = await setup([{ ...medicationInput, requiredCount: 3, minIntervalMinutes: 240 }]);
+  const summaries = '/api/patient-day-summaries?date=' + date;
+  const cause = async () => (await api.get(summaries).expect(200)).body[0].day.scheduleCause as string | undefined;
+  const expected = expect.stringContaining('Fictional A needs 4 h between doses.');
+  expect(await cause()).toBeUndefined();
+
+  const trial = await preview(day, { ...write(day.version), scheduleFrom: date + 'T09:00:00Z', overrides: {} });
+  expect(trial).toMatchObject({ result: { status: 'infeasible' } });
+  expect(await cause()).toBeUndefined();
+
+  await preview(day, { ...write(day.version), scheduleFrom: date + 'T09:00:00Z' });
+  expect(await cause()).toEqual(expected);
+
+  const { body: patient } = await api.get(path).expect(200);
+  const patientSession = request.agent(app.getHttpServer());
+  await patientSession.post('/api/auth/login').send({ username: patient.username, password: 'test' }).expect(200);
+  await patientSession.get(summaries).expect(403);
+  await request(app.getHttpServer()).get(summaries).expect(401);
+
+  await api.put(path + '/days/' + date).send({ ...write(day.version), kind: 'window', value: { start: '08:00', end: '11:00' } }).expect(200);
+  expect(await cause()).toBeUndefined();
+});

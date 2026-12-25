@@ -193,6 +193,22 @@ export async function readDay(manager: EntityManager, day: DayPlanEntity, patien
   };
 }
 
+// The first cause from the last failed attempt at each unapproved day's current version. A preview with
+// trial changes tests times nobody has saved, so it says nothing about the day.
+async function readScheduleCauses(manager: EntityManager, date: string) {
+  const rows = await manager.query(`
+    SELECT proposal.day_id AS dayId, json_extract(proposal.result, '$.conflicts[0].message') AS cause
+    FROM schedule_proposal proposal
+    JOIN day_plan day ON day.id = proposal.day_id
+    WHERE day.date = ? AND day.schedule_status <> 'approved' AND proposal.overrides IS NULL
+      AND json_extract(proposal.result, '$.status') IN ('infeasible', 'context-required', 'search-limit')
+      AND json_extract(proposal.result, '$.inputVersion') = day.version
+    ORDER BY proposal.created_at, proposal.rowid
+  `, [date]) as { dayId: string; cause: string | null }[];
+  // Later attempts replace earlier ones.
+  return new Map(rows.map(({ dayId, cause }) => [dayId, cause]));
+}
+
 function readSummaryObligations(manager: EntityManager, date: string, patientId?: string) {
   const validMedication = 'CASE WHEN json_valid(dose.medication) THEN dose.medication END';
   const query = manager.createQueryBuilder(DoseObligationEntity, 'dose')
@@ -360,6 +376,7 @@ export class DaysService {
       const clinic = await clinicSettings(manager);
       const dosesByDay = Map.groupBy(await readSummaryObligations(manager, date, patientId), (dose) => dose.dayId);
       const receivedByPatient = Map.groupBy(await readReceivedAdministrationIds(manager, date, patientId), (event) => event.patientId);
+      const causes = await readScheduleCauses(manager, date);
       const summaries: PatientDaySummary[] = [];
       for (const patient of patients) {
         const day = byPatient.get(patient.id);
@@ -380,9 +397,11 @@ export class DaysService {
             if (typeof name !== 'string' || typeof strengthForm !== 'string') throw new Error('Invalid medication snapshot.');
             return { id, ordinal, status, currentPlannedAt, medication: { rules: { name, strengthForm } } };
           });
+          const cause = causes.get(day.id);
           summaries.push({
             patientId: patient.id,
             day: {
+              ...(cause && { scheduleCause: cause }),
               date, timezone: day.timezone, scheduleStatus: day.scheduleStatus,
               needsRefresh: Boolean(window || medications.length || meetings.length),
               obligations,
