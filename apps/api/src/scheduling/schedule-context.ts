@@ -43,7 +43,9 @@ export function effectiveCarryover(owner: RegimenMedication, receiving: RegimenM
   };
 }
 
-export function pairMinimum(a: RegimenMedication, b: RegimenMedication) {
+type Separated = Pick<RegimenMedication, 'medicationId' | 'rules'>;
+
+export function pairMinimum(a: Separated, b: Separated) {
   const fromA = a.rules.separations.find((rule) => rule.medicationId === b.medicationId)?.minimumMinutes ?? 0;
   const fromB = b.rules.separations.find((rule) => rule.medicationId === a.medicationId)?.minimumMinutes ?? 0;
   return Math.max(fromA, fromB);

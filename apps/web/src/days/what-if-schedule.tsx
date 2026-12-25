@@ -149,12 +149,11 @@ export function WhatIfSchedule({ day, trigger, initialResume, close, refresh, up
     if (missingTime || (!resume && !meetingId && !doseId)) return;
     const draft: Draft = {};
     if (resume) draft.scheduleFrom = scheduleFrom;
-    if (meetingId || doseId) {
-      draft.overrides = {
-        ...(meetingId && { meeting: { assignmentId: meetingId, startTime } }),
-        ...(doseId && { pin: { obligationId: doseId, pinnedAt } }),
-      };
-    }
+    // Sent even when empty, so the server knows this preview is a trial.
+    draft.overrides = {
+      ...(meetingId && { meeting: { assignmentId: meetingId, startTime } }),
+      ...(doseId && { pin: { obligationId: doseId, pinnedAt } }),
+    };
     const proposal = await write.submit<ScheduleProposal>(path + '/schedule-preview', 'POST', { ...draft, expectedVersion: base.version });
     if (proposal && isCurrent(base.id, base.version)) setPreview({ proposal, draft });
   }
