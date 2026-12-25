@@ -214,7 +214,8 @@ const Schedule = memo(function Schedule({ day, now, selectedTarget }: {
         {/* During a review the spread would count a day's doses as none, so it needs a dose with a time. */}
         {(!reviewing || doses.some(dose => Number.isFinite(dose.when))) &&
           <DaySpread date={date} timezone={timezone} window={{ start: '00:00', end: '23:59' }}
-            doses={doses} events={events} now={today ? now : undefined} />}
+            doses={reviewing ? doses.filter(dose => Number.isFinite(dose.when)) : doses}
+            events={events} now={today ? now : undefined} />}
         <DayRail entries={entries} now={now} nowLabel={today ? plannedTime(new Date(now).toISOString(), date, timezone) : undefined} />
       </> : <p className="muted">No items to display.</p>}
     </div>
