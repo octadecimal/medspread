@@ -2,8 +2,8 @@ import { useLayoutEffect, useRef, type ReactNode } from 'react';
 
 export type DialogTrigger = { trigger: HTMLElement };
 
-export function DayDialog({ title, trigger, close, busy = false, restoreTrigger, returnFocusId = 'dose-checklist-heading', children }: DialogTrigger & {
-  title: string; close: () => void; busy?: boolean; restoreTrigger?: () => boolean; returnFocusId?: string | undefined; children: ReactNode;
+export function DayDialog({ title, trigger, close, busy = false, restoreTrigger, returnFocusId = 'dose-checklist-heading', keepScroll = false, children }: DialogTrigger & {
+  title: string; close: () => void; busy?: boolean; restoreTrigger?: () => boolean; returnFocusId?: string | undefined; keepScroll?: boolean | undefined; children: ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -13,9 +13,9 @@ export function DayDialog({ title, trigger, close, busy = false, restoreTrigger,
     return () => {
       node.close();
       if ((restoreTrigger?.() ?? true) && trigger.isConnected && !trigger.matches(':disabled')) trigger.focus();
-      else document.getElementById(returnFocusId)?.focus();
+      else document.getElementById(returnFocusId)?.focus({ preventScroll: keepScroll });
     };
-  }, [trigger, restoreTrigger, returnFocusId]);
+  }, [trigger, restoreTrigger, returnFocusId, keepScroll]);
   useLayoutEffect(() => { heading.current?.focus(); }, [title]);
   return <dialog ref={dialog} className="day-dialog" aria-labelledby="day-dialog-title"
     onCancel={(event) => { event.preventDefault(); if (!busy) close(); }}>
