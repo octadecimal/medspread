@@ -159,7 +159,8 @@ Rules:
 A patient whose schedule is first made after the medication window opens now
 gets one. The API run plans the whole day for a patient who had a generated
 schedule the day before and otherwise plans from the current time, and
-**Generate schedule** plans from now for today's day that isn't generated.
+**Generate schedule** plans from now for today's day that isn't generated, once
+the medication window has opened.
 
 Rules:
 
