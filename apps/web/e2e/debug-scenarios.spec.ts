@@ -156,12 +156,12 @@ test('walks through a realistic seeded clinic shift and overnight handoff', asyn
     const group = before.meetings.find(({ rules }) => rules.name === 'Relapse Prevention Group')!;
     expect(group.rules.startTime).toBe('14:00');
 
-    await page.getByRole('button', { name: 'Preview changes' }).click();
-    const preview = page.getByRole('dialog', { name: 'Preview schedule changes' });
-    await preview.getByRole('checkbox', { name: 'Set a resume time' }).check();
-    await preview.getByRole('spinbutton', { name: 'Resume medications at hour' }).fill('11');
-    await preview.getByRole('spinbutton', { name: 'Resume medications at minute' }).fill('30');
-    await preview.getByRole('combobox', { name: 'Resume medications at AM/PM' }).selectOption('AM');
+    await page.getByRole('button', { name: 'Try a change' }).click();
+    const preview = page.getByRole('dialog', { name: 'Try a change' });
+    await preview.getByRole('checkbox', { name: 'Plan from a chosen time' }).check();
+    await preview.getByRole('spinbutton', { name: 'Plan from hour' }).fill('11');
+    await preview.getByRole('spinbutton', { name: 'Plan from minute' }).fill('30');
+    await preview.getByRole('combobox', { name: 'Plan from AM/PM' }).selectOption('AM');
     await preview.getByRole('combobox', { name: 'Move event' }).selectOption(group.id);
     await preview.getByRole('spinbutton', { name: 'New event start hour' }).fill('3');
     await preview.getByRole('button', { name: 'Preview schedule' }).click();
@@ -169,12 +169,12 @@ test('walks through a realistic seeded clinic shift and overnight handoff', asyn
     const groupChange = comparison.getByRole('row').filter({ hasText: 'Relapse Prevention Group' });
     await expect(groupChange).toContainText('2:00 PM');
     await expect(groupChange).toContainText('3:00 PM');
-    await expect(comparison.getByRole('row').filter({ hasText: 'Resume medications' })).toContainText('11:30 AM');
+    await expect(comparison.getByRole('row').filter({ hasText: 'Plan from' })).toContainText('11:30 AM');
     const stillSaved = await page.request.get(dayPath);
     await expect(stillSaved).toBeOK();
     expect(await stillSaved.json()).toEqual(before);
 
-    await preview.getByRole('button', { name: 'Apply changes' }).click();
+    await preview.getByRole('button', { name: 'Save changes' }).click();
     await expect(preview).toBeHidden();
     await expect(page.getByText('Schedule from 11:30 AM')).toBeVisible();
     const afterResponse = await page.request.get(dayPath);

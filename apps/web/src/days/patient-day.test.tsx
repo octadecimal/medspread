@@ -387,11 +387,14 @@ it('blocks infeasible results and requires another generate after a stale respon
   await user.click(screen.getByRole('tab', { name: 'Schedule' }));
   feasible = true;
   await user.click(screen.getByRole('button', { name: 'Generate schedule' }));
-  await screen.findByText('This day changed. Generate again using the refreshed settings.');
+  // Someone else scheduled the day in the meantime, so the message and button say to plan again.
+  await screen.findByText('This day changed. Plan again using the refreshed settings.');
   await screen.findByRole('region', { name: 'Schedule needs review' });
-  expect(screen.getByRole('button', { name: 'Generate schedule' }).classList.contains('primary')).toBe(true);
+  expect(screen.queryByRole('button', { name: 'Generate schedule' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Plan again' }).classList.contains('primary')).toBe(true);
   expect(applies).toBe(1);
-  await user.click(screen.getByRole('button', { name: 'Generate schedule' }));
+  await user.click(screen.getByRole('button', { name: 'Plan again' }));
+  await user.click(screen.getByRole('button', { name: 'Plan again and save' }));
   await screen.findByText('Schedule ready');
   await screen.findByText('Best schedule found. The slots satisfy the rules.');
   await screen.findByText('Could not place a dose in every allowed medication window.');
@@ -463,7 +466,10 @@ it('opens the affected dose time control from a timing conflict involving a pin'
     conflicts: [{ ruleId: 'pinned-time', message: 'The pinned time conflicts.', obligationIds: ['dose'], medicationIds: ['med'] }],
   } }), () => day);
   await open();
-  await user.click(await screen.findByRole('button', { name: 'Generate schedule' }));
+  await user.click(await screen.findByRole('button', { name: 'Plan again' }));
+  await user.click(screen.getByRole('button', { name: 'Plan again and save' }));
+  await screen.findAllByText('The pinned time conflicts.');
+  await user.click(screen.getByRole('button', { name: 'Close' }));
   const timing = within(await screen.findByRole('region', { name: 'Timing conflicts' }));
   await user.click(timing.getByRole('button', { name: 'Review timing' }));
   const timeline = within(screen.getByRole('region', { name: 'Daily timeline' }));
@@ -488,19 +494,18 @@ it('reports a search limit as inconclusive and retries the same schedule request
   expect(previews).toHaveLength(2);
   expect(previews.map(([, options]) => JSON.parse(String(options?.body)).expectedVersion)).toEqual([1, 1]);
   expect(request.mock.calls.some(([url]) => String(url).endsWith('/schedule-apply'))).toBe(false);
-  await user.click(review.getByText('Schedule options'));
-  expect(review.getByRole('button', { name: 'Adjust remaining day' })).toBeTruthy();
-  expect(review.queryByRole('button', { name: 'Generate schedule' })).toBeNull();
+  // The day has no schedule, so planning from a chosen time is only inside Try a change.
+  expect(review.getByRole('button', { name: 'Try a change' })).toBeTruthy();
+  expect(review.queryByRole('button', { name: /Plan again|Generate schedule/ })).toBeNull();
 });
 
 const previousDate = '2026-11-23';
-it.each(['adjustment', 'full day'] as const)('recovers from an adjustment conflict with the %s schedule', async (scope) => {
+it('recovers from a conflict when planning again', async () => {
   let feasible = false;
-  let day = { ...initialDay, scheduleFrom: date + 'T16:00:00.000Z' };
+  let day: DayPlan = { ...initialDay, scheduleStatus: 'approved', scheduleFrom: date + 'T16:00:00.000Z' };
   const { open, user, request } = setup((path) => {
     if (path.endsWith('/schedule-apply')) {
-      day = { ...day, version: 2, scheduleStatus: 'approved',
-        scheduleFrom: date + (scope === 'adjustment' ? 'T17:17:00.000Z' : 'T16:00:00.000Z') };
+      day = { ...day, version: 2, scheduleStatus: 'approved', scheduleFrom: date + 'T17:17:00.000Z' };
       return Response.json(day);
     }
     return Response.json({ id: 'proposal', result: {
@@ -511,40 +516,30 @@ it.each(['adjustment', 'full day'] as const)('recovers from an adjustment confli
   }, () => day);
   await open();
   vi.setSystemTime(new Date(date + 'T17:00:38Z'));
-  await user.click(await screen.findByRole('button', { name: 'Adjust remaining day' }));
-  const dialog = within(screen.getByRole('dialog', { name: 'Adjust remaining day' }));
-  const minute = dialog.getByLabelText<HTMLInputElement>('Resume medications at minute');
+  await user.click(await screen.findByRole('button', { name: 'Plan again' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Plan again' }));
+  const minute = dialog.getByLabelText<HTMLInputElement>('Plan again from minute');
   expect(minute.value).toBe('01');
   expect(dialog.getByText('End of day remains 7:00 PM.')).toBeTruthy();
   fireEvent.change(minute, { target: { value: '17' } });
-  await user.click(dialog.getByRole('button', { name: 'Update remaining schedule' }));
+  await user.click(dialog.getByRole('button', { name: 'Plan again and save' }));
   await dialog.findByText('Meeting blocks the required slot.');
   expect(minute.value).toBe('17');
   expect(request.mock.calls.some(([path]) => String(path).endsWith('/schedule-apply'))).toBe(false);
   feasible = true;
-  if (scope === 'adjustment') {
-    await user.click(dialog.getByRole('button', { name: 'Update remaining schedule' }));
-    await screen.findByText('Schedule from 9:17 AM');
-  } else {
-    await user.click(dialog.getByRole('button', { name: 'Close' }));
-    const review = within(screen.getByRole('region', { name: 'Schedule needs review' }));
-    await user.click(review.getByRole('button', { name: 'Adjust remaining day' }));
-    expect(screen.getByLabelText<HTMLInputElement>('Resume medications at minute').value).toBe('17');
-    await user.click(screen.getByRole('button', { name: 'Close' }));
-    await user.click(review.getByText('Schedule options'));
-    expect(review.getAllByRole('button', { name: 'Adjust remaining day' })).toHaveLength(1);
-    await user.click(review.getByRole('button', { name: 'Generate schedule' }));
-    await screen.findByText('Schedule ready');
-    expect(screen.getByText('Schedule from 8:00 AM')).toBeTruthy();
-  }
+  await user.click(dialog.getByRole('button', { name: 'Close' }));
+  const review = within(screen.getByRole('region', { name: 'Schedule needs review' }));
+  expect(review.queryByRole('button', { name: 'Generate schedule' })).toBeNull();
+  await user.click(review.getByRole('button', { name: 'Plan again' }));
+  expect(screen.getByLabelText<HTMLInputElement>('Plan again from minute').value).toBe('17');
+  await user.click(screen.getByRole('button', { name: 'Plan again and save' }));
+  await screen.findByText('Schedule from 9:17 AM');
   expect(screen.queryByRole('dialog')).toBeNull();
   const previews = request.mock.calls.filter(([path]) => String(path).endsWith('/schedule-preview'))
     .map(([, options]) => JSON.parse(String(options?.body)));
   expect(previews).toHaveLength(2);
   expect(previews[0]).toMatchObject({ scheduleFrom: date + 'T09:17:00-08:00' });
-  if (scope === 'adjustment') expect(previews[1]).toMatchObject({ scheduleFrom: date + 'T09:17:00-08:00' });
-  // The day is still not generated, so the button plans from now.
-  else expect(previews[1]).toMatchObject({ scheduleFrom: date + 'T17:01:00.000Z' });
+  expect(previews[1]).toMatchObject({ scheduleFrom: date + 'T09:17:00-08:00' });
 });
 
 it.each([
@@ -815,9 +810,9 @@ it.each(['infeasible', 'stale', 'error', 'unconfirmed', 'intervening edit'])('ke
     expect(request.mock.calls.filter(([url]) => String(url).endsWith('/schedule-preview'))).toHaveLength(1);
   }
   if (failure === 'error') {
-    await user.click(review.getByText('Schedule options'));
-    expect(review.getByRole('button', { name: 'Generate schedule' })).toBeTruthy();
-    expect(review.getByRole('button', { name: 'Adjust remaining day' })).toBeTruthy();
+    expect(review.getByRole('button', { name: 'Try a change' })).toBeTruthy();
+    expect(review.getByRole('button', { name: 'Plan again' })).toBeTruthy();
+    expect(review.queryByRole('button', { name: 'Generate schedule' })).toBeNull();
     await user.click(review.getByRole('button', { name: 'Retry schedule update' }));
     await screen.findByRole('button', { name: 'Retry schedule update' });
     const previews = request.mock.calls.filter(([url]) => String(url).endsWith('/schedule-preview'));
@@ -1197,4 +1192,50 @@ it('shows pinned-time issues in preview, adjustment and rounds without schedule-
   expect(screen.getByRole('heading', { name: 'Dose times' })).toBeTruthy();
   expect(screen.getByText('The pinned time conflicts.')).toBeTruthy();
   expect(screen.queryByRole('button')).toBeNull();
+});
+
+const todayHint = 'Generate schedule plans the rest of today, starting now.';
+const wholeDayHint = 'Generate schedule plans the whole day.';
+const futureHint = 'This day is planned automatically just after midnight. Generate it now if you need it sooner.';
+const withSchedule = ['Try a change', 'Plan again'];
+const withoutSchedule = ['Try a change', 'Generate schedule'];
+
+it.each([
+  ['approved', 'today', false, '2026-11-24T17:00:00Z', null, withSchedule],
+  ['approved', 'past', false, '2026-11-25T20:00:00Z', null, withSchedule],
+  ['approved', 'future', false, '2026-11-23T20:00:00Z', null, withSchedule],
+  ['draft', 'today', false, '2026-11-24T17:00:00Z', todayHint, withoutSchedule],
+  ['draft', 'today before the window opens', false, '2026-11-24T15:00:00Z', wholeDayHint, withoutSchedule],
+  ['draft', 'past', false, '2026-11-25T20:00:00Z', wholeDayHint, withoutSchedule],
+  ['draft', 'future', false, '2026-11-23T20:00:00Z', futureHint, withoutSchedule],
+  ['needs-review', 'today', false, '2026-11-24T17:00:00Z', null, ['Recalculate all remaining doses', ...withSchedule]],
+  ['needs-review', 'past', false, '2026-11-25T20:00:00Z', null, ['Recalculate all remaining doses', ...withSchedule]],
+  ['needs-review', 'future', false, '2026-11-23T20:00:00Z', null, ['Recalculate all remaining doses', ...withSchedule]],
+  ['approved', 'today', true, '2026-11-24T17:00:00Z', null, []],
+  ['draft', 'today', true, '2026-11-24T17:00:00Z', null, []],
+  ['needs-review', 'past', true, '2026-11-25T20:00:00Z', null, []],
+] as const)('offers the actions for a %s day on %s (archived: %s)', async (scheduleStatus, _when, archived, now, hint, actions) => {
+  vi.setSystemTime(new Date(now));
+  stubSignedInFetch(vi.fn<typeof fetch>(async (input) => input === '/api/patients/patient/days/' + date
+    ? Response.json({ ...initialDay, scheduleStatus }) : Response.json({ version: 1, medications: [], meetings: [] })));
+  render(<MemoryRouter>
+    <DayWorkspace patient={{ id: 'patient', name: 'Example patient', username: 'example.patient', version: 1, medicationWindow: null,
+      archivedAt: archived ? '2026-01-01T00:00:00Z' : null }} date={date} active="Schedule" canCreate onPatientChanged={vi.fn()} />
+  </MemoryRouter>);
+  const bar = await screen.findByRole('region', { name: scheduleStatus === 'needs-review' ? 'Schedule needs review' : 'Schedule status' });
+  expect(within(bar).queryAllByRole('button').map((button) => button.textContent)).toEqual(actions);
+  for (const text of [todayHint, wholeDayHint, futureHint]) expect(Boolean(within(bar).queryByText(text))).toBe(text === hint);
+});
+
+it('explains both jobs in the Plan again and Try a change dialogs', async () => {
+  const { open, user } = setup(() => Response.json([]), () => ({ ...initialDay, scheduleStatus: 'approved' }));
+  await open();
+  await user.click(await screen.findByRole('button', { name: 'Plan again' }));
+  const again = within(screen.getByRole('dialog', { name: 'Plan again' }));
+  expect(again.getByText(/To plan the whole day again, choose 8:00 AM, when the medication window opens\./)).toBeTruthy();
+  expect(again.getByRole('button', { name: 'Plan again and save' })).toBeTruthy();
+  await user.click(again.getByRole('button', { name: 'Close' }));
+  await user.click(screen.getByRole('button', { name: 'Try a change' }));
+  expect(within(screen.getByRole('dialog', { name: 'Try a change' }))
+    .getByText('See what moves before you decide. Nothing is saved until you choose Save changes.')).toBeTruthy();
 });
